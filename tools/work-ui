@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 
 const store = require('./work-lib/store');
+const os = require('os');
 const { board } = require('./work-lib/board');
 const herdrLib = require('./work-lib/herdr');
 const themes = require('./work-lib/themes');
@@ -143,8 +144,7 @@ function audit(req, res, pathname) {
     .filter((v) => v !== null && v !== undefined && v !== '')
     .join('  ');
   const outcome = res.statusCode < 400 ? 'ok' : `FAILED ${res.statusCode}${res.auditError ? ` — ${res.auditError}` : ''}`;
-  const at = new Date().toLocaleTimeString('en-GB');
-  console.log(`${at}  ${what.padEnd(8)} ${detail.padEnd(34)} ${outcome}`);
+  logLine(what, `${detail.padEnd(34)} ${outcome}`);
   store.journal({ ui: what, task: body.id ?? null, detail: body.action ?? body.status ?? null, code: res.statusCode, error: res.auditError ?? null });
 }
 
@@ -438,23 +438,41 @@ function execScan() {
  * claiming it last scanned an hour ago. These say the check happened.
  */
 /** One line for the terminal about what a sweep found, plus anything it flagged. */
-function logScan(trigger, out, error) {
+const TTY = process.stdout.isTTY && !process.env.NO_COLOR;
+const dim = (s) => (TTY ? `\x1b[2m${s}\x1b[0m` : s);
+const bold = (s) => (TTY ? `\x1b[1m${s}\x1b[0m` : s);
+const tilde = (p) => String(p).replace(os.homedir(), '~');
+
+/** Every log line has the same three columns: time, what, then the detail. */
+function logLine(what, detail, more = []) {
   const at = new Date().toLocaleTimeString('en-GB');
-  const head = `${at}  scan     ${String(trigger).padEnd(8)}`;
-  if (error) {
-    console.log(`${head} FAILED — ${String(error).split('\n')[0]}`);
-    return;
-  }
+  console.log(`${dim(at)}  ${what.padEnd(9)} ${detail}`);
+  for (const line of more) console.log(`${' '.repeat(20)}${dim(tilde(line))}`);
+}
+
+/** What a sweep found, in one line, with anything it flagged beneath. */
+function logScan(trigger, out, error) {
+  if (error) return logLine('scan', `${trigger}  FAILED: ${String(error).split('\n')[0]}`);
   const counts = /new (\d+)\s+updated (\d+)\s+merged (\d+)\s+files written (\d+)/.exec(out);
-  console.log(
-    counts
-      ? `${head} ${counts[1]} new, ${counts[4]} changed, ${counts[3]} folded together, ${counts[2]} tasks seen`
-      : `${head} done`
-  );
-  for (const line of out.split('\n')) {
-    const note = /^\s*! (.*)$/.exec(line);
-    if (note) console.log(`${' '.repeat(head.length)} ${note[1]}`);
+  const from = /github (\d+) item\(s\), linear (\d+) item/.exec(out);
+  const parts = [];
+  if (counts) {
+    const [, fresh, seen, folded, written] = counts;
+    if (+fresh) parts.push(`${fresh} new`);
+    if (+written) parts.push(`${written} changed`);
+    if (+folded) parts.push(`${folded} folded together`);
+    if (!parts.length) parts.push('no change');
+    parts.push(`${seen} tasks`);
   }
+  if (from) parts.push(`${from[1]} GitHub, ${from[2]} Linear`);
+  const more = [];
+  for (const line of out.split('\n')) {
+    const fold = /^\s*= (.*)$/.exec(line);
+    const note = /^\s*! (.*)$/.exec(line);
+    if (fold) more.push(fold[1]);
+    if (note) more.push(`! ${note[1]}`);
+  }
+  logLine('scan', `${trigger.padEnd(8)} ${parts.join(' \u00b7 ') || 'done'}`, more);
 }
 
 async function runScan(trigger) {
@@ -488,16 +506,6 @@ async function runScan(trigger) {
 }
 
 async function main() {
-  if (f.scan) {
-    process.stdout.write('scanning first...\n');
-    try {
-      const { output } = await runScan('startup');
-      console.log(output);
-    } catch (err) {
-      console.error(`scan failed, serving what is on disk: ${err.message}`);
-    }
-  }
-
   let every = 0;
   if (f.rescan) {
     every = Math.max(RESCAN_FLOOR_S, Number(f.rescan) || 300);
@@ -529,15 +537,18 @@ async function main() {
   function announce() {
     const { port: bound } = server.address();
     const url = `http://127.0.0.1:${bound}/?t=${TOKEN}`;
-    console.log(`work board  ${url}`);
-    console.log(`watching     ${store.TASKS}`);
-    if (every) console.log(`re-scanning  every ${every}s`);
-    console.log(
-      herdrUp ? 'herdr        tabs can be opened from a card' : 'herdr        not available'
-    );
-    console.log('ctrl-c to stop');
-    console.log('\nactions taken from the board are logged below, and in ' + store.EVENTS + '\n');
+    const row = (k, v) => console.log(`  ${dim(k.padEnd(8))} ${v}`);
+    console.log(`\n${bold('work board')}  ${url}\n`);
+    row('tasks', tilde(store.TASKS));
+    row('scans', every ? `every ${every >= 120 ? `${Math.round(every / 60)}m` : `${every}s`}` : 'only when asked');
+    row('linear', LINEAR_TOKEN ? 'on' : 'off, no LINEAR_TOKEN');
+    row('herdr', herdrUp ? 'on, cards can open agent tabs' : 'off');
+    row('journal', tilde(store.EVENTS));
+    console.log(dim('\n  ctrl-c to stop. Scans and board actions are logged below.\n'));
     if (f.open) execFile('open', [url], () => {});
+    // The board is already serving what is on disk; the page updates itself
+    // when this finishes, so there is nothing to wait for.
+    if (f.scan) runScan('startup').catch(() => {});
   }
 }
 

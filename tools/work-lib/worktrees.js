@@ -102,7 +102,9 @@ function linkedWorktrees(checkout) {
     .slice(1)
     .map((b) => b.match(/^worktree (.+)$/m)?.[1])
     .filter(Boolean)
-    .map((p) => fs.realpathSync.native?.(p) ?? p);
+    // Git keeps listing a worktree whose directory was deleted by hand until it
+    // is pruned. There is nothing to resolve for one of those.
+    .map((p) => (fs.existsSync(p) ? fs.realpathSync(p) : p));
 }
 
 /** Tasks that are finished and still have a worktree recorded. */
@@ -178,7 +180,13 @@ function cleanup(rec, { dryRun = false } = {}) {
 function sweep({ dryRun = false } = {}) {
   const results = [];
   for (const rec of finished(store.list({ includeDone: true }))) {
-    const result = cleanup(rec, { dryRun });
+    // One record that cannot be cleaned up must not stop the rest.
+    let result;
+    try {
+      result = cleanup(rec, { dryRun });
+    } catch (err) {
+      result = { id: rec.id, worktree: rec.front.worktree, removed: false, why: err.message };
+    }
     results.push(result);
     if (result.forget && !dryRun) {
       const front = { ...rec.front };
