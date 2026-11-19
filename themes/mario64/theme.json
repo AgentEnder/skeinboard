@@ -59,7 +59,9 @@
     "act": "sfx/act.wav",
     "alert": "sfx/alert.wav",
     "scan": "sfx/scan.wav",
-    "error": "sfx/error.wav"
+    "error": "sfx/error.wav",
+    "hover": "sfx/hover.wav",
+    "press": "sfx/press.wav"
   },
   "volume": 0.35
 }

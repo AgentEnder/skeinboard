@@ -40,7 +40,7 @@ Install refuses a pack that does not validate and lists every problem at once.
 | `layout.columns` | no | the four lanes in the order you want them |
 | `layout.selection` | no | `reticle`, `outline` or `glow` |
 | `layout.density` | no | `cozy` or `compact` |
-| `sfx` | no | sounds for `move lane act alert scan error` |
+| `sfx` | no | sounds for `move lane act alert scan error hover press` |
 | `volume` | no | 0 to 1 |
 
 Copy `oot/theme.json` for the full token list. A token left out falls back to the stylesheet's

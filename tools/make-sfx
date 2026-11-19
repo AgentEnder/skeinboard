@@ -36,6 +36,9 @@ const GESTURES = {
   alert: [[12, 0, 0.09], [6, 0.11, 0.09], [12, 0.22, 0.09], [6, 0.33, 0.14]],
   scan: [[7, 0, 0.1], [12, 0.08, 0.1], [19, 0.16, 0.22]],
   error: [[-12, 0, 0.12], [-13, 0.1, 0.2]],
+  // The cursor crossing a button, and the button going down.
+  hover: [[12, 0, 0.025]],
+  press: [[7, 0, 0.03], [0, 0.025, 0.05]],
 };
 
 function render(voice, notes) {

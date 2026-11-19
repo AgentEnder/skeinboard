@@ -690,6 +690,35 @@ function App() {
     return [...set];
   }, [shown]);
 
+  // The cursor crossing onto a button, and a button going down. Delegated, so
+  // buttons on cards that mount later are covered without wiring each one.
+  useEffect(() => {
+    let last = 0;
+    const button = (e: Event) => {
+      const hit = (e.target as HTMLElement).closest?.('button') as HTMLButtonElement | null;
+      return hit && !hit.disabled ? hit : null;
+    };
+    const over = (e: MouseEvent) => {
+      const hit = button(e);
+      // Moving between a button's own children is not arriving on it.
+      if (!hit || (e.relatedTarget && hit.contains(e.relatedTarget as Node))) return;
+      const now = performance.now();
+      // Sweeping across a row of buttons should tick, not machine-gun.
+      if (now - last < 70) return;
+      last = now;
+      play('hover');
+    };
+    const down = (e: MouseEvent) => {
+      if (button(e)) play('press');
+    };
+    document.addEventListener('mouseover', over);
+    document.addEventListener('mousedown', down);
+    return () => {
+      document.removeEventListener('mouseover', over);
+      document.removeEventListener('mousedown', down);
+    };
+  }, [play]);
+
   // A sweep finishing and an agent stopping are the two things worth hearing
   // about when the board is in another window.
   const scannedAt = data?.scan?.at ?? null;

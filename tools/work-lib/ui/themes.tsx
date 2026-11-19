@@ -8,7 +8,13 @@
 
 export type Lane = 'todo' | 'active' | 'mine' | 'review';
 export type IconSlot = Lane | 'done' | 'scan' | 'logo';
-export type Sound = 'move' | 'lane' | 'act' | 'alert' | 'scan' | 'error';
+export type Sound = 'move' | 'lane' | 'act' | 'alert' | 'scan' | 'error' | 'hover' | 'press';
+
+/** What plays when a pack predates a slot, so an older pack is not silent. */
+const FALLBACK: Partial<Record<Sound, Sound>> = { hover: 'move', press: 'lane' };
+
+/** Hovering happens constantly, so it sits well under everything else. */
+const GAIN: Partial<Record<Sound, number>> = { hover: 0.45, press: 0.8 };
 
 export type Theme = {
   id: string;
@@ -95,10 +101,10 @@ export function createSounds(theme: Theme) {
     loaded.set(name, audio);
   }
   return (name: Sound) => {
-    const source = loaded.get(name);
+    const source = loaded.get(name) ?? loaded.get(FALLBACK[name] ?? '');
     if (!source) return;
     const voice = source.cloneNode() as HTMLAudioElement;
-    voice.volume = theme.volume ?? 0.35;
+    voice.volume = (theme.volume ?? 0.35) * (GAIN[name] ?? 1);
     // Browsers refuse audio before the first key or click. That is expected.
     voice.play().catch(() => {});
   };

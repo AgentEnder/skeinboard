@@ -20,7 +20,7 @@ const USER =
 
 const LANES = ['todo', 'active', 'mine', 'review'];
 const ICON_SLOTS = [...LANES, 'done', 'scan', 'logo'];
-const SFX_SLOTS = ['move', 'lane', 'act', 'alert', 'scan', 'error'];
+const SFX_SLOTS = ['move', 'lane', 'act', 'alert', 'scan', 'error', 'hover', 'press'];
 const MOTIONS = ['spin', 'pulse', 'bob'];
 const SELECTIONS = ['reticle', 'outline', 'glow'];
 const DENSITIES = ['cozy', 'compact'];
