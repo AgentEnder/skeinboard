@@ -55,6 +55,46 @@ const tryGit = (cwd, args) => {
   }
 };
 
+/**
+ * A worktree for one issue, cut from the remote base, ready to work in.
+ *
+ * It branches from the remote base and never from local HEAD, which would
+ * carry whatever the checkout happens to be on into the PR. A worktree left by
+ * an earlier attempt is reused when it is still on the issue's branch.
+ */
+function provision({ checkout, worktree, branch, base }) {
+  const fetched = tryGit(checkout, ['fetch', 'origin', base.replace(/^origin\//, '')]);
+  if (!fetched.ok) return { problem: `git fetch failed: ${fetched.out}` };
+
+  if (fs.existsSync(worktree)) {
+    const head = tryGit(worktree, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    if (head.ok && head.out === branch) return { worktree, reused: true };
+    return { problem: `${worktree} exists but is not on ${branch}` };
+  }
+
+  fs.mkdirSync(path.dirname(worktree), { recursive: true });
+  const added = tryGit(checkout, ['worktree', 'add', '-b', branch, worktree, base]);
+  if (!added.ok) return { problem: `git worktree add failed: ${added.out}` };
+
+  // A fresh worktree has no node_modules, so nothing in it can run. Link the
+  // checkout's in rather than installing a second copy.
+  for (const rel of ['node_modules', path.join('packages', 'nx', 'node_modules')]) {
+    const donor = path.join(checkout, rel);
+    const link = path.join(worktree, rel);
+    if (!fs.existsSync(donor) || fs.existsSync(link)) continue;
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    fs.symlinkSync(donor, link, 'dir');
+  }
+  return { worktree, reused: false };
+}
+
+/** The branch a repo's PRs target: its remote HEAD, or master when that is unset. */
+function baseOf(checkout) {
+  if (process.env.ISSUE_BASE_REF) return process.env.ISSUE_BASE_REF;
+  const head = tryGit(checkout, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
+  return head.ok ? head.out : 'origin/master';
+}
+
 /** The linked worktrees git knows about for a checkout, never the main one. */
 function linkedWorktrees(checkout) {
   const blocks = git(checkout, ['worktree', 'list', '--porcelain']).split('\n\n');
@@ -150,4 +190,4 @@ function sweep({ dryRun = false } = {}) {
   return results;
 }
 
-module.exports = { checkoutOf, linkedWorktrees, finished, cleanup, sweep };
+module.exports = { provision, baseOf, checkoutOf, linkedWorktrees, finished, cleanup, sweep };

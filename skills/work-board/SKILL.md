@@ -157,7 +157,9 @@ above, which keeps stacks together), *last update* (newest GitHub activity on an
 ### What "work it" does, and the action log
 
 The button's label says what it will start, because it depends on the card. An issue with
-nothing open goes to `/work-assigned-issues`. A PR with a failed check gets an agent told to find
+nothing open gets a worker in a tab of its own: `work spawn` makes the worktree from the remote
+base, writes the brief, and the tab that opens *is* the worker. It does not go through
+`/work-assigned-issues`, which is the batch driver and would open a second tab. A PR with a failed check gets an agent told to find
 out why CI is red (starting with whether the base branch has the same failure). A PR with
 unanswered changes requested gets one told to address the review. Any other open PR gets one
 told to work out what it needs next. PR agents are sent to a worktree for the PR's branch and

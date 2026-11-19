@@ -185,7 +185,9 @@ function promptFor(action, { id, prs = [], front = null } = {}) {
     return `/rebase-conflicting-prs ${prs.join(' ')}`;
   }
   const job = jobFor(front);
-  if (job === 'issue') return `/work-assigned-issues --task ${id}`;
+  // An issue job is prepared by `work spawn`, which makes the worktree and
+  // writes the brief. This is only what the agent is told if that is skipped.
+  if (job === 'issue') return `Work task ${id}: run \"work show ${id}\" and fix the issue it describes.`;
   const pr = subjectOf(front, job);
   if (!PR_URL.test(pr?.url ?? '')) throw new Error(`${id} has a pull request with no usable URL`);
   return TASKS[job](id, pr);

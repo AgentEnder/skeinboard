@@ -1205,6 +1205,34 @@ console.log('\nworktree cleanup');
     ['t-a']
   );
 
+  // provisioning: one worktree per issue, cut from the base, never from HEAD
+  git(repo, 'checkout', '-q', '-b', 'somebody-elses-branch');
+  fs.writeFileSync(path.join(repo, 'b.txt'), 'not for the pr');
+  git(repo, 'add', 'b.txt');
+  git(repo, 'commit', '-q', '-m', 'local only');
+  const origin = path.join(tmp, 'origin.git');
+  git(tmp, 'clone', '-q', '--bare', repo, origin);
+  git(repo, 'remote', 'add', 'origin', origin);
+  git(repo, 'fetch', '-q', 'origin');
+  const issueWt = path.join(tmp, 'wts', 'issue-7');
+  const made = worktrees.provision({ checkout: repo, worktree: issueWt, branch: 'fix/issue-7', base: 'origin/main' });
+  check('a worktree is made for the issue', made.problem ?? fs.existsSync(issueWt), true);
+  check('on its own branch', git(issueWt, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'fix/issue-7');
+  check('cut from the base, not from whatever the checkout is on', fs.existsSync(path.join(issueWt, 'b.txt')), false);
+  check('with node_modules linked in', fs.lstatSync(path.join(issueWt, 'node_modules')).isSymbolicLink(), true);
+  check('the checkout itself did not move', git(repo, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'somebody-elses-branch');
+  check('and its uncommitted work is still there', fs.readFileSync(path.join(repo, 'wip.txt'), 'utf-8'), 'mine');
+  check(
+    'a second launch reuses the worktree',
+    worktrees.provision({ checkout: repo, worktree: issueWt, branch: 'fix/issue-7', base: 'origin/main' }).reused,
+    true
+  );
+  check(
+    'but not one sitting on a different branch',
+    Boolean(worktrees.provision({ checkout: repo, worktree: issueWt, branch: 'fix/issue-8', base: 'origin/main' }).problem),
+    true
+  );
+
   if (saved === undefined) delete process.env.WORK_CHECKOUTS;
   else process.env.WORK_CHECKOUTS = saved;
   fs.rmSync(tmp, { recursive: true, force: true });

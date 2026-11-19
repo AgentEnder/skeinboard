@@ -58,7 +58,7 @@ function usage() {
   requests [--json]                     what the board has asked for
   take   [<id>] [--json]                claim the next request, clearing it
 
-  spawn  <id> [--action work|rebase] [--focus] [--force]
+  spawn  <id> [--action work|rebase] [--focus] [--force] [--dry-run]
                                         put a Claude on it in its own herdr tab
   focus  <id>                           bring that task's agent to the front
   agents [--json]                       tasks with a herdr tab, blocked first
@@ -615,6 +615,72 @@ function cmdTake(argv) {
  * can talk to. Everything that crosses into the session is either a fixed
  * template or a ref already on the record.
  */
+const WORKER_PROMPT = path.join(
+  __dirname,
+  '..',
+  'skills',
+  'work-assigned-issues',
+  'references',
+  'worker-prompt.md'
+);
+
+/**
+ * Everything an issue worker needs before its tab opens.
+ *
+ * The board used to open a tab that ran the batch driver, which then opened a
+ * second tab for the real worker. One task picked on the board needs one agent,
+ * so the worktree is made here and the tab that opens is the worker itself.
+ * The brief is written to a file and the agent is told to read it, because a
+ * one-line prompt submits reliably and a pasted page of markdown may not.
+ */
+function prepareIssueWorker(rec, checkout, dryRun = false) {
+  const numbers = (rec.front.refs ?? [])
+    .filter((r) => r.kind === 'issue' && r.ref.startsWith('github:'))
+    .map((r) => Number(r.ref.split('#')[1]))
+    .filter(Number.isFinite);
+  if (!numbers.length) die(`${rec.id} holds no GitHub issue to work`);
+  const issue = Math.min(...numbers);
+
+  const repo = path.basename(checkout);
+  const root =
+    process.env.ISSUE_WORKTREE_ROOT ?? path.join(require('os').homedir(), 'repos', 'worktrees', repo);
+  const branch = `fix/issue-${issue}`;
+  const base = worktrees.baseOf(checkout);
+  if (dryRun) {
+    const planned = path.join(root, `issue-${issue}`);
+    return { cwd: planned, branch, worktree: planned, prompt: `(the brief for issue ${issue}, cut from ${base})` };
+  }
+  const made = worktrees.provision({
+    checkout,
+    worktree: path.join(root, `issue-${issue}`),
+    branch,
+    base,
+  });
+  if (made.problem) die(made.problem);
+
+  if (!fs.existsSync(WORKER_PROMPT)) die(`missing ${WORKER_PROMPT}`);
+  const brief = fs
+    .readFileSync(WORKER_PROMPT, 'utf-8')
+    .replace(/^---\n[\s\S]*?\n---\n/, '')
+    .replaceAll('{{ISSUE}}', String(issue))
+    .replaceAll('{{TITLE}}', rec.front.title ?? '')
+    .replaceAll('{{BRANCH}}', branch)
+    .replaceAll('{{WORKTREE}}', made.worktree)
+    .replaceAll('{{BASE_REF}}', base)
+    .trim();
+  const dir = path.join(store.DIR, 'briefs');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${rec.id}.md`);
+  fs.writeFileSync(file, brief + '\n');
+
+  return {
+    cwd: made.worktree,
+    branch,
+    worktree: made.worktree,
+    prompt: `Read ${file} and follow it exactly. It is your whole brief for task ${rec.id}.`,
+  };
+}
+
 function cmdSpawn(argv) {
   const f = flags(argv);
   const rec = mustReadTaskId(f._[0]);
@@ -631,6 +697,17 @@ function cmdSpawn(argv) {
     die(err.message);
   }
 
+  // Say what would happen without making a worktree or opening a tab.
+  if (f['dry-run']) {
+    const checkout = checkoutOf(rec.front);
+    const job = action === 'work' ? herdr.jobFor(rec.front) : 'rebase';
+    const plan = job === 'issue' ? prepareIssueWorker(rec, checkout, true) : { cwd: checkout, prompt };
+    console.log(`${rec.id}  ${job}\n  one tab, starting in ${plan.cwd}`);
+    if (plan.branch) console.log(`  worktree on ${plan.branch}`);
+    console.log(`  told: ${plan.prompt.slice(0, 160)}`);
+    return;
+  }
+
   if (!herdr.available()) {
     die('herdr is not reachable — start it, or run the action by hand');
   }
@@ -644,7 +721,14 @@ function cmdSpawn(argv) {
   }
 
   const label = `${action} ${rec.id}`;
-  const cwd = checkoutOf(rec.front);
+  let cwd = checkoutOf(rec.front);
+  const fields = {};
+  if (action === 'work' && herdr.jobFor(rec.front) === 'issue') {
+    const worker = prepareIssueWorker(rec, cwd);
+    ({ cwd, prompt } = worker);
+    fields.branch = worker.branch;
+    fields.worktree = worker.worktree;
+  }
 
   let spawned;
   try {
@@ -663,7 +747,7 @@ function cmdSpawn(argv) {
   };
   store.write(
     rec.id,
-    touch(claim(rec.front, { agent: spawned.agent })),
+    touch(claim(rec.front, { agent: spawned.agent, ...fields })),
     rec.body
   );
   if (f.focus) herdr.focus(spawned.agent, spawned.tabId);

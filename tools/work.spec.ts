@@ -228,7 +228,7 @@ console.log('\nwhat "work it" means for a task');
   const issue = { ref: 'github:nrwl/nx#1', kind: 'issue', state: 'open' };
   const prompt = (refs: unknown[]) => herdr.promptFor('work', { id: 't-x', front: { refs } });
 
-  check('an issue with nothing open goes to the issue worker', prompt([issue]), '/work-assigned-issues --task t-x');
+  check('an issue with nothing open is an issue job', herdr.jobFor({ refs: [issue] }), 'issue');
   check('a pr with a red check is a CI job', herdr.jobFor({ refs: [openPr({ ci: 'failing' })] }), 'ci');
   check('and is not sent to the issue worker', prompt([openPr({ ci: 'failing' })]).startsWith('/work-assigned-issues'), false);
   check('the CI prompt names the pr', prompt([openPr({ ci: 'failing' })]).includes('https://github.com/nrwl/nx/pull/9'), true);
@@ -312,9 +312,9 @@ const threw = (fn: () => unknown) => {
   }
 };
 check(
-  'work hands the skill one task',
-  herdr.promptFor('work', { id: 't-nrwl-nx-36629' }),
-  '/work-assigned-issues --task t-nrwl-nx-36629'
+  'an issue job no longer goes through the batch skill, which opened a second tab',
+  herdr.promptFor('work', { id: 't-nrwl-nx-36629' }).includes('/work-assigned-issues'),
+  false
 );
 check(
   'rebase names every stale pr',
