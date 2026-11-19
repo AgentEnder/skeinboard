@@ -180,7 +180,7 @@ const OPEN_PR = (r) => r.state === 'open' || r.state === 'draft';
  * from one to another — the column is a readout of PR and agent state. Moving a
  * card means changing that state, which the per-card actions do.
  */
-const LANES = ['todo', 'community', 'active', 'mine', 'review', 'done', 'broken'];
+const LANES = ['todo', 'community', 'active', 'mine', 'review', 'ready', 'done', 'broken'];
 
 /**
  * A problem on somebody else's PR is theirs to fix first. It is shown on the
@@ -289,6 +289,23 @@ function holdFor(front, note) {
   return { on: 'community', at: now(), commits, ...(note ? { note } : {}) };
 }
 
+/**
+ * A PR GitHub would merge right now.
+ *
+ * Stricter than `landable`: the checks have to have actually passed, not merely
+ * not failed, and GitHub has to report the branch mergeable and up to date. A
+ * draft never qualifies, and neither does a PR stacked on an unmerged one.
+ */
+const mergeReady = (r, stack) =>
+  r.state === 'open' &&
+  r.reviewDecision === 'APPROVED' &&
+  r.ci === 'passing' &&
+  r.mergeable === 'MERGEABLE' &&
+  r.mergeStateStatus !== 'BEHIND' &&
+  r.mergeStateStatus !== 'DIRTY' &&
+  r.mergeStateStatus !== 'BLOCKED' &&
+  !stack.baseOf.has(r.ref);
+
 function laneOf(front, stack = NO_STACK) {
   if (!front) return 'broken';
   if (TERMINAL.includes(front.status)) return 'done';
@@ -313,6 +330,9 @@ function laneOf(front, stack = NO_STACK) {
   // Approved beats unreviewed. An approved PR is yours to land, and a sibling
   // still waiting on a reviewer must not hide that from you. An approved PR
   // stacked on an unmerged one is not landable, so it does not count.
+  // Nothing left but the merge button: approved, green and mergeable. It gets a
+  // column of its own so it cannot be lost among cards that still need work.
+  if (open.some((r) => mergeReady(r, stack))) return 'ready';
   if (open.some((r) => landable(r, stack))) return 'mine';
   // Only other people's PRs, and none of them waiting on you: the work is in
   // progress in somebody else's hands. One PR of your own makes it `review`.

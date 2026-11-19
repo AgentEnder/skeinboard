@@ -33,7 +33,7 @@ import { ReviewPr, reviewHtml } from './slack';
 // model
 // ---------------------------------------------------------------------------
 
-const COLUMNS = ['todo', 'community', 'active', 'mine', 'review'] as const;
+const COLUMNS = ['todo', 'community', 'active', 'mine', 'review', 'ready'] as const;
 type Lane = (typeof COLUMNS)[number];
 
 const HEADING: Record<Lane, string> = {
@@ -42,6 +42,7 @@ const HEADING: Record<Lane, string> = {
   mine: 'your move',
   review: 'in review',
   community: 'with others',
+  ready: 'ready to merge',
 };
 
 const EMPTY: Record<Lane, string> = {
@@ -50,6 +51,7 @@ const EMPTY: Record<Lane, string> = {
   mine: 'nothing needs you',
   review: 'no PRs out for review',
   community: 'nobody else is on anything',
+  ready: 'nothing ready',
 };
 
 type Ref = {
@@ -925,7 +927,7 @@ function Column({
         <ThemeIcon theme={theme} slot={lane} size={30} className={motion ? `motion-${motion}` : ''} />
         <div className="ctitle">
           <h2 className="n64">{theme.headings?.[lane] ?? HEADING[lane]}</h2>
-          <span className="hint">{theme.hints[lane]}</span>
+          <span className="hint">{theme.hints[lane] ?? 'approved, green and mergeable'}</span>
         </div>
         <span className="rupee">{tasks.length}</span>
       </div>
@@ -959,7 +961,7 @@ function ScanState({ scan }: { scan: Scan }) {
 const KEYS: [string, string][] = [
   ['j k', 'move down / up the column'],
   ['h l', 'move between columns'],
-  ['1 – 5', 'jump to a column'],
+  ['1 – 6', 'jump to a column'],
   ['enter', 'open the PR, or the issue if there is none'],
   ['w', 'work it — opens a herdr tab, or queues it'],
   ['b', 'rebase it'],
@@ -1001,8 +1003,13 @@ function App() {
   } = useTheme();
   const [picker, setPicker] = useState(false);
   // Fixed, never themed. Where a column sits is muscle memory.
-  const columns: readonly Lane[] = COLUMNS;
   const { data, live, load } = useBoard();
+  // `ready to merge` appears only when something is in it. An empty column for
+  // a state that is usually empty would cost a sixth of the board for nothing.
+  const columns: readonly Lane[] = useMemo(
+    () => COLUMNS.filter((l) => l !== 'ready' || (data?.groups.ready ?? []).length > 0),
+    [data]
+  );
   const flash = useFlash(data);
 
   const [filter, setFilter] = useState('');
@@ -1533,7 +1540,7 @@ function App() {
         </div>
       ) : null}
 
-      <div className="cols">
+      <div className="cols" style={{ ['--n' as string]: columns.length }}>
         {columns.map((l) => (
           <Column
             key={l}

@@ -530,6 +530,31 @@ console.log('\nchanges requested: whose turn');
   );
 }
 
+console.log('\nready to merge');
+{
+  const ready = (over = {}) =>
+    pr('github:o/r#1', { reviewDecision: 'APPROVED', ci: 'passing', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', ...over });
+  check('approved, green and mergeable is ready to merge', store.laneOf(front({ refs: [ready()] })), 'ready');
+  check('checks still running is not', store.laneOf(front({ refs: [ready({ ci: 'pending' })] })), 'active');
+  check('no checks at all is not: nothing has passed', store.laneOf(front({ refs: [ready({ ci: 'none' })] })), 'mine');
+  check('a branch behind its base is not', store.laneOf(front({ refs: [ready({ mergeStateStatus: 'BEHIND' })] })), 'mine');
+  check('one GitHub will not merge yet is not', store.laneOf(front({ refs: [ready({ mergeStateStatus: 'BLOCKED' })] })), 'mine');
+  check('unknown mergeability is not', store.laneOf(front({ refs: [ready({ mergeable: 'UNKNOWN' })] })), 'mine');
+  check('a draft is not', store.laneOf(front({ refs: [ready({ state: 'draft' })] })), 'mine');
+  check('not yet approved is not', store.laneOf(front({ refs: [ready({ reviewDecision: 'REVIEW_REQUIRED' })] })), 'review');
+  check(
+    'somebody else\'s pr that is ready is ready too',
+    store.laneOf(front({ refs: [ready({ theirs: true, author: 'c' })] })),
+    'ready'
+  );
+  check(
+    'a ready pr beside one of yours that is failing is still your move',
+    store.laneOf(front({ refs: [ready(), pr('github:o/r#2', { ci: 'failing' })] })),
+    'mine'
+  );
+  check('an agent still working on it keeps it in motion', store.laneOf(front({ status: 'running', refs: [ready()] })), 'active');
+}
+
 console.log('\nbadges the board shows');
 {
   const brief = (f: unknown) => store.reasonsOf(f, undefined, { beyondRows: true });

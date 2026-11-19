@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
  * tokens, image files, sound files and a few layout choices.
  */
 
-export type Lane = 'todo' | 'active' | 'mine' | 'review' | 'community';
+export type Lane = 'todo' | 'active' | 'mine' | 'review' | 'community' | 'ready';
 export type IconSlot = Lane | 'done' | 'scan' | 'logo';
 export type Sound =
   | 'move'
@@ -86,7 +86,8 @@ export function ThemeIcon({
 }) {
   return (
     <img
-      src={assetUrl(theme, theme.icons[slot])}
+      // A pack that predates a column borrows its `done` icon for it.
+      src={assetUrl(theme, theme.icons[slot] ?? theme.icons.done)}
       width={size}
       height={size}
       className={`ticon ${className}`}

@@ -270,10 +270,10 @@
   /* columns */
   .cols {
     flex: 1; min-height: 0; display: grid; gap: 10px; padding: 11px;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr));
   }
   @media (max-width: 1400px) {
-    .cols { overflow-x: auto; grid-template-columns: repeat(5, 300px); }
+    .cols { overflow-x: auto; grid-template-columns: repeat(var(--n, 5), 300px); }
   }
   .col {
     display: flex; flex-direction: column; min-height: 0; min-width: 0;
@@ -325,6 +325,7 @@
   .col[data-lane=mine]   .rupee { background: var(--mine); }
   .col[data-lane=review] .rupee { background: var(--review); }
   .col[data-lane=community] .rupee { background: var(--community); }
+  .col[data-lane=ready] .rupee { background: var(--good); }
 
   .stack {
     flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
@@ -352,6 +353,9 @@
   .col[data-lane=mine]   .card { border-left-color: var(--mine); }
   .col[data-lane=review] .card { border-left-color: var(--review); }
   .col[data-lane=community] .card { border-left-color: var(--community); }
+  .col[data-lane=ready] .card { border-left-color: var(--good); }
+  /* The column that appears when something can be merged is worth noticing. */
+  .col[data-lane=ready] { border-color: var(--good); }
 
   .reticle {
     position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px);

@@ -23,11 +23,12 @@ const worktrees = require('./work-lib/worktrees');
 
 // The board's reading order. A terminal list is a to-do list, so `mine` leads
 // here even though the columns put it third.
-const LANE_ORDER = ['mine', 'active', 'review', 'community', 'todo', 'done', 'broken'];
+const LANE_ORDER = ['ready', 'mine', 'active', 'review', 'community', 'todo', 'done', 'broken'];
 
 const HEADINGS = {
   mine: 'WAITING ON YOU',
   active: 'IN FLIGHT',
+  ready: 'READY TO MERGE',
   review: 'WAITING ON A REVIEWER',
   community: 'WITH THE COMMUNITY',
   todo: 'READY TO START',

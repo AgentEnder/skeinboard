@@ -19,6 +19,7 @@ const USER =
   path.join(process.env.NX_WORK_DIR ?? path.join(os.homedir(), '.nx-work'), 'themes');
 
 const LANES = ['todo', 'active', 'mine', 'review', 'community'];
+const OPTIONAL_LANES = [...LANES, 'ready'];
 const ICON_SLOTS = [...LANES, 'done', 'scan', 'logo'];
 const SFX_SLOTS = ['move', 'lane', 'act', 'alert', 'scan', 'error', 'hover', 'press'];
 const MOTIONS = ['spin', 'pulse', 'bob'];
@@ -93,15 +94,19 @@ function validate(manifest, dir) {
     if (!SFX_SLOTS.includes(slot)) bad(`sfx.${slot} is not a known sound`);
     else asset(`sfx.${slot}`, rel, AUDIO);
   }
+  // `ready` is a column a pack may dress but does not have to; without it the
+  // board borrows the pack's `done` icon.
+  if (m.icons?.ready !== undefined) asset('icons.ready', m.icons.ready, IMAGE);
+  if (m.hints?.ready !== undefined && typeof m.hints.ready !== 'string') bad('hints.ready must be text');
   for (const [lane, rel] of Object.entries(m.laneSfx ?? {})) {
-    if (!LANES.includes(lane)) bad(`laneSfx.${lane} is not a column`);
+    if (!OPTIONAL_LANES.includes(lane)) bad(`laneSfx.${lane} is not a column`);
     else asset(`laneSfx.${lane}`, rel, AUDIO);
   }
   for (const lane of LANES) {
     if (typeof m.hints?.[lane] !== 'string') bad(`hints.${lane} is required`);
   }
   for (const [lane, motion] of Object.entries(m.motion ?? {})) {
-    if (!LANES.includes(lane) || !MOTIONS.includes(motion)) bad(`motion.${lane}: ${motion} is not valid`);
+    if (!OPTIONAL_LANES.includes(lane) || !MOTIONS.includes(motion)) bad(`motion.${lane}: ${motion} is not valid`);
   }
 
   const layout = m.layout ?? {};

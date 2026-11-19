@@ -36,6 +36,7 @@ Install refuses a pack that does not validate and lists every problem at once.
 | `icons` | yes | one image each for `todo active mine review community done scan logo` |
 | `motion` | no | per lane: `spin`, `pulse` or `bob` |
 | `hints` | yes | the line under each column heading |
+| `icons.ready`, `hints.ready` | no | dress the `ready to merge` column, which only appears when a PR is approved, green and mergeable. Without them it borrows the `done` icon and a default hint |
 | `headings` | no | rename a column |
 | `layout.selection` | no | `reticle`, `outline` or `glow` |
 | `layout.density` | no | `cozy` or `compact` |

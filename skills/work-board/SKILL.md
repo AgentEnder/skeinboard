@@ -80,7 +80,7 @@ the last real change was the last check.
 
 Do **not** poll it. The page subscribes to `/events` and refetches itself.
 
-## 3. Read the five columns
+## 3. Read the columns
 
 | Column | What it means | What you do |
 | --- | --- | --- |
@@ -89,6 +89,7 @@ Do **not** poll it. The page subscribes to `/events` and refetches itself.
 | **waiting on me** | conflicts, behind, red CI, changes requested, approved and landable, or an agent parked on a question | the only column that is a to-do list |
 | **in review** | your PR, green and open, waiting on a reviewer | nudge, or nothing |
 | **with others** | only somebody else's PR is open against it, and it is not waiting on you | nothing, or step in |
+| **ready to merge** | approved, checks passed, and GitHub reports it mergeable and up to date | merge it. **Only shown when something is in it** |
 
 Done and unparseable records are not columns. Done sits in a drawer at the bottom; an
 unparseable record gets a red banner across the top, because it is rare and it means the board
