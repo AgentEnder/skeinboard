@@ -142,6 +142,18 @@ PR (or the issue if there is none), `w` works it, `b` rebases it, `f` focuses it
 copies the task id, `t` changes theme, `m` mutes, `/` filters, `g` scans, `r` reloads, `d` opens the done drawer, `?` lists all
 of them. Selection survives a refetch, so a scan landing mid-read does not move your place.
 
+### Holding a task, and ordering a column
+
+**A hold** says "I looked, this is waiting on somebody else", which the refs cannot always tell.
+`work hold <id>` (or *waiting on the community* in the card menu) moves the task to `with
+others`. It records each open PR's last commit and **lapses on its own when one moves**, so the
+card comes back when the other person acts. `work release <id>` takes it back sooner. An agent
+that stopped to ask still outranks a hold.
+
+**Order.** `o`, or the header button, cycles a column's order: *smart* (the per-column order
+above, which keeps stacks together), *last update* (newest GitHub activity on any ref) and
+*last commit*. The choice persists.
+
 ### The card menu
 
 Right-click a card for its own menu, themed like the rest and with the pack's sounds: open each

@@ -214,6 +214,13 @@ check(
   'no requests'
 );
 
+console.log('\nhold and release');
+check('hold parks a task', work('hold', '36629', '--note', 'waiting on a repro').code, 0);
+check('it moves to the community lane', json('show', '36629').lane, 'community');
+check('release takes it back', work('release', '36629').code, 0);
+check('and it leaves that lane', json('show', '36629').lane === 'community', false);
+check('releasing something not held is an error', work('release', '36629').code, 1);
+
 console.log('\ncheckout');
 {
   const repos = fs.mkdtempSync(path.join(os.tmpdir(), 'work-repos-'));

@@ -62,6 +62,9 @@ function usage() {
   focus  <id>                           bring that task's agent to the front
   agents [--json]                       tasks with a herdr tab, blocked first
   checkout <id>                         the directory its agent starts in
+  hold   <id> [--note "..."]            park it as waiting on the community;
+                                        lapses when its PR gets a new commit
+  release <id>                          take a held task back
 
   themes [--json]                       theme packs found on disk
   theme install <dir>                   validate a pack and copy it in
@@ -769,6 +772,28 @@ function cmdAgents(argv) {
   }
 }
 
+/**
+ * Park a task as waiting on somebody else, or take it back.
+ *
+ * The hold lapses by itself when one of the task's open PRs gets a new commit,
+ * so this is a snooze with a trigger, not a status to remember to undo.
+ */
+function cmdHold(argv) {
+  const f = flags(argv);
+  const rec = mustRead(f._[0]);
+  rec.front.hold = store.holdFor(rec.front, f.note && f.note !== true ? f.note : null);
+  store.write(rec.id, touch(rec.front), rec.body);
+  console.log(`${rec.id} held: waiting on the community`);
+}
+
+function cmdRelease(argv) {
+  const rec = mustRead(flags(argv)._[0]);
+  if (!rec.front.hold) die(`${rec.id} is not held`);
+  delete rec.front.hold;
+  store.write(rec.id, touch(rec.front), rec.body);
+  console.log(`${rec.id} released`);
+}
+
 // --- themes ----------------------------------------------------------------
 
 function cmdThemes(argv) {
@@ -932,6 +957,8 @@ const table = {
   focus: cmdFocus,
   agents: cmdAgents,
   checkout: cmdCheckout,
+  hold: cmdHold,
+  release: cmdRelease,
   themes: cmdThemes,
   theme: cmdTheme,
   rm: cmdRm,

@@ -105,13 +105,15 @@ fragment Pr on PullRequest {
  * counts as a push, which is right: the reviewer has something new to look at.
  */
 function reviewTiming(n, viewer) {
-  const none = { changesRequestedAt: null, changesRequestedByMe: false, lastCommitAt: null, pushedSinceReview: null };
+  const lastCommitAt = n.commits?.nodes?.[0]?.commit?.committedDate ?? null;
+  // The last commit is recorded for every PR, because a manual hold lapses
+  // when the branch moves and has to be able to see that.
+  const none = { changesRequestedAt: null, changesRequestedByMe: false, lastCommitAt, pushedSinceReview: null };
   if (n.reviewDecision !== 'CHANGES_REQUESTED') return none;
   const asks = (n.latestReviews?.nodes ?? [])
     .filter((r) => r?.state === 'CHANGES_REQUESTED' && r.submittedAt)
     .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
-  const lastCommitAt = n.commits?.nodes?.[0]?.commit?.committedDate ?? null;
-  if (!asks.length || !lastCommitAt) return { ...none, lastCommitAt };
+  if (!asks.length || !lastCommitAt) return none;
   return {
     changesRequestedAt: asks[0].submittedAt,
     changesRequestedByMe: asks.some(
@@ -543,6 +545,7 @@ function changedFront(before, after) {
         r.title ?? null,
         r.author ?? null,
         r.pushedSinceReview ?? null,
+        r.lastCommitAt ?? null,
         r.changesRequestedByMe ?? null,
       ])
     );

@@ -530,6 +530,24 @@ console.log('\nchanges requested: whose turn');
   );
 }
 
+console.log('\na manual hold');
+{
+  const mine = front({ refs: [pr('github:o/r#1', { ci: 'failing', lastCommitAt: '2026-11-01T00:00:00Z' })] });
+  check('before a hold it is yours', store.laneOf(mine), 'mine');
+  const held = { ...mine, hold: store.holdFor(mine, 'asked for a repro') };
+  check('a held task waits with the community', store.laneOf(held), 'community');
+  check('and says why', store.reasonsOf(held)[0], 'held: waiting on the community — asked for a repro');
+  const moved = { ...held, refs: [pr('github:o/r#1', { ci: 'failing', lastCommitAt: '2026-11-09T00:00:00Z' })] };
+  check('the hold lapses when the branch moves', store.laneOf(moved), 'mine');
+  check('and the card says it lapsed', store.reasonsOf(moved)[0], 'the hold lapsed: the branch moved');
+  check(
+    'an agent that stopped to ask outranks a hold',
+    store.laneOf({ ...held, status: 'needs-input' }),
+    'mine'
+  );
+  check('a finished task is done whatever was held', store.laneOf({ ...held, status: 'done' }), 'done');
+}
+
 console.log('\nreasonsOf');
 check(
   'names the pr and the problem',

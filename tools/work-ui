@@ -288,6 +288,17 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (url.pathname === '/api/hold' && req.method === 'POST') {
+    const { id, held } = await readJson(req);
+    const rec = store.read(id);
+    if (!rec?.front) return send(res, 404, { error: 'no such task' });
+    if (held) rec.front.hold = store.holdFor(rec.front, null);
+    else delete rec.front.hold;
+    rec.front.updated = store.now();
+    store.write(id, rec.front, rec.body);
+    return send(res, 200, { ok: true, id, held: Boolean(held) });
+  }
+
   // One card, brought up to date. The id is checked against the task-id
   // grammar and must resolve to a record before the scan is run with it.
   if (url.pathname === '/api/refetch' && req.method === 'POST') {

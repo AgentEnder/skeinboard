@@ -265,9 +265,37 @@ const landable = (r, stack) =>
   r.ci !== 'pending' &&
   !stack.baseOf.has(r.ref);
 
+/**
+ * Whether a manual hold still stands.
+ *
+ * A hold says "I looked, this is waiting on somebody else" — a judgement the
+ * refs cannot make. It records each open PR's last commit when it is placed
+ * and lapses the moment one of them moves, so a held card comes back on its
+ * own when the other person acts instead of staying parked forever.
+ */
+function holdOf(front) {
+  const hold = front?.hold;
+  if (!hold) return null;
+  const moved = prRefs(front)
+    .filter(OPEN_PR)
+    .some((r) => (hold.commits?.[r.ref] ?? null) !== (r.lastCommitAt ?? null));
+  return moved ? null : hold;
+}
+
+/** The snapshot a new hold is measured against. */
+function holdFor(front, note) {
+  const commits = {};
+  for (const r of prRefs(front).filter(OPEN_PR)) commits[r.ref] = r.lastCommitAt ?? null;
+  return { on: 'community', at: now(), commits, ...(note ? { note } : {}) };
+}
+
 function laneOf(front, stack = NO_STACK) {
   if (!front) return 'broken';
   if (TERMINAL.includes(front.status)) return 'done';
+  // An agent that stopped to ask outranks a hold; nothing else does.
+  if (front.status !== 'needs-input' && front.status !== 'failed' && holdOf(front)) {
+    return 'community';
+  }
 
   const prs = prRefs(front);
   const open = prs.filter(OPEN_PR);
@@ -408,6 +436,9 @@ function nestStacks(rows, stack) {
 function reasonsOf(front, stack = NO_STACK) {
   const out = [];
   if (!front) return ['unparseable record'];
+  const hold = holdOf(front);
+  if (hold) out.push(`held: waiting on the community${hold.note ? ` — ${hold.note}` : ''}`);
+  else if (front.hold) out.push('the hold lapsed: the branch moved');
   if (front.status === 'needs-input') out.push('agent is waiting on you');
   if (front.status === 'failed')
     out.push(`agent failed${front.note ? ` — ${front.note}` : ''}`);
@@ -467,6 +498,8 @@ module.exports = {
   issueRefs,
   LANES,
   laneOf,
+  holdOf,
+  holdFor,
   stackIndex,
   urgencyOf,
   sortLane,

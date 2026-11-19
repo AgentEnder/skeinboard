@@ -54,6 +54,8 @@ type Ref = {
   mergeStateStatus: string | null;
   reviewDecision: string | null;
   pushedSinceReview: boolean | null;
+  lastCommitAt: string | null;
+  updatedAt: string | null;
   author: string | null;
   theirs: boolean;
   unresolved: boolean;
@@ -81,6 +83,7 @@ type Task = {
   branch: string | null;
   sessionUrl: string | null;
   request: { action: string; at: string } | null;
+  held: boolean;
   herdr: Herdr | null;
   stack: { on: StackLink[]; under: StackLink[]; depth: number } | null;
   startedAt: string | null;
@@ -193,6 +196,29 @@ function shorten(text: string, t: Task) {
   }
   return out;
 }
+
+/**
+ * The ways a column can be ordered.
+ *
+ * `smart` is the per-column order the server computes, which also keeps a
+ * stack together. The other two are plain newest-first lists, by the last
+ * activity GitHub recorded on any of the task's refs or by its last commit.
+ */
+const SORTS = ['smart', 'updated', 'commit'] as const;
+type Sort = (typeof SORTS)[number];
+const SORT_LABEL: Record<Sort, string> = {
+  smart: 'smart order',
+  updated: 'last update',
+  commit: 'last commit',
+};
+
+const newest = (values: (string | null)[]) =>
+  Math.max(0, ...values.map((v) => (v ? Date.parse(v) || 0 : 0)));
+
+const sortKey: Record<Exclude<Sort, 'smart'>, (t: Task) => number> = {
+  updated: (t) => newest([...t.prs, ...t.issues].map((r) => r.updatedAt)),
+  commit: (t) => newest(t.prs.map((r) => r.lastCommitAt)),
+};
 
 const haystack = (t: Task) =>
   [t.title, t.id, t.status, ...[...t.issues, ...t.prs].map((r) => `${r.label} ${r.title ?? ''}`)]
@@ -408,6 +434,8 @@ type CardProps = {
   statuses: string[];
   selected: boolean;
   reticle: boolean;
+  /** Stacks are only indented in the order that keeps them together. */
+  nested: boolean;
   flash: boolean;
   canSpawn: boolean;
   onSelect(): void;
@@ -430,7 +458,7 @@ function Card(props: CardProps) {
 
   const label = (act: string, idle: string) => (t.request?.action === act ? 'cancel' : idle);
   const live = Boolean(t.herdr?.status);
-  const depth = Math.min(t.stack?.depth ?? 0, 4);
+  const depth = props.nested ? Math.min(t.stack?.depth ?? 0, 4) : 0;
   const workable = (lane === 'todo' || lane === 'mine') && !live;
 
   return (
@@ -708,6 +736,7 @@ const KEYS: [string, string][] = [
   ['t', 'another game'],
   ['m', 'sound and music on / off'],
   ['v', 'backdrop on / off'],
+  ['o', 'order: smart, last update, last commit'],
   ['?', 'this'],
 ];
 
@@ -730,6 +759,17 @@ function App() {
   const [drawer, setDrawer] = useState(() => localStorage.getItem('done') === 'open');
   const [help, setHelp] = useState(false);
   const [toast, setToast] = useState('');
+  const [sort, setSort] = useState<Sort>(() => {
+    const saved = localStorage.getItem('sort') as Sort;
+    return SORTS.includes(saved) ? saved : 'smart';
+  });
+  const cycleSort = useCallback(() => {
+    setSort((now) => {
+      const next = SORTS[(SORTS.indexOf(now) + 1) % SORTS.length];
+      localStorage.setItem('sort', next);
+      return next;
+    });
+  }, []);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
 
@@ -743,10 +783,13 @@ function App() {
     const out = {} as Record<Lane, Task[]>;
     for (const l of COLUMNS) {
       const rows = data?.groups[l] ?? [];
-      out[l] = q ? rows.filter((t) => haystack(t).includes(q)) : rows;
+      const kept = q ? rows.filter((t) => haystack(t).includes(q)) : rows;
+      // A task with no date for the chosen key sorts last, in its smart order.
+      out[l] =
+        sort === 'smart' ? kept : [...kept].sort((a, b) => sortKey[sort](b) - sortKey[sort](a));
     }
     return out;
-  }, [data, filter]);
+  }, [data, filter, sort]);
 
   const selected = useMemo(
     () => COLUMNS.flatMap((l) => shown[l]).find((t) => t.id === sel) ?? null,
@@ -882,6 +925,7 @@ function App() {
         t: () => cycle(),
         m: () => toggleMute(),
         v: () => toggleBackdrop(),
+        o: () => cycleSort(),
         '?': () => setHelp((h) => !h),
       };
       if (actions[e.key]) {
@@ -891,7 +935,7 @@ function App() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [selected, moveSel, moveLane, act, canSpawn, columns, cycle, toggleMute, toggleBackdrop, doScan, load, say]);
+  }, [selected, moveSel, moveLane, act, canSpawn, columns, cycle, toggleMute, toggleBackdrop, cycleSort, doScan, load, say]);
 
   // Ages are relative, so they go stale without any refetch.
   const [, tick] = useState(0);
@@ -999,6 +1043,14 @@ function App() {
           canSpawn
             ? act('/api/spawn', { id: t.id, action: 'rebase' }, `rebasing ${t.id}`)
             : act('/api/request', { id: t.id, action: 'rebase' }, 'queued a rebase'),
+      });
+    }
+    if (t.held) {
+      items.push({ label: 'take it back', run: () => act('/api/hold', { id: t.id, held: false }, 'released') });
+    } else if (t.lane === 'mine' || t.lane === 'review' || t.lane === 'todo') {
+      items.push({
+        label: 'waiting on the community',
+        run: () => act('/api/hold', { id: t.id, held: true }, 'held until their branch moves'),
       });
     }
     items.push('sep');
@@ -1117,6 +1169,9 @@ function App() {
           spellCheck={false}
           onChange={(e) => setFilter(e.target.value)}
         />
+        <button onClick={cycleSort} title="how columns are ordered — press o">
+          {SORT_LABEL[sort]}
+        </button>
         <ScanState scan={data.scan} />
         <button className="gold" onClick={doScan} disabled={data.scan?.running}>
           <ThemeIcon theme={theme} slot="scan" size={14} />
@@ -1151,6 +1206,7 @@ function App() {
                 statuses={data.statuses}
                 selected={t.id === sel}
                 reticle={(theme.layout?.selection ?? 'reticle') === 'reticle'}
+                nested={sort === 'smart'}
                 flash={flash.has(t.id)}
                 canSpawn={canSpawn}
                 onSelect={() => {
