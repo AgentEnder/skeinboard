@@ -828,6 +828,40 @@ console.log('\nprs linked from an assigned issue');
   );
 }
 
+console.log('\nrefs that left the sweep');
+{
+  const held = [
+    { front: { refs: [{ ref: 'github:o/r#1', kind: 'pr', state: 'open' }, { ref: 'github:o/r#2', kind: 'issue', state: 'open' }] } },
+    { front: { refs: [{ ref: 'github:o/r#3', kind: 'pr', state: 'merged' }, { ref: 'linear:A-1', kind: 'issue', state: 'open' }] } },
+  ];
+  check(
+    'an open pr the sweep no longer returns is asked about by name',
+    scan.strays(held, ['github:o/r#2']),
+    ['github:o/r#1']
+  );
+  check('a ref the sweep did return is not', scan.strays(held, ['github:O/R#1', 'github:o/r#2']), []);
+  check('an already-merged pr is not rechecked forever', scan.strays(held, []).includes('github:o/r#3'), false);
+  check('linear refs are not GitHub\'s to answer for', scan.strays(held, []).includes('linear:A-1'), false);
+  check(
+    'the refetch query takes only well-formed GitHub refs',
+    (scan.refetchQuery(['github:o/r#7', 'linear:A-1', 'github:o"/x#1']).match(/issueOrPullRequest/g) ?? []).length,
+    1
+  );
+  check('and is null when there is nothing to ask', scan.refetchQuery(['linear:A-1']), null);
+  check(
+    'a refetch response folds into the sweep\'s shape',
+    Object.keys(
+      scan.foldRefetch({
+        viewer: { login: 'me' },
+        r0: { issueOrPullRequest: { __typename: 'PullRequest', url: 'u' } },
+        r1: { issueOrPullRequest: { __typename: 'Issue', url: 'v' } },
+        r2: { issueOrPullRequest: null },
+      })
+    ).join(','),
+    'viewer,issues,prs'
+  );
+}
+
 console.log('\nimpliedStatus');
 const openPr = { ref: 'github:o/r#1', kind: 'pr', state: 'open' };
 check(

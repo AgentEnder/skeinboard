@@ -416,6 +416,7 @@ type CardProps = {
   onSpawn(action: string): void;
   onFocus(): void;
   onJump(id: string): void;
+  onMenu(x: number, y: number): void;
 };
 
 function Card(props: CardProps) {
@@ -441,6 +442,11 @@ function Card(props: CardProps) {
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('a, select, button')) return;
         props.onSelect();
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        props.onSelect();
+        props.onMenu(e.clientX, e.clientY);
       }}
     >
       {selected && props.reticle ? <Reticle /> : null}
@@ -527,6 +533,115 @@ function Card(props: CardProps) {
   );
 }
 
+type MenuItem = { label: string; hint?: string; run(): void } | 'sep';
+
+/**
+ * The board's own right-click menu.
+ *
+ * It owns the keyboard while it is open, so arrowing through it does not also
+ * move the card selection underneath. It is placed after measuring, because a
+ * menu opened near the bottom or the right edge has to grow the other way.
+ */
+function ContextMenu({
+  x,
+  y,
+  title,
+  items,
+  play,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  title: string;
+  items: MenuItem[];
+  play(name: Sound): void;
+  onClose(): void;
+}) {
+  const node = useRef<HTMLDivElement>(null);
+  const rows = items.filter((i): i is Exclude<MenuItem, 'sep'> => i !== 'sep');
+  const [at, setAt] = useState(0);
+  const [pos, setPos] = useState({ left: x, top: y });
+
+  useLayoutEffect(() => {
+    const box = node.current?.getBoundingClientRect();
+    if (!box) return;
+    setPos({
+      left: Math.max(6, Math.min(x, window.innerWidth - box.width - 6)),
+      top: Math.max(6, Math.min(y, window.innerHeight - box.height - 6)),
+    });
+  }, [x, y]);
+
+  const choose = useCallback(
+    (item: Exclude<MenuItem, 'sep'>) => {
+      onClose();
+      item.run();
+    },
+    [onClose]
+  );
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (e.key === 'Escape') return onClose();
+      if (e.key === 'ArrowDown' || e.key === 'j') {
+        setAt((i) => (i + 1) % rows.length);
+        play('hover');
+      } else if (e.key === 'ArrowUp' || e.key === 'k') {
+        setAt((i) => (i - 1 + rows.length) % rows.length);
+        play('hover');
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        choose(rows[at]);
+      }
+    };
+    const away = (e: MouseEvent) => {
+      if (!node.current?.contains(e.target as Node)) onClose();
+    };
+    // Capture, so the menu sees a key before the board's own handler does.
+    document.addEventListener('keydown', key, true);
+    document.addEventListener('mousedown', away, true);
+    window.addEventListener('blur', onClose);
+    window.addEventListener('resize', onClose);
+    return () => {
+      document.removeEventListener('keydown', key, true);
+      document.removeEventListener('mousedown', away, true);
+      window.removeEventListener('blur', onClose);
+      window.removeEventListener('resize', onClose);
+    };
+  }, [rows, at, choose, onClose, play]);
+
+  let row = -1;
+  return (
+    <div ref={node} className="menu" style={pos} role="menu" onContextMenu={(e) => e.preventDefault()}>
+      <div className="mtitle">{title}</div>
+      {items.map((item, i) => {
+        if (item === 'sep') return <div key={`s${i}`} className="msep" />;
+        row++;
+        const mine = row;
+        return (
+          <div
+            key={item.label}
+            role="menuitem"
+            className={`mitem${mine === at ? ' on' : ''}`}
+            onMouseEnter={() => {
+              if (mine !== at) play('hover');
+              setAt(mine);
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              play('press');
+              choose(item);
+            }}
+          >
+            <span>{item.label}</span>
+            {item.hint ? <kbd>{item.hint}</kbd> : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function Column({
   lane,
   tasks,
@@ -585,6 +700,7 @@ const KEYS: [string, string][] = [
   ['b', 'rebase it'],
   ['f', 'focus its herdr tab'],
   ['c', 'copy the task id'],
+  ['right-click', 'a card\'s menu: open, refetch, work, rebase, mark'],
   ['/', 'filter; esc clears'],
   ['g', 'scan GitHub and Linear now'],
   ['r', 'reload from disk'],
@@ -614,6 +730,7 @@ function App() {
   const [drawer, setDrawer] = useState(() => localStorage.getItem('done') === 'open');
   const [help, setHelp] = useState(false);
   const [toast, setToast] = useState('');
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
 
   const say = useCallback((msg: string) => {
@@ -840,6 +957,81 @@ function App() {
     lastBlocked.current = blocked.length;
   }, [blocked.length, play]);
 
+  const menuTask = menu
+    ? (COLUMNS.flatMap((l) => shown[l]).find((t) => t.id === menu.id) ?? null)
+    : null;
+
+  /** What can be done to one card, built from the state it is actually in. */
+  const menuItems = (t: Task): MenuItem[] => {
+    const open = (r: Ref) => () => window.open(r.url!, '_blank', 'noreferrer');
+    const short = (r: Ref) => (r.provider === 'linear' ? r.label : `#${r.label.split('#')[1]}`);
+    const items: MenuItem[] = [];
+    for (const r of t.prs.filter((p) => p.url).slice(0, 3)) {
+      items.push({ label: `open PR ${short(r)}`, hint: items.length ? undefined : 'enter', run: open(r) });
+    }
+    for (const r of t.issues.filter((p) => p.url).slice(0, 3)) {
+      items.push({ label: `open ${r.provider === 'linear' ? 'ticket' : 'issue'} ${short(r)}`, run: open(r) });
+    }
+    items.push('sep');
+    items.push({
+      label: 'refetch from GitHub',
+      run: () => act('/api/refetch', { id: t.id }, `refetched ${t.id}`),
+    });
+    const live = Boolean(t.herdr?.status);
+    if (live) {
+      items.push({ label: 'focus its agent', hint: 'f', run: () => act('/api/focus', { id: t.id }, 'focused its tab') });
+    }
+    if (!live && (t.lane === 'todo' || t.lane === 'mine' || t.lane === 'community')) {
+      items.push({
+        label: 'work it',
+        hint: 'w',
+        run: () =>
+          canSpawn
+            ? act('/api/spawn', { id: t.id, action: 'work' }, `opened a tab for ${t.id}`)
+            : act('/api/request', { id: t.id, action: 'work' }, 'queued work'),
+      });
+    }
+    if (!live && needsRebase(t)) {
+      items.push({
+        label: 'rebase it',
+        hint: 'b',
+        run: () =>
+          canSpawn
+            ? act('/api/spawn', { id: t.id, action: 'rebase' }, `rebasing ${t.id}`)
+            : act('/api/request', { id: t.id, action: 'rebase' }, 'queued a rebase'),
+      });
+    }
+    items.push('sep');
+    items.push({
+      label: 'copy task id',
+      hint: 'c',
+      run: () => {
+        navigator.clipboard.writeText(t.id);
+        say(`copied ${t.id}`);
+      },
+    });
+    const link = [...t.prs, ...t.issues].find((r) => r.url);
+    if (link) {
+      items.push({
+        label: 'copy link',
+        run: () => {
+          navigator.clipboard.writeText(link.url!);
+          say('copied the link');
+        },
+      });
+    }
+    items.push('sep');
+    for (const status of ['done', 'dismissed', 'triaged']) {
+      if (status !== t.status) {
+        items.push({
+          label: `mark ${status}`,
+          run: () => act('/api/status', { id: t.id, status }, `${t.id} \u2192 ${status}`),
+        });
+      }
+    }
+    return items;
+  };
+
   if (!data || !theme) {
     return (
       <div className="boot">
@@ -975,6 +1167,10 @@ function App() {
                 }
                 onFocus={() => act('/api/focus', { id: t.id }, 'focused its tab')}
                 onJump={jump}
+                onMenu={(x, y) => {
+                  play('press');
+                  setMenu({ x, y, id: t.id });
+                }}
               />
             ))}
           </Column>
@@ -1007,6 +1203,17 @@ function App() {
           </div>
         ) : null}
       </footer>
+
+      {menuTask ? (
+        <ContextMenu
+          x={menu!.x}
+          y={menu!.y}
+          title={menuTask.title}
+          items={menuItems(menuTask)}
+          play={play}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
 
       <div className={`toast${toast ? ' on' : ''}`}>{toast}</div>
 

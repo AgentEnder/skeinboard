@@ -276,6 +276,10 @@ async function main() {
     check('the manifest itself is not an asset', (await authed('/themes/oot/theme.json')).status, 404);
     check('an unknown pack is a 404', (await authed('/themes/nope/icons/x.svg')).status, 404);
 
+    console.log('\nrefetch');
+    check('refetching a task that does not exist is a 404', (await post('/api/refetch', { id: 't-no-such-task' })).status, 404);
+    check('and a path-shaped id never reaches the scan', (await post('/api/refetch', { id: '../../x' })).status, 404);
+
     check('an unknown route is a 404', (await authed('/api/nope')).status, 404);
   } finally {
     proc.kill();

@@ -142,6 +142,20 @@ PR (or the issue if there is none), `w` works it, `b` rebases it, `f` focuses it
 copies the task id, `t` changes theme, `m` mutes, `/` filters, `g` scans, `r` reloads, `d` opens the done drawer, `?` lists all
 of them. Selection survives a refetch, so a scan landing mid-read does not move your place.
 
+### The card menu
+
+Right-click a card for its own menu, themed like the rest and with the pack's sounds: open each
+PR and issue, **refetch from GitHub**, work it, rebase it, focus its agent, copy the id or the
+link, and mark it done, dismissed or triaged. Arrow keys and `enter` work inside it.
+
+Refetch brings that one task up to date without sweeping the queue: `work-scan --task <id>`
+asks GitHub about exactly the refs the task holds and picks up any PR newly linked to its
+issues.
+
+**The sweep also rechecks what fell out of its own scope.** It asks for *open* issues and PRs,
+so a PR that merges simply stops matching and the stored copy would say `open` forever. Every
+open ref the store holds that the sweep did not return is now asked about by name.
+
 ### The look
 
 The board picks **one theme pack per load**. A pack is a directory of plain files — a

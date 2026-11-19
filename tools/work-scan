@@ -218,6 +218,118 @@ function parseLinear(json) {
   return { items, edges };
 }
 
+/**
+ * A query for exactly the GitHub refs one task holds.
+ *
+ * Refetching one card should not cost a sweep of the whole queue. Owner, repo
+ * and number come from stored refs and are checked against the ref grammar
+ * before they are written into the query.
+ */
+function refetchQuery(refs) {
+  const parts = [];
+  for (const ref of refs) {
+    const m = /^github:([\w.-]+)\/([\w.-]+)#(\d+)$/.exec(ref);
+    if (!m) continue;
+    parts.push(`
+  r${parts.length}: repository(owner: "${m[1]}", name: "${m[2]}") {
+    issueOrPullRequest(number: ${m[3]}) {
+      __typename
+      ... on Issue {
+        url title state updatedAt
+        labels(first: 20) { nodes { name } }
+        closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { ...Pr } }
+      }
+      ... on PullRequest {
+        ...Pr
+        closingIssuesReferences(first: 20) { nodes { url } }
+      }
+    }
+  }`);
+  }
+  if (!parts.length) return null;
+  const fragment = GH_QUERY.slice(GH_QUERY.indexOf('fragment Pr'));
+  return `query {\n  viewer { login }${parts.join('')}\n}\n${fragment}`;
+}
+
+/** Fold a refetch response into the shape the sweep's parser takes. */
+function foldRefetch(data) {
+  const out = { viewer: data.viewer, issues: { nodes: [] }, prs: { nodes: [] } };
+  for (const [key, value] of Object.entries(data)) {
+    const node = key === 'viewer' ? null : value?.issueOrPullRequest;
+    if (!node) continue;
+    (node.__typename === 'PullRequest' ? out.prs : out.issues).nodes.push(node);
+  }
+  return out;
+}
+
+/**
+ * Bring one task up to date from GitHub.
+ *
+ * It refreshes the refs the task holds and picks up PRs GitHub now links to
+ * its issues, unless another task already holds one. Folding two tasks
+ * together stays the full sweep's job.
+ */
+async function refetchTask(id) {
+  const rec = store.read(id);
+  if (!rec?.front) throw new Error(`no task ${id}`);
+  const query = refetchQuery((rec.front.refs ?? []).map((r) => r.ref));
+  if (!query) return `${id} holds nothing on GitHub to refetch`;
+
+  const out = await run('gh', ['api', 'graphql', '-f', `query=${query}`]);
+  const { items } = parseGithub(foldRefetch(JSON.parse(out).data ?? {}));
+
+  const held = new Set((rec.front.refs ?? []).map((r) => r.ref.toLowerCase()));
+  const elsewhere = new Set(
+    store
+      .findByRefs(items.map((i) => i.ref))
+      .filter((t) => t.id !== id)
+      .flatMap((t) => (t.front?.refs ?? []).map((r) => r.ref.toLowerCase()))
+  );
+  const take = items.filter(
+    (i) => held.has(i.ref.toLowerCase()) || (i.kind === 'pr' && !elsewhere.has(i.ref.toLowerCase()))
+  );
+
+  const front = { ...rec.front, refs: mergeRefs(rec.front.refs ?? [], take) };
+  front.status = impliedStatus(rec.front, front.refs);
+  if (!changedFront(rec.front, front)) return `${id} is already current`;
+  front.updated = store.now();
+  store.write(id, front, rec.body);
+  return `${id} refetched`;
+}
+
+/**
+ * Open GitHub refs the store still holds that the sweep did not return.
+ *
+ * The sweep asks for open issues assigned to you and open PRs you authored. A
+ * PR that merges, or an issue that closes or is reassigned, simply stops
+ * matching, and the stored copy would say `open` forever. Whatever fell out of
+ * the query's scope has to be asked about by name.
+ */
+function strays(records, scannedRefs) {
+  const seen = new Set(scannedRefs.map((r) => r.toLowerCase()));
+  const out = new Set();
+  for (const rec of records) {
+    for (const r of rec.front?.refs ?? []) {
+      const open = r.state === 'open' || r.state === 'draft';
+      if (open && r.ref.startsWith('github:') && !seen.has(r.ref.toLowerCase())) out.add(r.ref);
+    }
+  }
+  return [...out];
+}
+
+async function fetchRefs(refs) {
+  const found = { items: [], edges: [] };
+  for (let i = 0; i < refs.length; i += 40) {
+    const query = refetchQuery(refs.slice(i, i + 40));
+    if (!query) continue;
+    const out = await run('gh', ['api', 'graphql', '-f', `query=${query}`]);
+    const part = parseGithub(foldRefetch(JSON.parse(out).data ?? {}));
+    found.items.push(...part.items);
+    found.edges.push(...part.edges);
+  }
+  return found;
+}
+
 async function scanGithub() {
   const scope = ORG ? ` org:${ORG}` : '';
   const out = await run('gh', [
@@ -277,9 +389,15 @@ async function main() {
   --dry-run      report what would change, write nothing
   --json         machine-readable summary
   --no-linear    skip Linear even when a token is present
+  --task <id>    refetch one task from GitHub instead of sweeping
 
 Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
 \`secreq wrap\`; without it the sweep covers GitHub only and says so.`);
+    return;
+  }
+
+  if (f.task && f.task !== true) {
+    console.log(await refetchTask(f.task));
     return;
   }
 
@@ -302,8 +420,17 @@ Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
     notes.push('linear skipped: LINEAR_TOKEN not set, so tickets are missing');
   }
 
-  const items = [...gh.items, ...lin.items];
-  const edges = [...gh.edges, ...lin.edges];
+  // Catch up anything that left the sweep's scope since it was last seen.
+  const left = strays(
+    store.list({ includeDone: false }),
+    gh.items.map((i) => i.ref)
+  );
+  const caught = await fetchRefs(left);
+  if (left.length) notes.push(`rechecked ${left.length} ref(s) that left the sweep's scope`);
+
+  // The sweep's own answer wins where both saw a ref.
+  const items = [...caught.items, ...gh.items, ...lin.items];
+  const edges = [...caught.edges, ...gh.edges, ...lin.edges];
 
   const byRef = new Map();
   for (const it of items) byRef.set(it.ref.toLowerCase(), it);
@@ -448,7 +575,7 @@ function report(summary, actions, f) {
   if (summary.dryRun) console.log('(dry run, nothing written)');
 }
 
-module.exports = { reviewTiming, parseGithub, parseLinear, linearToken, changedFront, impliedStatus, CI_STATE };
+module.exports = { strays, refetchQuery, foldRefetch, reviewTiming, parseGithub, parseLinear, linearToken, changedFront, impliedStatus, CI_STATE };
 
 if (require.main === module) {
   main().catch((err) => {
