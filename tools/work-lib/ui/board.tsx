@@ -146,19 +146,35 @@ const isStale = (r: Ref) =>
 
 const needsRebase = (t: Task) => t.prs.some(isStale);
 
+/**
+ * A PR's state as a glyph plus a word.
+ *
+ * Colour is never the only signal. Each state has its own symbol and its own
+ * wording, so the row reads the same to someone who cannot tell red from green.
+ */
 function prState(r: Ref): [string, string] {
-  if (r.state === 'merged') return ['merged', 'good'];
-  if (r.state === 'closed') return ['closed', 'dim'];
-  if (r.mergeable === 'CONFLICTING' || r.mergeStateStatus === 'DIRTY') return ['conflicts', 'bad'];
-  if (r.mergeStateStatus === 'BEHIND') return ['behind', 'warn'];
+  if (r.state === 'merged') return ['\u2713 merged', 'good'];
+  if (r.state === 'closed') return ['\u2715 closed', 'dim'];
+  if (r.mergeable === 'CONFLICTING' || r.mergeStateStatus === 'DIRTY') return ['\u26a0 conflicts', 'bad'];
+  if (r.mergeStateStatus === 'BEHIND') return ['\u21a7 behind', 'warn'];
   if (r.reviewDecision === 'CHANGES_REQUESTED') {
-    return r.pushedSinceReview ? ['changes \u00b7 pushed', 'warn'] : ['changes', 'bad'];
+    return r.pushedSinceReview ? ['\u270e changes \u00b7 pushed', 'warn'] : ['\u270e changes', 'bad'];
   }
-  if (r.ci === 'failing') return ['ci red', 'bad'];
-  if (r.ci === 'pending') return ['ci ●', 'warn'];
-  if (r.reviewDecision === 'APPROVED') return ['approved', 'good'];
+  if (r.reviewDecision === 'APPROVED') return ['\u2713 approved', 'good'];
   if (r.state === 'draft') return ['draft', 'dim'];
   return ['open', 'dim'];
+}
+
+/**
+ * CI gets its own badge, told apart three ways at once: the glyph, the word,
+ * and the shape of the chip (filled, dashed, outlined).
+ */
+function ciBadge(r: Ref): [string, string] | null {
+  if (!OPEN(r)) return null;
+  if (r.ci === 'failing') return ['\u2715 ci failed', 'fail'];
+  if (r.ci === 'pending') return ['\u25cc ci running', 'run'];
+  if (r.ci === 'passing') return ['\u2713 ci passed', 'pass'];
+  return null;
 }
 
 /** The clock each column cares about. A todo's stamp is only the last sweep. */
@@ -342,6 +358,7 @@ function RefRow({ r, lane }: { r: Ref; lane: Lane }) {
   const kind = r.provider === 'linear' ? 'linear' : r.kind;
   const label = r.provider === 'linear' ? 'linear' : r.kind === 'pr' ? 'pr' : 'issue';
   const [txt, cls] = r.kind === 'pr' ? prState(r) : [r.state ?? '', 'dim'];
+  const ci = r.kind === 'pr' ? ciBadge(r) : null;
   return (
     <a className="ref" href={r.url ?? '#'} target="_blank" rel="noreferrer" title={r.title ?? ''}>
       <span className={`k ${kind}`}>{label}</span>
@@ -352,10 +369,18 @@ function RefRow({ r, lane }: { r: Ref; lane: Lane }) {
       ) : (
         <span className="rt" />
       )}
+      {ci ? <span className={`cib ${ci[1]}`}>{ci[0]}</span> : null}
       <span className={`st ${cls}`}>{txt}</span>
     </a>
   );
 }
+
+const PIP_GLYPH: Record<string, string> = {
+  working: '\u25b6',
+  blocked: '\u25a0',
+  idle: '\u2016',
+  gone: '\u2205',
+};
 
 function AgentPip({ h }: { h: Herdr }) {
   const state = h.status ?? 'gone';
@@ -371,7 +396,7 @@ function AgentPip({ h }: { h: Herdr }) {
           : `${what}'s pane is gone`;
   return (
     <span className={`pip ${state}`} title={label}>
-      <i />
+      <b>{PIP_GLYPH[state] ?? '\u2205'}</b>
       {state}
     </span>
   );

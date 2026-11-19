@@ -107,6 +107,9 @@ function validate(manifest, dir) {
   if (layout.selection && !SELECTIONS.includes(layout.selection)) {
     bad(`layout.selection must be one of ${SELECTIONS.join(', ')}`);
   }
+  if (layout.pixelArt !== undefined && typeof layout.pixelArt !== 'boolean') {
+    bad('layout.pixelArt must be true or false');
+  }
   if (layout.density && !DENSITIES.includes(layout.density)) {
     bad(`layout.density must be one of ${DENSITIES.join(', ')}`);
   }

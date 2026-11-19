@@ -39,6 +39,7 @@ Install refuses a pack that does not validate and lists every problem at once.
 | `headings` | no | rename a column |
 | `layout.selection` | no | `reticle`, `outline` or `glow` |
 | `layout.density` | no | `cozy` or `compact` |
+| `layout.pixelArt` | no | `true` when the icons are small sprites that should scale without smoothing |
 | `sfx` | no | sounds for `move lane act alert scan error hover press` |
 | `volume` | no | 0 to 1 |
 | `music`, `musicVolume` | no | a loop played quietly under the board; stops when the tab is hidden |

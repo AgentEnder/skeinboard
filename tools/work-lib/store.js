@@ -416,7 +416,7 @@ function reasonsOf(front, stack = NO_STACK) {
     } else if (r.mergeStateStatus === 'BEHIND') {
       out.push(under ? `${at} needs restacking on ${under}` : `${at} is behind its base`);
     }
-    if (r.ci === 'failing') out.push(`${at} CI is red`);
+    if (r.ci === 'failing') out.push(`${at} CI failed`);
     if (r.reviewDecision === 'CHANGES_REQUESTED') {
       // Before a push the request is the author's to answer. After one it is
       // the reviewer's to look again, and the card should say which.

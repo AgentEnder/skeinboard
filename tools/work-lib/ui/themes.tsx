@@ -29,6 +29,8 @@ export type Theme = {
   layout?: {
     selection?: 'reticle' | 'outline' | 'glow';
     density?: 'cozy' | 'compact';
+    /** Icons are small sprites and should scale without smoothing. */
+    pixelArt?: boolean;
   };
   sfx?: Partial<Record<Sound, string>>;
   volume?: number;
@@ -94,6 +96,7 @@ export function applyTheme(theme: Theme) {
   document.body.dataset.theme = theme.id;
   document.body.dataset.selection = theme.layout?.selection ?? 'reticle';
   document.body.dataset.density = theme.layout?.density ?? 'cozy';
+  document.body.dataset.pixel = theme.layout?.pixelArt ? 'on' : 'off';
 }
 
 /** A theme's sounds, loaded once and replayable while one is still ringing. */

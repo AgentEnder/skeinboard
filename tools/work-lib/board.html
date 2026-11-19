@@ -194,6 +194,7 @@
   /* Icons are pack images, so they carry their own colour. A pack chooses
      which lanes move and how; the motions themselves live here. */
   .ticon { display: block; flex: none; object-fit: contain; }
+  body[data-pixel=on] .ticon { image-rendering: pixelated; }
   .motion-spin { animation: spin 4.5s linear infinite; }
   .motion-pulse { animation: hey 1.6s ease-in-out infinite; }
   .motion-bob { animation: bob 1.8s ease-in-out infinite; }
@@ -322,6 +323,15 @@
   }
   a.ref .rt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
   a.ref .st { font: 10px/1 var(--mono); flex: none; }
+  /* CI chips differ in shape as well as colour: failed is a filled block,
+     running is a dashed outline, passed is a thin solid outline. */
+  .cib {
+    font: 600 10px/1 var(--mono); padding: 3px 5px; border-radius: 4px; flex: none;
+    white-space: nowrap; color: var(--ink);
+  }
+  .cib.fail { background: var(--bad); color: #14060a; }
+  .cib.run { border: 1px dashed var(--ink-dim); color: var(--ink-dim); }
+  .cib.pass { border: 1px solid var(--ink-faint); color: var(--ink-dim); font-weight: 400; }
   .st.bad { color: var(--bad); }
   .st.good { color: var(--good); }
   .st.warn { color: var(--mine); }
@@ -346,9 +356,8 @@
     font: 10px/1 var(--mono); padding: 4px 6px; border-radius: 4px;
     border: 1px solid var(--line); background: rgba(0,0,0,.3); color: var(--ink-dim);
   }
-  .pip i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .pip b { font-size: 9px; font-weight: 400; }
   .pip.working { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-  .pip.working i { animation: hey 1.2s ease-in-out infinite; }
   .pip.blocked {
     color: var(--bad);
     border-color: color-mix(in srgb, var(--bad) 50%, transparent);

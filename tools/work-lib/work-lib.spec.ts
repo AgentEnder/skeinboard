@@ -418,7 +418,7 @@ console.log('\nsomebody else\'s pr');
   check(
     'but the card still says what is wrong, and whose it is',
     store.reasonsOf(withIssue(theirs({ ci: 'failing' }))),
-    ['o/r#9 (@contributor) CI is red']
+    ['o/r#9 (@contributor) CI failed']
   );
   check(
     'an approved community pr is yours to land',
@@ -433,7 +433,7 @@ console.log('\nsomebody else\'s pr');
   check(
     'and its badge does not claim it can land',
     store.reasonsOf(withIssue(theirs({ reviewDecision: 'APPROVED', ci: 'failing' }))),
-    ['o/r#9 (@contributor) CI is red', 'o/r#9 (@contributor) is approved but cannot land yet']
+    ['o/r#9 (@contributor) CI failed', 'o/r#9 (@contributor) is approved but cannot land yet']
   );
   check(
     'once their pr closes unmerged the issue is a todo again',
@@ -533,7 +533,7 @@ check(
       ],
     })
   ),
-  ['nrwl/nx#37730 is behind its base', 'nrwl/nx#37730 CI is red']
+  ['nrwl/nx#37730 is behind its base', 'nrwl/nx#37730 CI failed']
 );
 
 console.log('\nreconcile.plan');
