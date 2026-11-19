@@ -103,6 +103,14 @@ then an approved PR, then changes requested, red CI, conflicts, behind. `in revi
 **oldest first**: a record no sweep has changed in nine days is a PR where nothing has happened,
 and that is the one that needs a nudge. Newest-first would bury it.
 
+**An issue with a PR open against it is never `to start`**, whoever opened the PR. The scan
+follows each assigned issue to the PRs that close it, so a community PR moves the issue to
+`in review` and shows `@author` on the PR row. Problems on somebody else's PR (conflicts, red
+CI, changes requested) are shown on the card but do not make it your move, since they are the
+author's to fix first. The card's `rebase` button is still there when you choose to step in, and
+`work needs-rebase --all` includes their PRs. An approved community PR that is clean *is* your
+move, because landing it is yours to do.
+
 **Stacked PRs are read as a stack.** A PR whose base branch is another open PR's head cannot
 land until the one under it does, whatever its own reviews say. So an approved PR in the middle
 of a stack is *not* your move; it stays in review with a badge naming what it waits on. In a

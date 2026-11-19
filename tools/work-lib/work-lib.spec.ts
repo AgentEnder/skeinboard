@@ -393,6 +393,60 @@ console.log('\nstacks');
   );
 }
 
+console.log('\nsomebody else\'s pr');
+{
+  const theirs = (over = {}) =>
+    pr('github:o/r#9', { theirs: true, author: 'contributor', ...over });
+  const withIssue = (p: unknown) =>
+    front({ status: 'triaged', refs: [issue('github:o/r#1', { state: 'open' }), p] });
+
+  check(
+    'an assigned issue with a community pr open is not a todo',
+    store.laneOf(withIssue(theirs({ ci: 'passing' }))),
+    'review'
+  );
+  check(
+    'their red ci is theirs to fix, so it is still not your move',
+    store.laneOf(withIssue(theirs({ ci: 'failing' }))),
+    'review'
+  );
+  check(
+    'nor are their conflicts',
+    store.laneOf(withIssue(theirs({ mergeable: 'CONFLICTING' }))),
+    'review'
+  );
+  check(
+    'but the card still says what is wrong, and whose it is',
+    store.reasonsOf(withIssue(theirs({ ci: 'failing' }))),
+    ['o/r#9 (@contributor) CI is red']
+  );
+  check(
+    'an approved community pr is yours to land',
+    store.laneOf(withIssue(theirs({ reviewDecision: 'APPROVED' }))),
+    'mine'
+  );
+  check(
+    'an approved community pr that conflicts is not, since you cannot land it',
+    store.laneOf(withIssue(theirs({ reviewDecision: 'APPROVED', mergeable: 'CONFLICTING' }))),
+    'review'
+  );
+  check(
+    'and its badge does not claim it can land',
+    store.reasonsOf(withIssue(theirs({ reviewDecision: 'APPROVED', ci: 'failing' }))),
+    ['o/r#9 (@contributor) CI is red', 'o/r#9 (@contributor) is approved but cannot land yet']
+  );
+  check(
+    'once their pr closes unmerged the issue is a todo again',
+    store.laneOf(withIssue(theirs({ state: 'closed' }))),
+    'todo'
+  );
+  check(
+    'your own red ci is still your move',
+    store.laneOf(withIssue(pr('github:o/r#9', { ci: 'failing' }))),
+    'mine'
+  );
+}
+
 console.log('\nreasonsOf');
 check(
   'names the pr and the problem',
@@ -642,6 +696,54 @@ check(
   ),
   true
 );
+
+console.log('\nprs linked from an assigned issue');
+{
+  const linked = scan.parseGithub({
+    viewer: { login: 'me' },
+    issues: {
+      nodes: [
+        {
+          url: 'https://github.com/o/r/issues/1',
+          title: 'a bug',
+          state: 'OPEN',
+          closedByPullRequestsReferences: {
+            nodes: [
+              {
+                url: 'https://github.com/o/r/pull/9',
+                title: 'fix it',
+                state: 'OPEN',
+                author: { login: 'contributor' },
+                headRefName: 'fix',
+                baseRefName: 'main',
+              },
+              {
+                url: 'https://github.com/o/r/pull/5',
+                title: 'mine',
+                state: 'OPEN',
+                author: { login: 'Me' },
+              },
+            ],
+          },
+        },
+      ],
+    },
+    prs: {
+      nodes: [{ url: 'https://github.com/o/r/pull/5', title: 'mine', state: 'OPEN', author: { login: 'me' } }],
+    },
+  });
+  const by = (ref: string) => linked.items.find((i: any) => i.ref === ref);
+  check('a community pr against the issue is picked up', Boolean(by('github:o/r#9')), true);
+  check('and marked as somebody else\'s', by('github:o/r#9').theirs, true);
+  check('with its author', by('github:o/r#9').author, 'contributor');
+  check('your own pr is not, whatever the login\'s case', by('github:o/r#5').theirs, false);
+  check('a pr seen from both sides appears once', linked.items.filter((i: any) => i.ref === 'github:o/r#5').length, 1);
+  check(
+    'and the pr is tied to the issue it closes',
+    linked.edges.some((e: string[]) => e[0] === 'github:o/r#9' && e[1] === 'github:o/r#1'),
+    true
+  );
+}
 
 console.log('\nimpliedStatus');
 const openPr = { ref: 'github:o/r#1', kind: 'pr', state: 'open' };

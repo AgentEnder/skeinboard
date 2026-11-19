@@ -39,7 +39,7 @@ function usage() {
 
   list   [--json] [--all] [--lane ${store.LANES.join('|')}]
   board  [--json]                       grouped into the board's columns
-  needs-rebase [--json]                 open PRs whose base moved under them
+  needs-rebase [--json] [--all]         your PRs whose base moved; --all adds others'
   show   <id> [--json]
   new    <url> [--title T] [--status S] [--confidence C]
   set    <id> <status> [--note "..."]   ${store.STATUSES.join(', ')}
@@ -304,6 +304,9 @@ function cmdNeedsRebase(argv) {
     for (const r of store.prRefs(rec.front)) {
       const why = staleReason(r);
       if (!why) continue;
+      // A community PR's branch is its author's. Rebasing one is a choice made
+      // on its card, never part of a sweep.
+      if (r.theirs && !f.all) continue;
       out.push({
         task: rec.id,
         ref: r.ref,

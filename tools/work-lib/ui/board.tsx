@@ -50,6 +50,8 @@ type Ref = {
   mergeable: string | null;
   mergeStateStatus: string | null;
   reviewDecision: string | null;
+  author: string | null;
+  theirs: boolean;
   unresolved: boolean;
 };
 
@@ -302,6 +304,7 @@ function RefRow({ r, lane }: { r: Ref; lane: Lane }) {
     <a className="ref" href={r.url ?? '#'} target="_blank" rel="noreferrer" title={r.title ?? ''}>
       <span className={`k ${kind}`}>{label}</span>
       <span className="id">{r.label}</span>
+      {r.theirs && r.author ? <span className="by">@{r.author}</span> : null}
       {lane !== 'todo' ? (
         <span className="rt">{r.unresolved ? 'not in the last scan' : r.title ?? ''}</span>
       ) : (
@@ -719,7 +722,7 @@ function App() {
   const staleRefs = useMemo(() => {
     const set = new Set<string>();
     for (const l of COLUMNS) {
-      for (const t of shown[l]) for (const r of t.prs) if (isStale(r)) set.add(r.label);
+      for (const t of shown[l]) for (const r of t.prs) if (isStale(r) && !r.theirs) set.add(r.label);
     }
     return [...set];
   }, [shown]);

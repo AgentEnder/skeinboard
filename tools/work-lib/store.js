@@ -182,12 +182,19 @@ const OPEN_PR = (r) => r.state === 'open' || r.state === 'draft';
  */
 const LANES = ['todo', 'active', 'mine', 'review', 'done', 'broken'];
 
+/**
+ * A problem on somebody else's PR is theirs to fix first. It is shown on the
+ * card, and the rebase is still one click away, but it does not put the task
+ * in your column the way your own red check does.
+ */
 const BLOCKED_PR = (r) =>
+  !r.theirs &&
+  (
   r.mergeable === 'CONFLICTING' ||
   r.mergeStateStatus === 'DIRTY' ||
   r.mergeStateStatus === 'BEHIND' ||
   r.ci === 'failing' ||
-  r.reviewDecision === 'CHANGES_REQUESTED';
+  r.reviewDecision === 'CHANGES_REQUESTED');
 
 /**
  * Which column a task belongs in.
@@ -232,8 +239,18 @@ function stackIndex(records) {
 const NO_STACK = { baseOf: new Map(), parentsOf: new Map(), childrenOf: new Map() };
 
 /** Approved and with nothing under it still waiting to merge. */
+const BROKEN_PR = (r) =>
+  r.mergeable === 'CONFLICTING' || r.mergeStateStatus === 'DIRTY' || r.ci === 'failing';
+
+/**
+ * Approved, clean, and with nothing under it still waiting to merge.
+ *
+ * Approval alone is not enough. An approved PR with conflicts or a red check
+ * cannot be merged, and on somebody else's PR that is not yours to fix, so
+ * calling it landable would put a card in your column with nothing to do.
+ */
 const landable = (r, stack) =>
-  r.reviewDecision === 'APPROVED' && !stack.baseOf.has(r.ref);
+  r.reviewDecision === 'APPROVED' && !BROKEN_PR(r) && !stack.baseOf.has(r.ref);
 
 function laneOf(front, stack = NO_STACK) {
   if (!front) return 'broken';
@@ -250,7 +267,7 @@ function laneOf(front, stack = NO_STACK) {
   if (front.status === 'running' || front.status === 'queued') return 'active';
   if (open.some(BLOCKED_PR)) return 'mine';
 
-  if (open.some((r) => r.ci === 'pending')) return 'active';
+  if (open.some((r) => !r.theirs && r.ci === 'pending')) return 'active';
 
   // Approved beats unreviewed. An approved PR is yours to land, and a sibling
   // still waiting on a reviewer must not hide that from you. An approved PR
@@ -281,8 +298,8 @@ function urgencyOf(front, stack = NO_STACK) {
   if (front.status === 'failed') return 1;
   const open = prRefs(front).filter(OPEN_PR);
   if (open.some((r) => landable(r, stack))) return 2;
-  if (open.some((r) => r.reviewDecision === 'CHANGES_REQUESTED')) return 3;
-  if (open.some((r) => r.ci === 'failing')) return 4;
+  if (open.some((r) => !r.theirs && r.reviewDecision === 'CHANGES_REQUESTED')) return 3;
+  if (open.some((r) => !r.theirs && r.ci === 'failing')) return 4;
   if (
     open.some(
       (r) => r.mergeable === 'CONFLICTING' || r.mergeStateStatus === 'DIRTY'
@@ -374,7 +391,7 @@ function reasonsOf(front, stack = NO_STACK) {
   if (front.status === 'failed')
     out.push(`agent failed${front.note ? ` — ${front.note}` : ''}`);
   for (const r of prRefs(front).filter(OPEN_PR)) {
-    const at = r.ref.replace(/^github:/, '');
+    const at = r.ref.replace(/^github:/, '') + (r.theirs && r.author ? ` (@${r.author})` : '');
     const under = stack.baseOf.get(r.ref)?.replace(/^github:/, '');
     if (r.mergeable === 'CONFLICTING' || r.mergeStateStatus === 'DIRTY') {
       out.push(`${at} conflicts with ${under ?? 'its base'}`);
@@ -386,7 +403,11 @@ function reasonsOf(front, stack = NO_STACK) {
       out.push(`${at} has changes requested`);
     if (r.reviewDecision === 'APPROVED') {
       out.push(
-        under ? `${at} is approved, waiting on ${under} under it` : `${at} is approved and can land`
+        under
+          ? `${at} is approved, waiting on ${under} under it`
+          : BROKEN_PR(r)
+            ? `${at} is approved but cannot land yet`
+            : `${at} is approved and can land`
       );
     }
   }

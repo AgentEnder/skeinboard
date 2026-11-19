@@ -61,34 +61,69 @@ const CI_STATE = {
 
 const GH_QUERY = `
 query($issues: String!, $prs: String!, $n: Int!) {
+  viewer { login }
   issues: search(query: $issues, type: ISSUE, first: $n) {
     nodes {
       ... on Issue {
         url title state updatedAt
         repository { nameWithOwner }
         labels(first: 20) { nodes { name } }
+        closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {
+          nodes { ...Pr }
+        }
       }
     }
   }
   prs: search(query: $prs, type: ISSUE, first: $n) {
     nodes {
       ... on PullRequest {
-        url title state isDraft updatedAt
-        mergeable mergeStateStatus reviewDecision headRefName baseRefName
-        repository { nameWithOwner }
+        ...Pr
         closingIssuesReferences(first: 20) { nodes { url } }
-        commits(last: 1) {
-          nodes { commit { statusCheckRollup { state } } }
-        }
       }
     }
   }
+}
+fragment Pr on PullRequest {
+  url title state isDraft updatedAt
+  mergeable mergeStateStatus reviewDecision headRefName baseRefName
+  author { login }
+  repository { nameWithOwner }
+  commits(last: 1) {
+    nodes { commit { statusCheckRollup { state } } }
+  }
 }`;
+
+/** One PR node as a ref. `theirs` marks a PR somebody else opened. */
+function prItem(n, viewer) {
+  const parsed = refOfUrl(n?.url);
+  if (!parsed) return null;
+  const rollup = n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state;
+  const author = n.author?.login ?? null;
+  return {
+    ...parsed,
+    title: n.title,
+    state: n.isDraft ? 'draft' : String(n.state ?? 'OPEN').toLowerCase(),
+    updatedAt: n.updatedAt,
+    mergeable: n.mergeable ?? null,
+    // `BEHIND` is the whole rebase signal and it lives only here — `mergeable`
+    // reports CONFLICTING but calls a merely-stale branch MERGEABLE.
+    mergeStateStatus: n.mergeStateStatus ?? null,
+    reviewDecision: n.reviewDecision ?? null,
+    headRefName: n.headRefName ?? null,
+    baseRefName: n.baseRefName ?? null,
+    ci: rollup ? (CI_STATE[rollup] ?? 'none') : 'none',
+    author,
+    theirs: Boolean(viewer && author && author.toLowerCase() !== viewer.toLowerCase()),
+  };
+}
 
 /** Pure: turn a GitHub GraphQL response into items and correlation edges. */
 function parseGithub(data) {
   const items = [];
   const edges = [];
+
+  const viewer = data.viewer?.login ?? null;
+  const prs = new Map();
 
   for (const n of data.issues?.nodes ?? []) {
     if (!n?.url) continue;
@@ -101,32 +136,27 @@ function parseGithub(data) {
       updatedAt: n.updatedAt,
       labels: (n.labels?.nodes ?? []).map((l) => l.name),
     });
+    // A PR against an assigned issue means the issue is in progress, whoever
+    // opened it. Without these the issue reads as untouched while a community
+    // PR sits open against it.
+    for (const link of n.closedByPullRequestsReferences?.nodes ?? []) {
+      const pr = prItem(link, viewer);
+      if (!pr) continue;
+      prs.set(pr.ref, pr);
+      edges.push([pr.ref, parsed.ref]);
+    }
   }
 
   for (const n of data.prs?.nodes ?? []) {
-    if (!n?.url) continue;
-    const parsed = refOfUrl(n.url);
-    if (!parsed) continue;
-    const rollup = n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state;
-    items.push({
-      ...parsed,
-      title: n.title,
-      state: n.isDraft ? 'draft' : String(n.state ?? 'OPEN').toLowerCase(),
-      updatedAt: n.updatedAt,
-      mergeable: n.mergeable ?? null,
-      // `BEHIND` is the whole rebase signal and it lives only here — `mergeable`
-      // reports CONFLICTING but calls a merely-stale branch MERGEABLE.
-      mergeStateStatus: n.mergeStateStatus ?? null,
-      reviewDecision: n.reviewDecision ?? null,
-      headRefName: n.headRefName ?? null,
-      baseRefName: n.baseRefName ?? null,
-      ci: rollup ? (CI_STATE[rollup] ?? 'none') : 'none',
-    });
+    const pr = prItem(n, viewer);
+    if (!pr) continue;
+    prs.set(pr.ref, pr);
     for (const link of n.closingIssuesReferences?.nodes ?? []) {
       const issue = refOfUrl(link?.url);
-      if (issue) edges.push([parsed.ref, issue.ref]);
+      if (issue) edges.push([pr.ref, issue.ref]);
     }
   }
+  items.push(...prs.values());
 
   return { items, edges };
 }
@@ -354,6 +384,7 @@ function changedFront(before, after) {
         r.mergeStateStatus ?? null,
         r.reviewDecision ?? null,
         r.title ?? null,
+        r.author ?? null,
       ])
     );
   return key(before) !== key(after);
