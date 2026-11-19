@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Chest, LANE_ICON, Note, Reticle, Triforce } from './icons';
+import { Reticle, Theme, applyTheme, byId, pickTheme } from './themes';
 
 // ---------------------------------------------------------------------------
 // model
@@ -21,13 +21,6 @@ const HEADING: Record<Lane, string> = {
   active: 'in motion',
   mine: 'your move',
   review: 'in review',
-};
-
-const HINT: Record<Lane, string> = {
-  todo: 'nothing opened yet',
-  active: 'an agent or CI is working',
-  mine: 'hey! listen!',
-  review: 'not your move',
 };
 
 const EMPTY: Record<Lane, string> = {
@@ -174,6 +167,29 @@ const haystack = (t: Task) =>
 // ---------------------------------------------------------------------------
 // data
 // ---------------------------------------------------------------------------
+
+/**
+ * One game per load.
+ *
+ * Picked once and held, never re-picked on a refetch, so a scan landing does
+ * not change the palette under you mid-read.
+ */
+function useTheme() {
+  const [theme, setTheme] = useState<Theme>(() => {
+    const chosen = pickTheme(location.search, localStorage.getItem('lastTheme'));
+    localStorage.setItem('lastTheme', chosen.id);
+    return chosen;
+  });
+  useLayoutEffect(() => applyTheme(theme), [theme]);
+  const cycle = useCallback(() => {
+    setTheme((now) => {
+      const next = pickTheme('', now.id);
+      localStorage.setItem('lastTheme', next.id);
+      return next;
+    });
+  }, []);
+  return { theme, cycle, pin: (id: string) => setTheme((n) => byId(id) ?? n) };
+}
 
 function useBoard() {
   const [data, setData] = useState<Board | null>(null);
@@ -388,21 +404,23 @@ function Column({
   lane,
   tasks,
   focused,
+  theme,
   children,
 }: {
   lane: Lane;
   tasks: Task[];
   focused: boolean;
+  theme: Theme;
   children: React.ReactNode;
 }) {
-  const Icon = LANE_ICON[lane];
+  const Icon = theme.icons[lane];
   return (
     <section className={`col${focused ? ' focused' : ''}`} data-lane={lane}>
       <div className="chead">
         <Icon size={18} className="licon" />
         <h2 className="n64">{HEADING[lane]}</h2>
         <span className="rupee">{tasks.length}</span>
-        <span className="hint">{HINT[lane]}</span>
+        <span className="hint">{theme.hint[lane]}</span>
       </div>
       <div className="stack">
         {tasks.length ? children : <p className="empty">{EMPTY[lane]}</p>}
@@ -444,6 +462,7 @@ const KEYS: [string, string][] = [
   ['g', 'scan GitHub and Linear now'],
   ['r', 'reload from disk'],
   ['d', 'show what is done'],
+  ['t', 'another game'],
   ['?', 'this'],
 ];
 
@@ -452,6 +471,7 @@ const KEYS: [string, string][] = [
 // ---------------------------------------------------------------------------
 
 function App() {
+  const { theme, cycle } = useTheme();
   const { data, live, load } = useBoard();
   const flash = useFlash(data);
 
@@ -593,6 +613,7 @@ function App() {
             localStorage.setItem('done', open ? 'shut' : 'open');
             return !open;
           }),
+        t: () => cycle(),
         '?': () => setHelp((h) => !h),
       };
       if (actions[e.key]) {
@@ -602,7 +623,7 @@ function App() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [selected, moveSel, moveLane, act, canSpawn, doScan, load, say]);
+  }, [selected, moveSel, moveLane, act, canSpawn, cycle, doScan, load, say]);
 
   // Ages are relative, so they go stale without any refetch.
   const [, tick] = useState(0);
@@ -625,9 +646,10 @@ function App() {
   }, [shown]);
 
   if (!data) {
+    const Logo = theme.icons.logo;
     return (
       <div className="boot">
-        <Triforce size={34} className="spin" />
+        <Logo size={34} className="spin" />
       </div>
     );
   }
@@ -638,13 +660,16 @@ function App() {
   return (
     <>
       <header>
-        <Triforce size={15} className="logo" />
+        <theme.icons.logo size={15} className="logo" />
         <h1 className="n64">work</h1>
         <span className={`dot${live ? ' live' : ''}`} title="live connection to the store" />
+        <span className="themename" onClick={cycle} title={`${theme.blurb} — press t for another`}>
+          {theme.name}
+        </span>
 
         <span className="tally">
           {COLUMNS.map((l) => {
-            const Icon = LANE_ICON[l];
+            const Icon = theme.icons[l];
             return (
               <button
                 key={l}
@@ -700,7 +725,7 @@ function App() {
         />
         <ScanState scan={data.scan} />
         <button className="gold" onClick={doScan} disabled={data.scan?.running}>
-          <Note size={13} />
+          <theme.icons.scan size={13} />
           scan
         </button>
         <button onClick={() => setHelp((h) => !h)}>?</button>
@@ -715,7 +740,7 @@ function App() {
 
       <div className="cols">
         {COLUMNS.map((l) => (
-          <Column key={l} lane={l} tasks={shown[l]} focused={l === lane}>
+          <Column key={l} lane={l} tasks={shown[l]} focused={l === lane} theme={theme}>
             {shown[l].map((t) => (
               <Card
                 key={t.id}
@@ -754,7 +779,7 @@ function App() {
             })
           }
         >
-          <Chest size={14} />
+          <theme.icons.done size={14} />
           <span>done {done.length}</span>
           <span className="caret">{drawer ? '▾' : '▸'}</span>
         </div>
@@ -776,7 +801,8 @@ function App() {
       {help ? (
         <div className="help" onClick={() => setHelp(false)}>
           <div className="box" onClick={(e) => e.stopPropagation()}>
-            <h3 className="n64">keys</h3>
+            <h3 className="n64">{theme.name}</h3>
+            <p className="blurb">{theme.blurb}</p>
             <dl>
               {KEYS.map(([k, v]) => (
                 <div key={k} className="krow">
