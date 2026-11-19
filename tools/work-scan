@@ -558,10 +558,16 @@ Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
  * is open is what makes the board's status column disagree with its own refs.
  */
 function impliedStatus(before, refs) {
-  if (before && before.status !== 'triaged') return before.status;
   const open = refs.some(
     (r) => r.kind === 'pr' && (r.state === 'open' || r.state === 'draft')
   );
+  // `pr-open` set by a sweep is only true while a PR is open. When the last one
+  // closes without merging, the task is back to being untouched, and leaving
+  // it at `pr-open` would label a card in the first column as having a PR.
+  if (before?.status === 'pr-open' && !open && !refs.some((r) => r.kind === 'pr' && r.state === 'merged')) {
+    return 'triaged';
+  }
+  if (before && before.status !== 'triaged') return before.status;
   return open ? 'pr-open' : 'triaged';
 }
 

@@ -959,6 +959,16 @@ check(
   'dismissed'
 );
 check(
+  'a task whose only pr closed unmerged is untouched again',
+  scan.impliedStatus({ status: 'pr-open' }, [{ ...openPr, state: 'closed' }]),
+  'triaged'
+);
+check(
+  'a merged pr keeps pr-open rather than sending the task back to the start',
+  scan.impliedStatus({ status: 'pr-open' }, [{ ...openPr, state: 'merged' }]),
+  'pr-open'
+);
+check(
   'a merged pr does not imply anything — closing is a human call',
   scan.impliedStatus({ status: 'triaged' }, [{ ...openPr, state: 'merged' }]),
   'triaged'

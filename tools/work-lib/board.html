@@ -286,16 +286,20 @@
   .col.focused { border-color: var(--accent-dk); }
 
   .chead {
-    flex: none; display: flex; align-items: center; gap: 8px;
-    padding: 10px 12px; border-bottom: 1px solid var(--bg);
+    flex: none; display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; border-bottom: 1px solid var(--bg);
     background: linear-gradient(180deg, rgba(255,255,255,.055) 0%, transparent 100%);
     border-radius: calc(var(--radius) + 2px) calc(var(--radius) + 2px) 0 0;
   }
-  .chead h2 { margin: 0; font-size: 12px; white-space: nowrap; }
+  /* Icon, then the name over its hint, then the count at the far edge. The
+     hint used to sit on the same line and got cut off whenever it was long. */
+  .ctitle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .chead h2 { margin: 0; font-size: 13px; line-height: 1.1; white-space: nowrap; }
   .chead .hint {
-    margin-left: auto; font-size: 11px; color: var(--ink-faint);
+    font-size: 11px; line-height: 1.2; color: var(--ink-faint);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  .chead .rupee { flex: none; }
   /* each collectible keeps its own colour; the column follows the rupee ladder */
   /* Icons are pack images, so they carry their own colour. A pack chooses
      which lanes move and how; the motions themselves live here. */

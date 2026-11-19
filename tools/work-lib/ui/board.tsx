@@ -922,10 +922,12 @@ function Column({
       onMouseEnter={() => onEnter(lane)}
     >
       <div className="chead">
-        <ThemeIcon theme={theme} slot={lane} size={20} className={motion ? `motion-${motion}` : ''} />
-        <h2 className="n64">{theme.headings?.[lane] ?? HEADING[lane]}</h2>
+        <ThemeIcon theme={theme} slot={lane} size={30} className={motion ? `motion-${motion}` : ''} />
+        <div className="ctitle">
+          <h2 className="n64">{theme.headings?.[lane] ?? HEADING[lane]}</h2>
+          <span className="hint">{theme.hints[lane]}</span>
+        </div>
         <span className="rupee">{tasks.length}</span>
-        <span className="hint">{theme.hints[lane]}</span>
       </div>
       <div className="stack">
         {tasks.length ? children : <p className="empty">{EMPTY[lane]}</p>}
