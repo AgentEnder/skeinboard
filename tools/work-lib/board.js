@@ -30,16 +30,37 @@ function refView(r) {
   };
 }
 
-function taskView(rec, live) {
+/**
+ * The frontmatter the lanes should judge.
+ *
+ * `running` is a claim an agent made, and a claim outlives a tab that was
+ * closed or crashed. When herdr says the pane is gone, the claim is stale, and
+ * honouring it would park the card in the active column forever with its real
+ * problems hidden.
+ */
+function effectiveFront(rec, live) {
+  const front = rec.front;
+  if (!front || !live || !herdr.blockOf(rec)) return { front, stale: false };
+  const claimed = front.status === 'running' || front.status === 'queued';
+  if (!claimed || herdr.statusOf(rec, live)) return { front, stale: false };
+  const status = store.prRefs(front).length ? 'pr-open' : 'triaged';
+  return { front: { ...front, status }, stale: true };
+}
+
+function taskView(rec, live, stack) {
   const front = rec.front ?? {};
   const refs = (front.refs ?? []).map(refView);
   return {
     id: rec.id,
     title: front.title || rec.id,
     status: front.status ?? null,
-    lane: store.laneOf(rec.front),
-    urgency: store.urgencyOf(rec.front),
-    reasons: store.reasonsOf(rec.front),
+    lane: store.laneOf(rec.front, stack),
+    urgency: store.urgencyOf(rec.front, stack),
+    reasons: [
+      ...(rec.staleClaim ? ["its agent's tab is gone"] : []),
+      ...store.reasonsOf(rec.front, stack),
+    ],
+    stack: stackView(rec, stack),
     confidence: front.confidence ?? null,
     note: front.note ?? null,
     branch: front.branch ?? null,
@@ -72,14 +93,38 @@ function herdrView(rec, live) {
   return { ...block, status: live ? herdr.statusOf(rec, live) : null };
 }
 
+/** What this task sits on, what sits on it, and how deep it is in its column. */
+function stackView(rec, stack) {
+  const bare = (ref) => String(ref).replace(/^github:/, '');
+  const on = (stack?.parentsOf.get(rec.id) ?? []).map((p) => ({
+    id: p.task,
+    title: p.title,
+    label: bare(p.ref),
+  }));
+  const under = (stack?.childrenOf.get(rec.id) ?? []).map((c) => ({
+    id: c.task,
+    title: c.title,
+    label: bare(c.ref),
+  }));
+  if (!on.length && !under.length) return null;
+  return { on, under, depth: rec.stackDepth ?? 0 };
+}
+
 function board({ scan = null, actions = [], herdrUp = false } = {}) {
   // One `herdr agent list` per board build, not one per task.
   const live = herdrUp ? herdr.agents() : null;
-  const grouped = store.lanes(store.list({ includeDone: true }));
+  // Judge every record before grouping, so the column a card lands in and the
+  // lane its own view reports cannot disagree.
+  const records = store.list({ includeDone: true }).map((rec) => {
+    const judged = effectiveFront(rec, live);
+    return { ...rec, front: judged.front, staleClaim: judged.stale };
+  });
+  const stack = store.stackIndex(records);
+  const grouped = store.lanes(records, stack);
   const groups = Object.fromEntries(
     store.LANES.map((lane) => [
       lane,
-      grouped[lane].map((rec) => taskView(rec, live)),
+      grouped[lane].map((rec) => taskView(rec, live, stack)),
     ])
   );
   return {

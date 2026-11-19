@@ -196,7 +196,46 @@ const BLOCKED_PR = (r) =>
  * sitting on a red check and a PR sitting on a reviewer look identical in a flat
  * table and need opposite things from you.
  */
-function laneOf(front) {
+/**
+ * Which PRs sit on top of which.
+ *
+ * A PR is stacked when its base branch is the head branch of another open PR
+ * in the same repo. It cannot land until the one under it does, whatever its
+ * own reviews say, so the lanes need to know. One pass over every record,
+ * because the parent usually lives in a different task.
+ */
+function stackIndex(records) {
+  const byHead = new Map();
+  const open = [];
+  for (const rec of records) {
+    for (const r of prRefs(rec.front ?? {}).filter(OPEN_PR)) {
+      open.push({ task: rec.id, title: rec.front.title ?? '', ref: r });
+      if (r.headRefName) byHead.set(`${r.ref.split('#')[0]}|${r.headRefName}`, open.at(-1));
+    }
+  }
+
+  const baseOf = new Map();
+  const parentsOf = new Map();
+  const childrenOf = new Map();
+  const push = (map, key, value) => map.set(key, [...(map.get(key) ?? []), value]);
+  for (const child of open) {
+    const parent = byHead.get(`${child.ref.ref.split('#')[0]}|${child.ref.baseRefName}`);
+    if (!parent || parent.ref.ref === child.ref.ref) continue;
+    baseOf.set(child.ref.ref, parent.ref.ref);
+    if (parent.task === child.task) continue;
+    push(parentsOf, child.task, { task: parent.task, title: parent.title, ref: parent.ref.ref, of: child.ref.ref });
+    push(childrenOf, parent.task, { task: child.task, title: child.title, ref: child.ref.ref });
+  }
+  return { baseOf, parentsOf, childrenOf };
+}
+
+const NO_STACK = { baseOf: new Map(), parentsOf: new Map(), childrenOf: new Map() };
+
+/** Approved and with nothing under it still waiting to merge. */
+const landable = (r, stack) =>
+  r.reviewDecision === 'APPROVED' && !stack.baseOf.has(r.ref);
+
+function laneOf(front, stack = NO_STACK) {
   if (!front) return 'broken';
   if (TERMINAL.includes(front.status)) return 'done';
 
@@ -205,14 +244,18 @@ function laneOf(front) {
 
   if (front.status === 'needs-input' || front.status === 'failed')
     return 'mine';
+  // An agent on the task outranks the task's problems. A rebase is started
+  // because the PR is stale, so checking staleness first would pin the card in
+  // `mine` for exactly as long as the work to fix it is running.
+  if (front.status === 'running' || front.status === 'queued') return 'active';
   if (open.some(BLOCKED_PR)) return 'mine';
 
   if (open.some((r) => r.ci === 'pending')) return 'active';
-  if (front.status === 'running' || front.status === 'queued') return 'active';
 
   // Approved beats unreviewed. An approved PR is yours to land, and a sibling
-  // still waiting on a reviewer must not hide that from you.
-  if (open.some((r) => r.reviewDecision === 'APPROVED')) return 'mine';
+  // still waiting on a reviewer must not hide that from you. An approved PR
+  // stacked on an unmerged one is not landable, so it does not count.
+  if (open.some((r) => landable(r, stack))) return 'mine';
   if (open.length) return 'review';
 
   if (
@@ -232,12 +275,12 @@ function laneOf(front) {
  * for an answer. An approved PR outranks a conflict because landing it takes
  * one command and releases whoever is waiting on it.
  */
-function urgencyOf(front) {
+function urgencyOf(front, stack = NO_STACK) {
   if (!front) return 9;
   if (front.status === 'needs-input') return 0;
   if (front.status === 'failed') return 1;
   const open = prRefs(front).filter(OPEN_PR);
-  if (open.some((r) => r.reviewDecision === 'APPROVED')) return 2;
+  if (open.some((r) => landable(r, stack))) return 2;
   if (open.some((r) => r.reviewDecision === 'CHANGES_REQUESTED')) return 3;
   if (open.some((r) => r.ci === 'failing')) return 4;
   if (
@@ -264,12 +307,13 @@ const stampOf = (rec) =>
  * in nine days is a PR where nothing has happened, and that is the one needing
  * a nudge. Newest-first would bury it.
  */
-function sortLane(lane, rows) {
+function sortLane(lane, rows, stack = NO_STACK) {
   const out = [...rows];
   if (lane === 'mine') {
     out.sort(
       (a, b) =>
-        urgencyOf(a.front) - urgencyOf(b.front) || stampOf(b) - stampOf(a)
+        urgencyOf(a.front, stack) - urgencyOf(b.front, stack) ||
+        stampOf(b) - stampOf(a)
     );
   } else if (lane === 'review') {
     out.sort((a, b) => stampOf(a) - stampOf(b));
@@ -285,15 +329,45 @@ function sortLane(lane, rows) {
 }
 
 /** Every task grouped into its lane, each column already in reading order. */
-function lanes(rows) {
+function lanes(rows, stack = stackIndex(rows)) {
   const out = Object.fromEntries(LANES.map((l) => [l, []]));
-  for (const rec of rows) (out[laneOf(rec.front)] ??= []).push(rec);
-  for (const lane of LANES) out[lane] = sortLane(lane, out[lane]);
+  for (const rec of rows) (out[laneOf(rec.front, stack)] ??= []).push(rec);
+  for (const lane of LANES) {
+    out[lane] = nestStacks(sortLane(lane, out[lane], stack), stack);
+  }
+  return out;
+}
+
+/**
+ * Pull each stacked task up beneath the task it sits on, when both are in the
+ * same column, and record how deep it is.
+ *
+ * A stack reads bottom-up: the card at depth 0 is the one to deal with first.
+ * A child whose parent is in another column stays where the sort put it.
+ */
+function nestStacks(rows, stack) {
+  const here = new Map(rows.map((r) => [r.id, r]));
+  const parentHere = (id) =>
+    (stack.parentsOf.get(id) ?? []).map((p) => p.task).find((t) => here.has(t));
+  const out = [];
+  const placed = new Set();
+  const place = (rec, depth) => {
+    if (placed.has(rec.id)) return;
+    placed.add(rec.id);
+    rec.stackDepth = depth;
+    out.push(rec);
+    for (const child of stack.childrenOf.get(rec.id) ?? []) {
+      if (here.has(child.task)) place(here.get(child.task), depth + 1);
+    }
+  };
+  for (const rec of rows) if (!parentHere(rec.id)) place(rec, 0);
+  // A cycle cannot happen on GitHub, but a hand-edited record could fake one.
+  for (const rec of rows) place(rec, 0);
   return out;
 }
 
 /** Every reason this task is in the `mine` column, for the card's badges. */
-function reasonsOf(front) {
+function reasonsOf(front, stack = NO_STACK) {
   const out = [];
   if (!front) return ['unparseable record'];
   if (front.status === 'needs-input') out.push('agent is waiting on you');
@@ -301,16 +375,20 @@ function reasonsOf(front) {
     out.push(`agent failed${front.note ? ` — ${front.note}` : ''}`);
   for (const r of prRefs(front).filter(OPEN_PR)) {
     const at = r.ref.replace(/^github:/, '');
+    const under = stack.baseOf.get(r.ref)?.replace(/^github:/, '');
     if (r.mergeable === 'CONFLICTING' || r.mergeStateStatus === 'DIRTY') {
-      out.push(`${at} conflicts with its base`);
+      out.push(`${at} conflicts with ${under ?? 'its base'}`);
     } else if (r.mergeStateStatus === 'BEHIND') {
-      out.push(`${at} is behind its base`);
+      out.push(under ? `${at} needs restacking on ${under}` : `${at} is behind its base`);
     }
     if (r.ci === 'failing') out.push(`${at} CI is red`);
     if (r.reviewDecision === 'CHANGES_REQUESTED')
       out.push(`${at} has changes requested`);
-    if (r.reviewDecision === 'APPROVED')
-      out.push(`${at} is approved and can land`);
+    if (r.reviewDecision === 'APPROVED') {
+      out.push(
+        under ? `${at} is approved, waiting on ${under} under it` : `${at} is approved and can land`
+      );
+    }
   }
   return out;
 }
@@ -339,6 +417,7 @@ module.exports = {
   issueRefs,
   LANES,
   laneOf,
+  stackIndex,
   urgencyOf,
   sortLane,
   lanes,

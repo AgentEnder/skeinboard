@@ -63,6 +63,8 @@ type Herdr = {
   status?: string | null;
 };
 
+type StackLink = { id: string; title: string; label: string };
+
 type Task = {
   id: string;
   title: string;
@@ -74,6 +76,7 @@ type Task = {
   sessionUrl: string | null;
   request: { action: string; at: string } | null;
   herdr: Herdr | null;
+  stack: { on: StackLink[]; under: StackLink[]; depth: number } | null;
   startedAt: string | null;
   updated: string | null;
   issues: Ref[];
@@ -342,6 +345,7 @@ type CardProps = {
   onRequest(action: string | null): void;
   onSpawn(action: string): void;
   onFocus(): void;
+  onJump(id: string): void;
 };
 
 function Card(props: CardProps) {
@@ -355,13 +359,15 @@ function Card(props: CardProps) {
 
   const label = (act: string, idle: string) => (t.request?.action === act ? 'cancel' : idle);
   const live = Boolean(t.herdr?.status);
+  const depth = Math.min(t.stack?.depth ?? 0, 4);
   const workable = (lane === 'todo' || lane === 'mine') && !live;
 
   return (
     <article
       ref={node}
-      className={`card${selected ? ' sel' : ''}${flash ? ' flash' : ''}`}
+      className={`card${selected ? ' sel' : ''}${flash ? ' flash' : ''}${t.stack?.on.length ? ' stacked' : ''}`}
       data-id={t.id}
+      style={depth ? { marginLeft: depth * 14 } : undefined}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('a, select, button')) return;
         props.onSelect();
@@ -379,6 +385,21 @@ function Card(props: CardProps) {
             <li key={r}>{shorten(r, t)}</li>
           ))}
         </ul>
+      ) : null}
+
+      {t.stack ? (
+        <div className="stackrow">
+          {t.stack.on.map((p) => (
+            <button key={p.id} className="stackchip on" onClick={() => props.onJump(p.id)} title={`sits on: ${p.title}`}>
+              {'\u2193'} on #{p.label.split('#')[1]}
+            </button>
+          ))}
+          {t.stack.under.map((c) => (
+            <button key={c.id} className="stackchip" onClick={() => props.onJump(c.id)} title={`on top of this: ${c.title}`}>
+              {'\u2191'} #{c.label.split('#')[1]}
+            </button>
+          ))}
+        </div>
       ) : null}
 
       <div className="refs">
@@ -414,7 +435,7 @@ function Card(props: CardProps) {
               focus
             </button>
           ) : null}
-          {needsRebase(t) ? (
+          {needsRebase(t) && !live && t.status !== 'running' ? (
             <button
               onClick={() => (canSpawn ? props.onSpawn('rebase') : props.onRequest(label('rebase', 'rebase') === 'cancel' ? null : 'rebase'))}
               title={canSpawn ? 'open a herdr tab and rebase it' : 'queue a rebase for the drainer'}
@@ -544,6 +565,18 @@ function App() {
   );
 
   const canSpawn = Boolean(data?.herdr?.available);
+
+  /** Select a card wherever it is, which is how a stack is walked. */
+  const jump = useCallback(
+    (id: string) => {
+      const home = COLUMNS.find((l) => shown[l].some((t) => t.id === id));
+      if (!home) return say('that task is filtered out or done');
+      setLane(home);
+      setSel(id);
+      play('lane');
+    },
+    [shown, say, play]
+  );
 
   const act = useCallback(
     async (path: string, body: unknown, ok: string) => {
@@ -854,6 +887,7 @@ function App() {
                   act('/api/spawn', { id: t.id, action }, `opened a tab for ${t.id}`)
                 }
                 onFocus={() => act('/api/focus', { id: t.id }, 'focused its tab')}
+                onJump={jump}
               />
             ))}
           </Column>

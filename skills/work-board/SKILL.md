@@ -103,6 +103,17 @@ then an approved PR, then changes requested, red CI, conflicts, behind. `in revi
 **oldest first**: a record no sweep has changed in nine days is a PR where nothing has happened,
 and that is the one that needs a nudge. Newest-first would bury it.
 
+**Stacked PRs are read as a stack.** A PR whose base branch is another open PR's head cannot
+land until the one under it does, whatever its own reviews say. So an approved PR in the middle
+of a stack is *not* your move; it stays in review with a badge naming what it waits on. In a
+column, each stacked card is indented beneath its parent with a dashed edge, and the `↓ on #N`
+and `↑ #N` chips jump along the stack. The bottom card is the one to act on.
+
+**An agent on a task outranks the task's problems.** A `running` or `queued` task is in motion
+even while its PR is still stale or red, because that is what the agent is there to fix. If
+herdr says the agent's tab is gone, the claim is treated as stale and the card goes back to
+where its PR state puts it, badged `its agent's tab is gone`.
+
 `laneOf`, `urgencyOf` and `sortLane` are pure functions of a record in `work-lib/store.js`, so
 the terminal board and the web board cannot disagree, and the ordering is unit-tested without a
 browser.

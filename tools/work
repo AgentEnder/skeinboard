@@ -143,6 +143,19 @@ function mustRead(token) {
   return rec;
 }
 
+/**
+ * The stack index, built once per command.
+ *
+ * Whether a task is yours depends on PRs in other tasks, so one record cannot
+ * answer alone. `restack()` drops the cache for commands that loop.
+ */
+let stackCache = null;
+const stack = () =>
+  (stackCache ??= store.stackIndex(store.list({ includeDone: true })));
+const restack = () => {
+  stackCache = null;
+};
+
 function touch(front) {
   front.updated = store.now();
   return front;
@@ -172,7 +185,7 @@ function cmdList(argv) {
     if (!store.LANES.includes(f.lane)) {
       die(`unknown lane ${f.lane} — one of ${store.LANES.join(', ')}`);
     }
-    rows = store.sortLane(f.lane, rows.filter((r) => store.laneOf(r.front) === f.lane));
+    rows = store.sortLane(f.lane, rows.filter((r) => store.laneOf(r.front, stack()) === f.lane), stack());
   }
   if (f.json) {
     console.log(JSON.stringify(rows.map(summary), null, 2));
@@ -191,8 +204,10 @@ function summary(r) {
     id: r.id,
     title: front.title ?? '',
     status: front.status ?? null,
-    lane: store.laneOf(r.front),
-    reasons: store.reasonsOf(r.front),
+    lane: store.laneOf(r.front, stack()),
+    reasons: store.reasonsOf(r.front, stack()),
+    stackedOn: (stack().parentsOf.get(r.id) ?? []).map((p) => ({ task: p.task, ref: p.ref })),
+    stackedUnder: (stack().childrenOf.get(r.id) ?? []).map((c) => ({ task: c.task, ref: c.ref })),
     confidence: front.confidence ?? null,
     refs: front.refs ?? [],
     branch: front.branch ?? null,
@@ -229,6 +244,7 @@ function line(r) {
     `${s.id}  [${s.status}]${conf}${asked}`,
     `  ${s.title}`,
     refList ? `  ${refList}` : '  no refs',
+    ...s.stackedOn.map((p) => `  ^ stacked on ${p.ref.replace(/^github:/, '')} (${p.task})`),
     ...s.reasons.map((x) => `  -> ${x}`),
   ].join('\n');
 }
@@ -807,9 +823,10 @@ function cmdRecover(argv) {
 // --- watch -----------------------------------------------------------------
 
 function snapshot() {
+  restack();
   const m = new Map();
   for (const r of store.list({ includeDone: true })) {
-    m.set(r.id, `${r.front?.status ?? '?'}|${store.laneOf(r.front)}`);
+    m.set(r.id, `${r.front?.status ?? '?'}|${store.laneOf(r.front, stack())}`);
   }
   return m;
 }
@@ -852,7 +869,7 @@ async function cmdMonitor(argv) {
     prev = next;
     const busy = store
       .list({ includeDone: false })
-      .filter((r) => store.laneOf(r.front) === 'active');
+      .filter((r) => store.laneOf(r.front, stack()) === 'active');
     if (!busy.length) {
       console.log('=== nothing is in flight');
       return;

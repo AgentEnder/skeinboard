@@ -261,6 +261,22 @@
     border: 1px solid color-mix(in srgb, var(--mine) 34%, transparent);
   }
 
+  /* A stacked card cannot land until the one under it does. It is indented
+     beneath its parent and muted, so the bottom of the stack reads as the
+     one to act on. */
+  .card.stacked { border-left-style: dashed; }
+  .card.stacked .title { color: var(--ink-dim); }
+  .stackrow { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .stackchip {
+    font: 10px/1 var(--mono); padding: 4px 6px; border-radius: 4px;
+    color: var(--ink-dim); background: rgba(0,0,0,.3);
+    border: 1px dashed var(--line); box-shadow: none;
+  }
+  .stackchip.on {
+    color: var(--accent-lt);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+
   .refs { margin-top: 7px; display: flex; flex-direction: column; gap: 3px; }
   a.ref {
     display: flex; align-items: center; gap: 6px; text-decoration: none;

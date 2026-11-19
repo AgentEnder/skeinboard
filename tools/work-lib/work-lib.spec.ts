@@ -313,6 +313,86 @@ check(
   store.LANES.join(',')
 );
 
+console.log('\nan agent on the task outranks its problems');
+check(
+  'a stale pr being rebased is in flight, not still yours',
+  store.laneOf(
+    front({ status: 'running', refs: [pr('github:o/r#1', { mergeStateStatus: 'BEHIND' })] })
+  ),
+  'active'
+);
+check(
+  'a conflicting pr with a queued agent is in flight',
+  store.laneOf(
+    front({ status: 'queued', refs: [pr('github:o/r#1', { mergeable: 'CONFLICTING' })] })
+  ),
+  'active'
+);
+check(
+  'but an agent that stopped to ask is still yours',
+  store.laneOf(
+    front({ status: 'needs-input', refs: [pr('github:o/r#1', { mergeStateStatus: 'BEHIND' })] })
+  ),
+  'mine'
+);
+
+console.log('\nstacks');
+{
+  const rec = (id: string, refs: unknown[], over = {}) => ({
+    id,
+    front: front({ id, title: id, refs, updated: '2026-11-01T00:00:00Z', ...over }),
+  });
+  const bottom = rec('t-bottom', [
+    pr('github:o/r#1', { headRefName: 'a', baseRefName: 'main', reviewDecision: 'APPROVED' }),
+  ]);
+  const middle = rec('t-middle', [
+    pr('github:o/r#2', { headRefName: 'b', baseRefName: 'a', reviewDecision: 'APPROVED' }),
+  ]);
+  const top = rec('t-top', [pr('github:o/r#3', { headRefName: 'c', baseRefName: 'b' })]);
+  const other = rec('t-other', [pr('github:x/y#2', { headRefName: 'z', baseRefName: 'a' })]);
+  const all = [top, other, middle, bottom];
+  const stack = store.stackIndex(all);
+
+  check('a pr based on another open pr is stacked on it', stack.baseOf.get('github:o/r#2'), 'github:o/r#1');
+  check('the stack is followed across tasks', stack.parentsOf.get('t-top')[0].task, 't-middle');
+  check('and read from below', stack.childrenOf.get('t-bottom')[0].task, 't-middle');
+  check('the same branch name in another repo is not a stack', stack.baseOf.has('github:x/y#2'), false);
+  check('the bottom of the stack has no parent', stack.parentsOf.has('t-bottom'), false);
+
+  check('an approved pr at the bottom can land, so it is yours', store.laneOf(bottom.front, stack), 'mine');
+  check('an approved pr above it cannot, so it is not', store.laneOf(middle.front, stack), 'review');
+  check(
+    'and its badge says what it waits on',
+    store.reasonsOf(middle.front, stack),
+    ['o/r#2 is approved, waiting on o/r#1 under it']
+  );
+  check(
+    'a stale stacked pr names what to restack on',
+    store.reasonsOf(
+      front({ refs: [pr('github:o/r#2', { headRefName: 'b', baseRefName: 'a', mergeStateStatus: 'BEHIND' })] }),
+      stack
+    ),
+    ['o/r#2 needs restacking on o/r#1']
+  );
+  check(
+    'once the parent merges the child is no longer stacked',
+    store
+      .stackIndex([
+        rec('t-bottom', [pr('github:o/r#1', { headRefName: 'a', baseRefName: 'main', state: 'merged' })]),
+        middle,
+      ])
+      .baseOf.has('github:o/r#2'),
+    false
+  );
+
+  const grouped = store.lanes(all, stack);
+  check(
+    'in a column a child sits directly under its parent',
+    grouped.review.map((r: any) => `${r.id}:${r.stackDepth}`).join(' '),
+    't-other:0 t-middle:0 t-top:1'
+  );
+}
+
 console.log('\nreasonsOf');
 check(
   'names the pr and the problem',
