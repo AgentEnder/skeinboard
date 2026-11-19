@@ -139,7 +139,7 @@ function watchStore() {
 function audit(req, res, pathname) {
   const body = req.parsed ?? {};
   const what = pathname.replace(/^\/api\//, '');
-  const detail = [body.id, body.action ?? body.status ?? (body.held === undefined ? null : body.held ? 'hold' : 'release')]
+  const detail = [body.id, body.pr ?? body.action ?? body.status ?? (body.held === undefined ? null : body.held ? 'hold' : 'release')]
     .filter((v) => v !== null && v !== undefined && v !== '')
     .join('  ');
   const outcome = res.statusCode < 400 ? 'ok' : `FAILED ${res.statusCode}${res.auditError ? ` — ${res.auditError}` : ''}`;
@@ -184,7 +184,9 @@ function readJson(req) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
-  if (req.method === 'POST') res.on('finish', () => audit(req, res, url.pathname));
+  if (req.method === 'POST' && url.pathname !== '/api/scan') {
+    res.on('finish', () => audit(req, res, url.pathname));
+  }
 
   // A browser page can be navigated to by any site, so a cross-origin form POST
   // would otherwise ride the token in the URL. Pin the Host header too.
@@ -327,6 +329,22 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // The board's one write to GitHub. The click that reaches this was confirmed
+  // in the page, and `work ready` only ever touches a draft PR of yours that
+  // the task already holds.
+  if (url.pathname === '/api/ready' && req.method === 'POST') {
+    const { id, pr } = await readJson(req);
+    if (!herdrLib.isTaskId(id)) return send(res, 400, { error: 'not a task id' });
+    if (typeof pr !== 'string' || !/^[\w.-]+\/[\w.-]+#\d+$/.test(pr)) {
+      return send(res, 400, { error: 'not a pull request' });
+    }
+    try {
+      return send(res, 200, { ok: true, output: await runWork(['ready', id, '--pr', pr]) });
+    } catch (err) {
+      return send(res, 500, { error: err.message });
+    }
+  }
+
   if (url.pathname === '/api/hold' && req.method === 'POST') {
     const { id, held } = await readJson(req);
     const rec = store.read(id);
@@ -408,6 +426,27 @@ function execScan() {
  * nothing writes no files, so the watcher stays quiet and the board would go on
  * claiming it last scanned an hour ago. These say the check happened.
  */
+/** One line for the terminal about what a sweep found, plus anything it flagged. */
+function logScan(trigger, out, error) {
+  const at = new Date().toLocaleTimeString('en-GB');
+  const head = `${at}  scan     ${String(trigger).padEnd(8)}`;
+  if (error) {
+    console.log(`${head} FAILED — ${String(error).split('\n')[0]}`);
+    return;
+  }
+  const counts = /new (\d+)\s+updated (\d+)\s+merged (\d+)\s+files written (\d+)/.exec(out);
+  console.log(
+    counts
+      ? `${head} ${counts[1]} new, ${counts[4]} changed, ${counts[3]} folded together, ${counts[2]} tasks seen`
+      : `${head} done`
+  );
+  for (const line of out.split('\n')) {
+    const note = /^\s*! (.*)$/.exec(line);
+    // The Linear line is the same every sweep; it is on the board already.
+    if (note && !note[1].startsWith('linear skipped')) console.log(`${' '.repeat(head.length)} ${note[1]}`);
+  }
+}
+
 async function runScan(trigger) {
   if (scan.running) return { skipped: true };
   scan.running = true;
@@ -420,6 +459,7 @@ async function runScan(trigger) {
       error: null,
       summary: out.split('\n').filter(Boolean).pop() ?? '',
     });
+    logScan(trigger, out, null);
     return { output: out };
   } catch (err) {
     Object.assign(scan, {
@@ -427,6 +467,7 @@ async function runScan(trigger) {
       ok: false,
       error: err.message,
     });
+    logScan(trigger, '', err.message);
     throw err;
   } finally {
     scan.running = false;

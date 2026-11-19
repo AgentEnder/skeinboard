@@ -169,6 +169,9 @@ told to record it, so the board can remove it when the task is done.
 While a tab is opening the button shows a spinner and reads `starting`, and cannot be pressed
 again. Opening one takes several seconds.
 
+Each sweep also prints a line there (how many tasks are new, changed or folded together, and
+anything it flagged), whether it was started by the timer or the button.
+
 Every action taken from the board (status changes, holds, queued requests, spawned and focused
 agents, refetches, scans) prints one line to the `work-ui` terminal with the time, the task and
 whether it worked, and is appended to `~/.nx-work/events.jsonl`. Reads are not logged.
@@ -321,8 +324,9 @@ off at the command line.
 
 ## What it will not do
 
-- **It does not write to GitHub or Linear.** The server changes a record's status and nothing
-  else. Every outward-facing act stays in the workflow that owns it, behind the approval that
+- **It writes to GitHub in exactly one way.** A draft PR of yours can be marked ready for review
+  from its card (`work ready <id>`). The board asks first, because that notifies the PR's
+  reviewers. Nothing else here writes to GitHub or Linear. Every outward-facing act stays in the workflow that owns it, behind the approval that
   workflow already has.
 - **It launches agents only through `work spawn`.** The handler never builds a command. It
   passes a task id that must match `t-<id>` *and* resolve to a record on disk, and the prompt

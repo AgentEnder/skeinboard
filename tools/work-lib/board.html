@@ -449,6 +449,12 @@
   .cib.fail { background: var(--bad); color: #14060a; }
   .cib.run { border: 1px dashed var(--ink-dim); color: var(--ink-dim); }
   .cib.pass { border: 1px solid var(--ink-faint); color: var(--ink-dim); font-weight: 400; }
+  /* A draft is flagged by a dashed chip and a hollow diamond, since a draft
+     sitting in the review column is not actually out for review. */
+  .st.draft {
+    padding: 3px 5px; border-radius: 4px; border: 1px dashed var(--ink-dim);
+    color: var(--ink); font-weight: 600;
+  }
   .st.bad { color: var(--bad); }
   .st.good { color: var(--good); }
   .st.warn { color: var(--mine); }

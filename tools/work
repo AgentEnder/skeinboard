@@ -68,6 +68,7 @@ function usage() {
   hold   <id> [--note "..."]            park it as waiting on the community;
                                         lapses when its PR gets a new commit
   release <id>                          take a held task back
+  ready  <id> [--pr owner/repo#N]       mark your draft PR ready for review on GitHub
 
   themes [--json]                       theme packs found on disk
   theme install <dir>                   validate a pack and copy it in
@@ -847,6 +848,43 @@ function cmdAgents(argv) {
  * The hold lapses by itself when one of the task's open PRs gets a new commit,
  * so this is a snooze with a trigger, not a status to remember to undo.
  */
+/**
+ * Mark a draft PR ready for review on GitHub.
+ *
+ * This is the one command here that writes to GitHub, so it is narrow on
+ * purpose. It acts only on a draft PR the task already holds, only on your
+ * own, and passes `gh` the repo and number from the stored ref after checking
+ * their shape. Marking a PR ready notifies its reviewers and cannot be quietly
+ * taken back, which is why the board asks before calling it.
+ */
+function cmdReady(argv) {
+  const f = flags(argv);
+  const rec = mustRead(f._[0]);
+  const drafts = store
+    .prRefs(rec.front)
+    .filter((r) => r.state === 'draft' && !r.theirs && /^github:[\w.-]+\/[\w.-]+#\d+$/.test(r.ref));
+  if (!drafts.length) die(`${rec.id} has no draft pull request of yours`);
+
+  const want = f.pr && f.pr !== true ? `github:${String(f.pr).replace(/^github:/, '')}` : null;
+  const targets = want ? drafts.filter((r) => refs.sameRef(r.ref, want)) : drafts;
+  if (!targets.length) die(`${want.replace(/^github:/, '')} is not a draft of yours on ${rec.id}`);
+  if (targets.length > 1) {
+    die(`${rec.id} has ${targets.length} drafts — say which with --pr owner/repo#N`);
+  }
+
+  const [repo, number] = targets[0].ref.slice('github:'.length).split('#');
+  const { spawnSync } = require('child_process');
+  const done = spawnSync(process.env.WORK_GH_BIN ?? 'gh', ['pr', 'ready', number, '--repo', repo], {
+    encoding: 'utf-8',
+  });
+  if (done.status !== 0) die((done.stderr || done.stdout || 'gh pr ready failed').trim());
+
+  // Reflect it straight away; the next sweep confirms it against GitHub.
+  targets[0].state = 'open';
+  store.write(rec.id, touch(rec.front), rec.body);
+  console.log(`${repo}#${number} marked ready for review`);
+}
+
 function cmdHold(argv) {
   const f = flags(argv);
   const rec = mustRead(f._[0]);
@@ -1051,6 +1089,7 @@ const table = {
   checkout: cmdCheckout,
   cleanup: cmdCleanup,
   hold: cmdHold,
+  ready: cmdReady,
   release: cmdRelease,
   themes: cmdThemes,
   theme: cmdTheme,

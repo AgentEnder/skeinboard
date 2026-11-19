@@ -287,6 +287,15 @@ async function main() {
     check('a refused one is logged with why', /status\s+t-nrwl-nx-1\s+nope\s+FAILED 400 — unknown status/.test(log()), true);
     check('reads are not logged', /^\d\d:\d\d:\d\d\s+(board|themes)\b/m.test(log()), false);
 
+    console.log('\nmark ready');
+    check('a malformed pr never reaches gh', (await post('/api/ready', { id: 't-nrwl-nx-1', pr: 'x; rm -rf /' })).status, 400);
+    check('nor a malformed task id', (await post('/api/ready', { id: '../x', pr: 'nrwl/nx#1' })).status, 400);
+    check(
+      'a task with no draft of yours is refused by the cli',
+      (await post('/api/ready', { id: 't-nrwl-nx-1', pr: 'nrwl/nx#1' })).status,
+      500
+    );
+
     console.log('\nrefetch');
     check('refetching a task that does not exist is a 404', (await post('/api/refetch', { id: 't-no-such-task' })).status, 404);
     check('and a path-shaped id never reaches the scan', (await post('/api/refetch', { id: '../../x' })).status, 404);

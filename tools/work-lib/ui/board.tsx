@@ -178,7 +178,7 @@ function prState(r: Ref): [string, string] {
     return r.pushedSinceReview ? ['\u270e changes \u00b7 pushed', 'warn'] : ['\u270e changes', 'bad'];
   }
   if (r.reviewDecision === 'APPROVED') return ['\u2713 approved', 'good'];
-  if (r.state === 'draft') return ['draft', 'dim'];
+  if (r.state === 'draft') return ['\u25c7 draft', 'draft'];
   return ['open', 'dim'];
 }
 
@@ -522,6 +522,8 @@ type CardProps = {
   onFocus(): void;
   onJump(id: string): void;
   onMenu(x: number, y: number): void;
+  /** Ask to mark one of the task's own draft PRs ready for review. */
+  onReady(pr: Ref): void;
 };
 
 function Card(props: CardProps) {
@@ -616,6 +618,18 @@ function Card(props: CardProps) {
               focus
             </button>
           ) : null}
+          {t.prs
+            .filter((r) => r.state === 'draft' && !r.theirs)
+            .slice(0, 1)
+            .map((r) => (
+              <button
+                key={r.ref}
+                onClick={() => props.onReady(r)}
+                title={`mark ${r.label} ready for review on GitHub — asks first`}
+              >
+                mark ready
+              </button>
+            ))}
           {t.herdr && !t.herdr.status && canSpawn ? (
             <button
               disabled={Boolean(busy)}
@@ -1126,6 +1140,22 @@ function App() {
     [act, canSpawn, load, play, say]
   );
 
+  /**
+   * Marking a PR ready notifies its reviewers, so the button only asks. The
+   * request goes out when the question is answered.
+   */
+  const askReady = useCallback(
+    (t: Task, pr: Ref) => {
+      play('press');
+      setOffer({
+        text: `mark ${pr.label} ready for review? its reviewers are notified`,
+        label: 'mark ready',
+        run: () => act('/api/ready', { id: t.id, pr: pr.label }, `${pr.label} is ready for review`),
+      });
+    },
+    [act, play]
+  );
+
   // An offer left unanswered goes away on its own.
   useEffect(() => {
     if (!offer) return;
@@ -1365,6 +1395,9 @@ function App() {
     for (const r of t.issues.filter((p) => p.url).slice(0, 3)) {
       items.push({ label: `open ${r.provider === 'linear' ? 'ticket' : 'issue'} ${short(r)}`, run: open(r) });
     }
+    for (const r of t.prs.filter((p) => p.state === 'draft' && !p.theirs)) {
+      items.push({ label: `mark ${short(r)} ready for review`, run: () => askReady(t, r) });
+    }
     items.push('sep');
     items.push({
       label: 'refetch from GitHub',
@@ -1576,6 +1609,7 @@ function App() {
                 }
                 onFocus={() => focusAgent(t)}
                 onJump={jump}
+                onReady={(pr) => askReady(t, pr)}
                 onMenu={(x, y) => {
                   play('press');
                   setMenu({ x, y, id: t.id });

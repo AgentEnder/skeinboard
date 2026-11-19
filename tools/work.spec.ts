@@ -250,6 +250,47 @@ console.log('\nwhat "work it" means for a task');
   );
 }
 
+console.log('\nmark ready');
+{
+  const bin = path.join(DIR, 'fake-gh');
+  const log = path.join(DIR, 'gh-calls.log');
+  fs.writeFileSync(bin, `#!/bin/sh\necho "$@" >> "${log}"\n`, { mode: 0o755 });
+  const rec = path.join(DIR, 'tasks', 't-nrwl-nx-36629.md');
+  const original = fs.readFileSync(rec, 'utf-8');
+  const withPr = (extra: string) =>
+    fs.writeFileSync(
+      rec,
+      original.replace(/\nrefs:\n/, `\nrefs:\n  - ref: github:nrwl/nx#777\n    kind: pr\n${extra}`)
+    );
+  const ready = (...args: string[]) => {
+    const r = spawnSync(CLI, ['ready', '36629', ...args], {
+      encoding: 'utf-8',
+      env: { ...process.env, NX_WORK_DIR: DIR, WORK_DEFAULT_REPO: 'nrwl/nx', WORK_GH_BIN: bin },
+    });
+    return { code: r.status, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim() };
+  };
+  const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf-8').trim() : '');
+
+  withPr('    state: draft\n');
+  check('a draft of yours is marked ready', ready('--pr', 'nrwl/nx#777').out, 'nrwl/nx#777 marked ready for review');
+  check('by asking gh for exactly that pr', calls(), 'pr ready 777 --repo nrwl/nx');
+  check(
+    'and the record stops calling it a draft',
+    json('show', '36629').refs.find((r: { ref: string }) => r.ref === 'github:nrwl/nx#777').state,
+    'open'
+  );
+
+  fs.rmSync(log);
+  withPr('    state: open\n');
+  check('a pr that is not a draft is refused', ready('--pr', 'nrwl/nx#777').code, 1);
+  withPr('    state: draft\n    theirs: true\n');
+  check('somebody else\'s draft is refused', ready('--pr', 'nrwl/nx#777').code, 1);
+  withPr('    state: draft\n');
+  check('a pr the task does not hold is refused', ready('--pr', 'nrwl/nx#999').code, 1);
+  check('and gh was never called for any of those', calls(), '');
+  fs.writeFileSync(rec, original);
+}
+
 console.log('\nhold and release');
 check('hold parks a task', work('hold', '36629', '--note', 'waiting on a repro').code, 0);
 check('it moves to the community lane', json('show', '36629').lane, 'community');
