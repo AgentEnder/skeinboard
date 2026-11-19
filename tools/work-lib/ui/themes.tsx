@@ -182,11 +182,21 @@ export function createSounds(theme: Theme) {
     audio.preload = 'auto';
     loaded.set(`col:${lane}`, audio);
   }
+  // Column sounds share one voice. They can be seconds long, and the cursor
+  // crosses columns faster than that, so a new one has to cut the last one off
+  // instead of piling on top of it.
+  let columnVoice: HTMLAudioElement | null = null;
+
   return (name: Sound) => {
     const source = loaded.get(name) ?? loaded.get(FALLBACK[name] ?? '');
     if (!source) return;
+    const column = name.startsWith('col:');
     const voice = source.cloneNode() as HTMLAudioElement;
-    voice.volume = (theme.volume ?? 0.35) * (GAIN[name] ?? (name.startsWith('col:') ? 0.6 : 1));
+    voice.volume = (theme.volume ?? 0.35) * (GAIN[name] ?? (column ? 0.6 : 1));
+    if (column) {
+      columnVoice?.pause();
+      columnVoice = voice;
+    }
     // Browsers refuse audio before the first key or click. That is expected.
     voice.play().catch(() => {});
   };
