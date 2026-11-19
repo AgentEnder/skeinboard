@@ -436,6 +436,16 @@ console.log('\nsomebody else\'s pr');
     ['o/r#9 (@contributor) CI failed', 'o/r#9 (@contributor) is approved but cannot land yet']
   );
   check(
+    'an approved pr whose ci is still running is not landable yet',
+    store.laneOf(withIssue(theirs({ reviewDecision: 'APPROVED', ci: 'pending' }))),
+    'community'
+  );
+  check(
+    'and says it is waiting on ci rather than that it can land',
+    store.reasonsOf(withIssue(theirs({ reviewDecision: 'APPROVED', ci: 'pending' }))),
+    ['o/r#9 (@contributor) is approved, waiting on CI']
+  );
+  check(
     'once their pr closes unmerged the issue is a todo again',
     store.laneOf(withIssue(theirs({ state: 'closed' }))),
     'todo'

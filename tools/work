@@ -19,7 +19,6 @@ const { mergeRefs } = require('./work-lib/reconcile');
 const themes = require('./work-lib/themes');
 
 // Where a spawned agent starts when the task names no worktree of its own.
-const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 // The board's reading order. A terminal list is a to-do list, so `mine` leads
 // here even though the columns put it third.
@@ -62,6 +61,7 @@ function usage() {
                                         put a Claude on it in its own herdr tab
   focus  <id>                           bring that task's agent to the front
   agents [--json]                       tasks with a herdr tab, blocked first
+  checkout <id>                         the directory its agent starts in
 
   themes [--json]                       theme packs found on disk
   theme install <dir>                   validate a pack and copy it in
@@ -458,6 +458,36 @@ function cmdNote(argv) {
   console.log(`${rec.id} note appended`);
 }
 
+/**
+ * The checkout an agent for this task should start in.
+ *
+ * A task's skills are project skills, so they exist only inside its repo's
+ * main checkout. Starting the agent anywhere else, including one of the repo's
+ * worktrees, gives it a slash command that is not a valid skill there.
+ * `WORK_CHECKOUTS` maps `owner/repo` to a path; the fallback is `~/repos/<repo>`.
+ */
+function checkoutOf(front) {
+  const ref = (front.refs ?? []).map((r) => r.ref).find((r) => r.startsWith('github:'));
+  const slug = ref ? ref.slice('github:'.length).split('#')[0] : DEFAULT_REPO;
+  let configured = {};
+  try {
+    configured = JSON.parse(process.env.WORK_CHECKOUTS ?? '{}');
+  } catch {
+    die('WORK_CHECKOUTS is not valid JSON');
+  }
+  const dir =
+    configured[slug] ??
+    path.join(process.env.WORK_REPOS_DIR ?? path.join(require('os').homedir(), 'repos'), slug.split('/')[1]);
+  if (!fs.existsSync(path.join(dir, '.git'))) {
+    die(`no checkout of ${slug} at ${dir} — set WORK_CHECKOUTS='{"${slug}":"/path"}'`);
+  }
+  return dir;
+}
+
+function cmdCheckout(argv) {
+  console.log(checkoutOf(mustRead(flags(argv)._[0]).front));
+}
+
 // --- workflow --------------------------------------------------------------
 
 const RUN_FIELDS = ['agent', 'branch', 'worktree', 'session', 'sessionUrl'];
@@ -627,10 +657,7 @@ function cmdSpawn(argv) {
   }
 
   const label = `${action} ${rec.id}`;
-  const cwd =
-    rec.front.worktree && fs.existsSync(rec.front.worktree)
-      ? rec.front.worktree
-      : REPO_ROOT;
+  const cwd = checkoutOf(rec.front);
 
   let spawned;
   try {
@@ -904,6 +931,7 @@ const table = {
   spawn: cmdSpawn,
   focus: cmdFocus,
   agents: cmdAgents,
+  checkout: cmdCheckout,
   themes: cmdThemes,
   theme: cmdTheme,
   rm: cmdRm,

@@ -260,7 +260,10 @@ const BROKEN_PR = (r) =>
  * calling it landable would put a card in your column with nothing to do.
  */
 const landable = (r, stack) =>
-  r.reviewDecision === 'APPROVED' && !BROKEN_PR(r) && !stack.baseOf.has(r.ref);
+  r.reviewDecision === 'APPROVED' &&
+  !BROKEN_PR(r) &&
+  r.ci !== 'pending' &&
+  !stack.baseOf.has(r.ref);
 
 function laneOf(front, stack = NO_STACK) {
   if (!front) return 'broken';
@@ -431,6 +434,8 @@ function reasonsOf(front, stack = NO_STACK) {
           ? `${at} is approved, waiting on ${under} under it`
           : BROKEN_PR(r)
             ? `${at} is approved but cannot land yet`
+            : r.ci === 'pending'
+              ? `${at} is approved, waiting on CI`
             : `${at} is approved and can land`
       );
     }

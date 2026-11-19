@@ -303,8 +303,11 @@
   }
 
   .refs { margin-top: 7px; display: flex; flex-direction: column; gap: 3px; }
+  /* The row wraps. In a narrow column the id, the author and two status chips
+     do not fit on one line, and clipping the last chip hides the state the row
+     exists to show. The title gives way first, then the chips drop below. */
   a.ref {
-    display: flex; align-items: center; gap: 6px; text-decoration: none;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; text-decoration: none;
     padding: 4px 6px; border-radius: 5px; color: var(--ink-dim);
     background: rgba(0,0,0,.26); border: 1px solid transparent;
   }
@@ -322,7 +325,7 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   a.ref .rt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
-  a.ref .st { font: 10px/1 var(--mono); flex: none; }
+  a.ref .st { font: 10px/1 var(--mono); flex: none; margin-left: auto; white-space: nowrap; }
   /* CI chips differ in shape as well as colour: failed is a filled block,
      running is a dashed outline, passed is a thin solid outline. */
   .cib {

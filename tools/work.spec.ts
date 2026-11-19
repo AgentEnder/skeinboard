@@ -214,6 +214,31 @@ check(
   'no requests'
 );
 
+console.log('\ncheckout');
+{
+  const repos = fs.mkdtempSync(path.join(os.tmpdir(), 'work-repos-'));
+  fs.mkdirSync(path.join(repos, 'nx', '.git'), { recursive: true });
+  const run = (env: Record<string, string>) => {
+    const r = spawnSync(CLI, ['checkout', '36629'], {
+      encoding: 'utf-8',
+      env: { ...process.env, NX_WORK_DIR: DIR, WORK_DEFAULT_REPO: 'nrwl/nx', ...env },
+    });
+    return { code: r.status, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim() };
+  };
+  check(
+    'an agent starts in the checkout of the repo its task belongs to',
+    run({ WORK_REPOS_DIR: repos }).out,
+    path.join(repos, 'nx')
+  );
+  check(
+    'a mapping overrides the default location',
+    run({ WORK_CHECKOUTS: JSON.stringify({ 'nrwl/nx': path.join(repos, 'nx') }), WORK_REPOS_DIR: '/nope' }).out,
+    path.join(repos, 'nx')
+  );
+  check('a repo with no checkout is an error, not a guess', run({ WORK_REPOS_DIR: '/nope' }).code, 1);
+  fs.rmSync(repos, { recursive: true, force: true });
+}
+
 console.log('\nneeds-rebase');
 check(
   'a clean pr needs nothing',
