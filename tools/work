@@ -461,10 +461,10 @@ function cmdNote(argv) {
 /**
  * The checkout an agent for this task should start in.
  *
- * A task's skills are project skills, so they exist only inside its repo's
- * main checkout. Starting the agent anywhere else, including one of the repo's
- * worktrees, gives it a slash command that is not a valid skill there.
- * `WORK_CHECKOUTS` maps `owner/repo` to a path; the fallback is `~/repos/<repo>`.
+ * The work happens in the task's repo, so that is where its agent starts: the
+ * repo's own instructions and project skills load there, and the worker cuts
+ * its worktree from it. `WORK_CHECKOUTS` maps `owner/repo` to a path; the
+ * fallback is `~/repos/<repo>`.
  */
 function checkoutOf(front) {
   const ref = (front.refs ?? []).map((r) => r.ref).find((r) => r.startsWith('github:'));

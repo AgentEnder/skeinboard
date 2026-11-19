@@ -22,6 +22,7 @@ ln -sfn "$PWD/tools/work"      ~/.local/bin/work
 ln -sfn "$PWD/tools/work-scan" ~/.local/bin/work-scan
 ln -sfn "$PWD/tools/work-ui"   ~/.local/bin/work-ui
 ln -sfn "$PWD/skills/work-board" ~/.claude/skills/work-board
+ln -sfn "$PWD/skills/work-assigned-issues" ~/.claude/skills/work-assigned-issues
 ```
 
 `generated/board.js` is committed, so a fresh clone runs without a build and without a network.
@@ -59,7 +60,8 @@ work agents                      # tasks with a herdr tab, blocked first
 | `tools/work-lib/` | store, refs, reconcile, herdr, board model |
 | `tools/work-lib/ui/` | the React board |
 | `themes/` | theme packs: a manifest, images and sounds each (see `themes/README.md`) |
-| `skills/work-board/` | the Claude skill, symlinked into `~/.claude/skills` |
+| `skills/work-board/` | the board skill, symlinked into `~/.claude/skills` |
+| `skills/work-assigned-issues/` | the skill that puts agents on issues, symlinked the same way |
 
 ## Test
 

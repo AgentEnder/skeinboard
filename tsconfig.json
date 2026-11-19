@@ -9,9 +9,22 @@
     "skipLibCheck": true,
     "allowJs": true,
     "noEmit": true,
-    "types": ["node"],
-    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+    "types": [
+      "node"
+    ],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ]
   },
-  "include": ["tools/**/*.ts", "tools/**/*.tsx"],
-  "exclude": ["node_modules", "tools/work-lib/generated"]
+  "include": [
+    "tools/**/*.ts",
+    "tools/**/*.tsx",
+    "skills/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "tools/work-lib/generated"
+  ]
 }

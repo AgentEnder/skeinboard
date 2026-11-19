@@ -11,7 +11,7 @@
   "scripts": {
     "build": "tools/build-board",
     "watch": "tools/build-board --watch",
-    "test": "tsx tools/work-lib/work-lib.spec.ts && tsx tools/work.spec.ts && tsx tools/work-ui.spec.ts",
+    "test": "tsx tools/work-lib/work-lib.spec.ts && tsx tools/work.spec.ts && tsx tools/work-ui.spec.ts && tsx skills/work-assigned-issues/scripts/work-assigned-issues.spec.ts",
     "format": "oxfmt tools",
     "sfx": "tools/make-sfx"
   },
