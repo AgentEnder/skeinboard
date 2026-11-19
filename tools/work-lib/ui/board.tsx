@@ -1521,14 +1521,6 @@ function App() {
           <ThemeIcon theme={theme} slot="scan" size={14} />
           scan
         </button>
-        <button onClick={toggleMute} title="sound and music — press m">
-          {muted ? 'muted' : 'sound'}
-        </button>
-        {scene ? (
-          <button onClick={toggleBackdrop} title="backdrop — press v">
-            {backdrop ? 'backdrop' : 'plain'}
-          </button>
-        ) : null}
         <button onClick={() => setHelp((h) => !h)}>?</button>
       </header>
 
@@ -1712,6 +1704,16 @@ function App() {
               <div className="pbody">
                 <div className="psec">
                   <h4>backdrop</h4>
+                  <button
+                    className={`ptoggle${backdrop ? ' on' : ''}`}
+                    role="switch"
+                    aria-checked={backdrop}
+                    onClick={toggleBackdrop}
+                    title="show the backdrop behind the board — press v"
+                  >
+                    <i />
+                    {backdrop ? 'shown' : 'hidden'}
+                  </button>
                   {pinOf(theme, 'backdrop') ? (
                     <button className="pclear" onClick={() => pinSlot('backdrop', null)}>
                       clear
@@ -1740,7 +1742,17 @@ function App() {
                 </div>
 
                 <div className="psec">
-                  <h4>music</h4>
+                  <h4>sound and music</h4>
+                  <button
+                    className={`ptoggle${muted ? '' : ' on'}`}
+                    role="switch"
+                    aria-checked={!muted}
+                    onClick={toggleMute}
+                    title="sound effects and music — press m"
+                  >
+                    <i />
+                    {muted ? 'muted' : 'on'}
+                  </button>
                   {pinOf(theme, 'music') ? (
                     <button className="pclear" onClick={() => pinSlot('music', null)}>
                       clear
