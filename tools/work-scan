@@ -227,7 +227,7 @@ query ($n: Int!) {
     assignedIssues(
       first: $n
       orderBy: updatedAt
-      filter: { state: { type: { nin: ["completed", "canceled"] } } }
+      filter: { state: { type: { nin: ["completed", "canceled", "duplicate"] } } }
     ) {
       nodes {
         identifier

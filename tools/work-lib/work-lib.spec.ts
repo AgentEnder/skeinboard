@@ -530,6 +530,26 @@ console.log('\nchanges requested: whose turn');
   );
 }
 
+console.log('\nfinished issues');
+{
+  const gh = (state: string) => ({ ref: 'github:o/r#9', kind: 'issue', state });
+  const lin = (stateType: string) => ({ ref: 'linear:NXC-1', kind: 'issue', state: 'x', stateType });
+  check('a closed issue with no pr is done', store.laneOf(front({ refs: [gh('closed')] })), 'done');
+  check('an open one is still to start', store.laneOf(front({ refs: [gh('open')] })), 'todo');
+  check('a duplicate ticket is finished', store.laneOf(front({ refs: [lin('duplicate')] })), 'done');
+  check('a backlog ticket is not', store.laneOf(front({ refs: [lin('backlog')] })), 'todo');
+  check(
+    'a closed issue beside a live ticket keeps the task open',
+    store.laneOf(front({ refs: [gh('closed'), lin('started')] })),
+    'todo'
+  );
+  check(
+    'a task that is only duplicate tickets is left off the board',
+    Object.values(store.lanes([{ id: 't-x', front: front({ refs: [lin('duplicate')] }) }])).flat().length,
+    0
+  );
+}
+
 console.log('\nready to merge');
 {
   const ready = (over = {}) =>

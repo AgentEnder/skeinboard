@@ -171,6 +171,22 @@ const prRefs = (front) => (front.refs ?? []).filter((r) => r.kind === 'pr');
 const issueRefs = (front) =>
   (front.refs ?? []).filter((r) => r.kind === 'issue');
 
+/**
+ * An issue or ticket nobody will work again.
+ *
+ * GitHub says `closed`. Linear has its own state names per team, so its state
+ * type is what counts: completed, canceled, or marked a duplicate.
+ */
+const FINISHED_ISSUE = (r) =>
+  r.ref?.startsWith('linear:')
+    ? ['completed', 'canceled', 'duplicate'].includes(r.stateType)
+    : r.state === 'closed';
+
+/** A task that is nothing but duplicate Linear tickets is not work at all. */
+const onlyDuplicates = (front) =>
+  Boolean(front?.refs?.length) &&
+  front.refs.every((r) => r.ref?.startsWith('linear:') && r.stateType === 'duplicate');
+
 const OPEN_PR = (r) => r.state === 'open' || r.state === 'draft';
 
 /**
@@ -338,11 +354,10 @@ function laneOf(front, stack = NO_STACK) {
   // progress in somebody else's hands. One PR of your own makes it `review`.
   if (open.length) return open.every((r) => r.theirs) ? 'community' : 'review';
 
-  if (
-    prs.length &&
-    !open.length &&
-    issueRefs(front).every((r) => r.state !== 'open')
-  ) {
+  // Nothing open is left: every PR is merged or closed and every issue or
+  // ticket is finished. An issue closed with no PR at all counts too.
+  const issues = issueRefs(front);
+  if (!open.length && (prs.length || issues.length) && issues.every(FINISHED_ISSUE)) {
     return 'done';
   }
   return 'todo';
@@ -417,7 +432,10 @@ function sortLane(lane, rows, stack = NO_STACK) {
 /** Every task grouped into its lane, each column already in reading order. */
 function lanes(rows, stack = stackIndex(rows)) {
   const out = Object.fromEntries(LANES.map((l) => [l, []]));
-  for (const rec of rows) (out[laneOf(rec.front, stack)] ??= []).push(rec);
+  for (const rec of rows) {
+    if (onlyDuplicates(rec.front)) continue;
+    (out[laneOf(rec.front, stack)] ??= []).push(rec);
+  }
   for (const lane of LANES) {
     out[lane] = nestStacks(sortLane(lane, out[lane], stack), stack);
   }
