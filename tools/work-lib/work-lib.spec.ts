@@ -178,6 +178,30 @@ console.log('\ngroupWork');
   const unseen = refs.groupWork([P('github:o/r#1')], [['github:o/r#1', 'github:o/r#99']]);
   check('a ref the scan never fetched rides along', refsOf(unseen), [['github:o/r#1', 'github:o/r#99']]);
   check('and is marked unresolved', unseen[0][1].unresolved, true);
+  const lookedUp = refs.groupWork(
+    [P('github:o/r#1'), P('github:o/r#2')],
+    [
+      ['github:o/r#1', 'github:o/r#99'],
+      ['github:o/r#2', 'github:o/r#99'],
+    ],
+    [I('github:o/r#99')]
+  );
+  check('a looked-up ref shows as what it is', [lookedUp[0][1].kind, lookedUp[0][1].beyond], ['issue', true]);
+  check('and is not work by itself, nor a reason to join two prs', lookedUp.length, 2);
+  check(
+    'a looked-up pr is never a reference on another pr',
+    refsOf(
+      refs.groupWork(
+        [P('github:o/r#1'), I('linear:A-1')],
+        [
+          ['linear:A-1', 'github:o/r#1'],
+          ['linear:A-1', 'github:o/r#50'],
+        ],
+        [P('github:o/r#50', { state: 'merged' })]
+      )
+    ),
+    [['github:o/r#1', 'linear:A-1']]
+  );
   check(
     'case differences do not split work',
     refs.groupWork([I('linear:NXC-1'), P('github:o/r#5')], [['linear:nxc-1', 'github:o/r#5']]).length,

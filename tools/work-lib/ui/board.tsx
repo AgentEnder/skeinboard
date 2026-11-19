@@ -462,7 +462,12 @@ function RefRow({ r, lane }: { r: Ref; lane: Lane }) {
   const [txt, cls] = r.kind === 'pr' ? prState(r) : [r.state ?? '', 'dim'];
   const ci = r.kind === 'pr' ? ciBadge(r) : null;
   return (
-    <a className="ref" href={r.url ?? '#'} target="_blank" rel="noreferrer" title={r.title ?? ''}>
+    <a
+      className="ref"
+      // No link is better than one that reopens the board.
+      {...(r.url ? { href: r.url, target: '_blank', rel: 'noreferrer' } : {})}
+      title={r.title ?? ''}
+    >
       <span className={`k ${kind}`}>{label}</span>
       <span className="id">{r.label}</span>
       {r.theirs && r.author ? <span className="by">@{r.author}</span> : null}

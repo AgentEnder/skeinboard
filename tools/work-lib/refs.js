@@ -103,12 +103,18 @@ const CLAIMS = ['open', 'draft', 'merged'];
  * `edges` are pairs the provider itself recorded (`closingIssuesReferences`, a
  * Linear attachment), never a guess from a body. A closed, unmerged PR claims
  * nothing and stays as history on the issue it was for. A ref an edge names that the
- * scan never fetched rides along as a reference and links nothing further.
+ * scan never fetched rides along as a reference and links nothing further;
+ * `beyond` holds what a lookup learned about those, so they can be shown as what
+ * they are.
  */
-function groupWork(items, edges) {
+function groupWork(items, edges, beyond = []) {
   const key = (r) => r.toLowerCase();
   const byKey = new Map();
   for (const it of items) byKey.set(key(it.ref), it);
+  // Looked up only to say what they are. They are not yours, so they are
+  // never work by themselves and link nothing further.
+  const known = new Map();
+  for (const it of beyond) if (!byKey.has(key(it.ref))) known.set(key(it.ref), it);
 
   const named = new Map();
   const next = new Map();
@@ -124,7 +130,8 @@ function groupWork(items, edges) {
 
   const isPr = (k) => byKey.get(k)?.kind === 'pr';
   const itemOf = (k) =>
-    byKey.get(k) ?? {
+    byKey.get(k) ??
+    (known.has(k) ? { ...known.get(k), beyond: true } : null) ?? {
       ref: named.get(k),
       // Never fetched, so its kind is only what the linking record implied.
       kind: named.get(k).includes('#') ? 'pr' : 'issue',
@@ -157,9 +164,11 @@ function groupWork(items, edges) {
       spent.push(k);
       continue;
     }
-    const members = reach(k);
+    // Another PR is never a reference on this one, even one the sweep only
+    // looked up: a ticket listing two PRs does not make one part of the other.
+    const members = [...reach(k)].filter((m) => m === k || known.get(m)?.kind !== 'pr');
     for (const m of members) if (m !== k) claimed.add(m);
-    groups.push([...members]);
+    groups.push(members);
   }
 
   // What no PR claims: issues and tickets, joined only to each other.

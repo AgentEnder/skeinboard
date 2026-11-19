@@ -356,7 +356,8 @@ function laneOf(front, stack = NO_STACK) {
 
   // Nothing open is left: every PR is merged or closed and every issue or
   // ticket is finished. An issue closed with no PR at all counts too.
-  const issues = issueRefs(front);
+  // An issue that is not yours does not hold your task open.
+  const issues = issueRefs(front).filter((r) => !r.beyond && !r.unresolved);
   if (!open.length && (prs.length || issues.length) && issues.every(FINISHED_ISSUE)) {
     return 'done';
   }

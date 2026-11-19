@@ -30,7 +30,9 @@ function run(cmd, args, input) {
       args,
       { maxBuffer: 64 * 1024 * 1024 },
       (err, stdout, stderr) =>
-        err ? reject(new Error(stderr?.trim() || err.message)) : resolve(stdout)
+        err
+          ? reject(Object.assign(new Error(stderr?.trim() || err.message), { stdout }))
+          : resolve(stdout)
     );
     if (input != null) child.stdin.end(input);
   });
@@ -389,8 +391,20 @@ async function fetchRefs(refs) {
   for (let i = 0; i < refs.length; i += 40) {
     const query = refetchQuery(refs.slice(i, i + 40));
     if (!query) continue;
-    const out = await gh(['api', 'graphql', '-f', `query=${query}`]);
-    const part = parseGithub(foldRefetch(JSON.parse(out).data ?? {}));
+    // One ref that is neither an issue nor a PR (a discussion, a deleted
+    // item) makes `gh` exit non-zero while still printing the rest.
+    let data;
+    try {
+      data = JSON.parse(await gh(['api', 'graphql', '-f', `query=${query}`])).data;
+    } catch (err) {
+      try {
+        data = JSON.parse(err.stdout).data;
+      } catch {
+        throw err;
+      }
+      if (!data) throw err;
+    }
+    const part = parseGithub(foldRefetch(data ?? {}));
     found.items.push(...part.items);
     found.edges.push(...part.edges);
   }
@@ -513,8 +527,29 @@ Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
   // Later entries win, so the sweep's own answer replaces a recheck's.
   const byRef = new Map();
   for (const it of items) byRef.set(it.ref.toLowerCase(), it);
-  const components = groupWork([...byRef.values()], edges);
+  // Refs the edges name that the sweep did not fetch, such as an issue assigned
+  // to somebody else that one of my PRs closes. One lookup says whether each
+  // is an issue or a PR and gives it a link.
   const scannedRefs = new Set(byRef.keys());
+
+  // A ref stored as unresolved by an earlier sweep is looked up too, whether
+  // or not this sweep's edges still name it.
+  const stale = store
+    .list({ includeDone: false })
+    .flatMap((rec) => rec.front?.refs ?? [])
+    .filter((r) => r.unresolved)
+    .map((r) => r.ref);
+  const named = [...new Set([...edges.flat(), ...stale].map((r) => r.toLowerCase()))].filter(
+    (r) => r.startsWith('github:') && !byRef.has(r)
+  );
+  const beyond = (await fetchRefs(named)).items;
+  const beyondOf = new Map(beyond.map((it) => [it.ref.toLowerCase(), it]));
+  for (const k of beyondOf.keys()) scannedRefs.add(k);
+  const resolved = (r) =>
+    r.unresolved && beyondOf.has(r.ref.toLowerCase())
+      ? { ...beyondOf.get(r.ref.toLowerCase()), beyond: true }
+      : r;
+  const components = groupWork([...byRef.values()], edges, beyond);
 
   const existing = store.list({ includeDone: true });
   const actions = plan(components, existing);
@@ -550,7 +585,12 @@ Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
     // worker reads as triaged again. `impliedStatus` is the one exception, and
     // it only moves records no agent has claimed.
     const front = { ...u.existing.front };
-    front.refs = mergeRefs(releaseRefs(front.refs, u.refs, scannedRefs), u.refs);
+    // Another PR that was only looked up does not stay on a PR's task.
+    const ownPr = u.refs.some((r) => r.kind === 'pr' && !r.beyond && !r.unresolved);
+    const kept = releaseRefs(front.refs, u.refs, scannedRefs)
+      .map(resolved)
+      .filter((r) => !(ownPr && r.beyond && r.kind === 'pr'));
+    front.refs = mergeRefs(kept, u.refs);
     if (!front.title) front.title = titleOf(u.refs);
     // A record an earlier sweep folded away is live work again.
     if (u.revive) {
