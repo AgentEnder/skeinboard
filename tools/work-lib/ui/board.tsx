@@ -544,6 +544,15 @@ function Card(props: CardProps) {
               focus
             </button>
           ) : null}
+          {t.herdr && !t.herdr.status && canSpawn ? (
+            <button
+              className="gold"
+              onClick={() => props.onSpawn(t.herdr?.action ?? 'work')}
+              title="its tab is gone — open a new one and pick the task back up"
+            >
+              restart
+            </button>
+          ) : null}
           {needsRebase(t) && !live && t.status !== 'running' ? (
             <button
               onClick={() => (canSpawn ? props.onSpawn('rebase') : props.onRequest(label('rebase', 'rebase') === 'cancel' ? null : 'rebase'))}
@@ -898,6 +907,7 @@ function App() {
   const [help, setHelp] = useState(false);
   const [slack, setSlack] = useState(false);
   const [toast, setToast] = useState('');
+  const [offer, setOffer] = useState<{ text: string; label: string; run(): void } | null>(null);
   const [sort, setSort] = useState<Sort>(() => {
     const saved = localStorage.getItem('sort') as Sort;
     return SORTS.includes(saved) ? saved : 'smart';
@@ -976,6 +986,38 @@ function App() {
     },
     [load, say, play]
   );
+
+  /**
+   * Jump to a task's agent, and when its tab turns out to be gone, offer to
+   * start a new one. A dead tab is the usual reason focus fails, and "restart"
+   * is what you were about to do next anyway.
+   */
+  const focusAgent = useCallback(
+    async (t: Task) => {
+      const r = await post('/api/focus', { id: t.id });
+      if (!r.error) {
+        play('act');
+        return say('focused its tab');
+      }
+      play('error');
+      if (!canSpawn) return say(r.error);
+      const action = t.herdr?.action ?? 'work';
+      setOffer({
+        text: 'its tab is gone',
+        label: 'restart it',
+        run: () => act('/api/spawn', { id: t.id, action }, `restarted ${t.id}`),
+      });
+      load();
+    },
+    [act, canSpawn, load, play, say]
+  );
+
+  // An offer left unanswered goes away on its own.
+  useEffect(() => {
+    if (!offer) return;
+    const timer = setTimeout(() => setOffer(null), 9000);
+    return () => clearTimeout(timer);
+  }, [offer]);
 
   const doScan = useCallback(async () => {
     const r = await api('/api/scan', { method: 'POST' });
@@ -1062,7 +1104,7 @@ function App() {
           if (canSpawn) act('/api/spawn', { id: t.id, action: 'rebase' }, `rebasing ${t.id}`);
           else act('/api/request', { id: t.id, action: t.request?.action === 'rebase' ? null : 'rebase' }, `queued ${t.id}`);
         },
-        f: () => t?.herdr && act('/api/focus', { id: t.id }, 'focused its tab'),
+        f: () => t?.herdr && focusAgent(t),
         c: () => {
           if (!t) return;
           navigator.clipboard.writeText(t.id);
@@ -1089,7 +1131,7 @@ function App() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [selected, moveSel, moveLane, act, canSpawn, columns, cycle, toggleMute, toggleBackdrop, cycleSort, doScan, load, say, reviewPrs]);
+  }, [selected, moveSel, moveLane, focusAgent, act, canSpawn, columns, cycle, toggleMute, toggleBackdrop, cycleSort, doScan, load, say, reviewPrs]);
 
   // Ages are relative, so they go stale without any refetch.
   const [, tick] = useState(0);
@@ -1190,7 +1232,14 @@ function App() {
     });
     const live = Boolean(t.herdr?.status);
     if (live) {
-      items.push({ label: 'focus its agent', hint: 'f', run: () => act('/api/focus', { id: t.id }, 'focused its tab') });
+      items.push({ label: 'focus its agent', hint: 'f', run: () => focusAgent(t) });
+    }
+    if (t.herdr && !live && canSpawn) {
+      const action = t.herdr.action ?? 'work';
+      items.push({
+        label: 'restart its agent',
+        run: () => act('/api/spawn', { id: t.id, action }, `restarted ${t.id}`),
+      });
     }
     if (!live && (t.lane === 'todo' || t.lane === 'mine' || t.lane === 'community')) {
       items.push({
@@ -1393,7 +1442,7 @@ function App() {
                 onSpawn={(action) =>
                   act('/api/spawn', { id: t.id, action }, `opened a tab for ${t.id}`)
                 }
-                onFocus={() => act('/api/focus', { id: t.id }, 'focused its tab')}
+                onFocus={() => focusAgent(t)}
                 onJump={jump}
                 onMenu={(x, y) => {
                   play('press');
@@ -1445,6 +1494,22 @@ function App() {
 
       {slack ? (
         <SlackComposer prs={reviewPrs} play={play} say={say} onClose={() => setSlack(false)} />
+      ) : null}
+
+      {offer ? (
+        <div className="offer">
+          <span>{offer.text}</span>
+          <button
+            className="gold"
+            onClick={() => {
+              setOffer(null);
+              offer.run();
+            }}
+          >
+            {offer.label}
+          </button>
+          <button onClick={() => setOffer(null)}>dismiss</button>
+        </div>
       ) : null}
 
       <div className={`toast${toast ? ' on' : ''}`}>{toast}</div>
