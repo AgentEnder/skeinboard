@@ -146,6 +146,8 @@ PR identically and only the path says which.
 
 ## Hard rules
 
+- **Leave your worktree where it is.** The board removes it when the task is done. Removing it
+  yourself strands the PR's follow-up work.
 - **Draft only.** Never `mark-pr-ready`. A human decides when this is reviewable.
 - **Never comment on, label, or close the issue.** The PR's `Fixes #` is the only
   thing that should touch it, and only when a human merges.

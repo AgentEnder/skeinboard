@@ -17,6 +17,7 @@ import {
   createSounds,
   pickTheme,
 } from './themes';
+import { ReviewPr, reviewMessage, toHtml, toPlain } from './slack';
 
 // ---------------------------------------------------------------------------
 // model
@@ -670,6 +671,89 @@ function ContextMenu({
   );
 }
 
+/**
+ * A Slack message for the PRs in review, editable before it is copied.
+ *
+ * Like the menu, it owns the keyboard while open, so typing in it never
+ * reaches the board's shortcuts. The draft is built once on open and only
+ * rebuilt by `reset`, so a refetch does not throw away an edit.
+ */
+function SlackComposer({
+  prs,
+  play,
+  say,
+  onClose,
+}: {
+  prs: ReviewPr[];
+  play(name: Sound): void;
+  say(msg: string): void;
+  onClose(): void;
+}) {
+  const [text, setText] = useState(() => reviewMessage(prs));
+  const area = useRef<HTMLTextAreaElement>(null);
+
+  const copy = useCallback(async () => {
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([toHtml(text)], { type: 'text/html' }),
+          'text/plain': new Blob([toPlain(text)], { type: 'text/plain' }),
+        }),
+      ]);
+    } catch {
+      await navigator.clipboard.writeText(toPlain(text));
+    }
+    play('act');
+    say('copied the Slack message');
+  }, [text, play, say]);
+
+  useEffect(() => {
+    area.current?.focus();
+    const key = (e: KeyboardEvent) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        copy();
+      }
+    };
+    // Capture, so the board's own handler never sees a key typed here.
+    document.addEventListener('keydown', key, true);
+    return () => document.removeEventListener('keydown', key, true);
+  }, [copy, onClose]);
+
+  return (
+    <div className="help" onMouseDown={onClose}>
+      <div className="box slack" onMouseDown={(e) => e.stopPropagation()}>
+        <h3 className="n64">ask for review</h3>
+        <p className="blurb">
+          {prs.length} PR{prs.length === 1 ? '' : 's'} in review. <code>[text](url)</code> becomes a
+          link when pasted into Slack.
+        </p>
+        <textarea
+          ref={area}
+          value={text}
+          spellCheck
+          rows={Math.min(18, text.split('\n').length + 2)}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <div className="sbar">
+          <button onClick={() => setText(reviewMessage(prs))} title="rebuild the draft from the board">
+            reset
+          </button>
+          <span className="grow" />
+          <button onClick={onClose}>close</button>
+          <button className="gold" onClick={copy} title="copy — cmd+enter">
+            copy
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Column({
   lane,
   tasks,
@@ -737,6 +821,7 @@ const KEYS: [string, string][] = [
   ['m', 'sound and music on / off'],
   ['v', 'backdrop on / off'],
   ['o', 'order: smart, last update, last commit'],
+  ['s', 'draft a Slack message asking for review'],
   ['?', 'this'],
 ];
 
@@ -758,6 +843,7 @@ function App() {
   const [sel, setSel] = useState<string | null>(null);
   const [drawer, setDrawer] = useState(() => localStorage.getItem('done') === 'open');
   const [help, setHelp] = useState(false);
+  const [slack, setSlack] = useState(false);
   const [toast, setToast] = useState('');
   const [sort, setSort] = useState<Sort>(() => {
     const saved = localStorage.getItem('sort') as Sort;
@@ -797,6 +883,20 @@ function App() {
   );
 
   const canSpawn = Boolean(data?.herdr?.available);
+
+  /** Your open, non-draft PRs in review, in the column's order and filter. */
+  const reviewPrs = useMemo(() => {
+    const seen = new Set<string>();
+    const out: ReviewPr[] = [];
+    for (const t of shown.review) {
+      for (const r of t.prs) {
+        if (r.state !== 'open' || r.theirs || !r.url || seen.has(r.url)) continue;
+        seen.add(r.url);
+        out.push({ label: r.label, title: r.title ?? t.title, url: r.url });
+      }
+    }
+    return out;
+  }, [shown]);
 
   /** Select a card wherever it is, which is how a stack is walked. */
   const jump = useCallback(
@@ -926,6 +1026,7 @@ function App() {
         m: () => toggleMute(),
         v: () => toggleBackdrop(),
         o: () => cycleSort(),
+        s: () => reviewPrs.length && setSlack(true),
         '?': () => setHelp((h) => !h),
       };
       if (actions[e.key]) {
@@ -935,7 +1036,7 @@ function App() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [selected, moveSel, moveLane, act, canSpawn, columns, cycle, toggleMute, toggleBackdrop, cycleSort, doScan, load, say]);
+  }, [selected, moveSel, moveLane, act, canSpawn, columns, cycle, toggleMute, toggleBackdrop, cycleSort, doScan, load, say, reviewPrs]);
 
   // Ages are relative, so they go stale without any refetch.
   const [, tick] = useState(0);
@@ -1160,6 +1261,12 @@ function App() {
           </button>
         ) : null}
 
+        {reviewPrs.length ? (
+          <button onClick={() => setSlack(true)} title="draft a Slack message for the PRs in review — press s">
+            ask for review {reviewPrs.length}
+          </button>
+        ) : null}
+
         <input
           ref={filterRef}
           type="search"
@@ -1269,6 +1376,10 @@ function App() {
           play={play}
           onClose={() => setMenu(null)}
         />
+      ) : null}
+
+      {slack ? (
+        <SlackComposer prs={reviewPrs} play={play} say={say} onClose={() => setSlack(false)} />
       ) : null}
 
       <div className={`toast${toast ? ' on' : ''}`}>{toast}</div>

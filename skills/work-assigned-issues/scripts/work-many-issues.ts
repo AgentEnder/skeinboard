@@ -198,10 +198,14 @@ function waitWorking(name: string) {
 // --------------------------------------------------------------- preconditions
 
 /**
- * A dirty host checkout is refused rather than worked around. Worktrees share one
- * object store and one branch namespace with it, and a polygraph session bound to
- * this path has been measured hard-resetting the branch in place (2026-09-09, 12
- * commits' reachability lost). Neither is recoverable from inside a worker.
+ * What has to be true before any worker starts.
+ *
+ * A dirty host checkout is not one of them. Every worker gets its own worktree
+ * cut from the remote base, and `git worktree add` reads neither the host's
+ * files nor its index, so uncommitted work there is not at risk and is no
+ * reason to refuse. The hazard that is real, a polygraph session binding to
+ * the host path and resetting its branch (2026-09-09, 12 commits lost), is
+ * checked by each worker against its own session before it does anything.
  */
 async function preflight(): Promise<string[]> {
   const problems: string[] = [];
@@ -223,14 +227,6 @@ async function preflight(): Promise<string[]> {
   }
   if (!fs.existsSync(PROMPT_TEMPLATE)) {
     problems.push(`missing ${PROMPT_TEMPLATE}`);
-  }
-
-  const dirty = await run('git', ['status', '--porcelain']);
-  if (dirty.stdout.trim()) {
-    const n = dirty.stdout.trim().split('\n').length;
-    problems.push(
-      `${REPO} has ${n} uncommitted change(s) — commit or stash first, worktrees share its object store`
-    );
   }
 
   const auth = await run('gh', ['auth', 'status']);
@@ -259,8 +255,12 @@ async function makeWorktree(issue: Issue): Promise<string | null> {
   const fetched = await run('git', ['fetch', 'origin', 'master']);
   if (fetched.code !== 0) return `git fetch failed: ${fetched.stderr.trim()}`;
 
+  // A relaunch finds the worktree from the last attempt. If it is still on this
+  // issue's branch it is the same work and is picked up where it stopped.
   if (fs.existsSync(issue.worktree)) {
-    return `${issue.worktree} already exists — remove it or pass a different root`;
+    const head = await run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], issue.worktree);
+    if (head.code === 0 && head.stdout.trim() === issue.branch) return null;
+    return `${issue.worktree} exists but is not on ${issue.branch} — remove it or pass a different root`;
   }
 
   const added = await run('git', [

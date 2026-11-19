@@ -41,9 +41,9 @@ test "${HERDR_ENV:-}" = 1
 Failing that, stop and say so. The driver creates herdr tabs for its children and there is
 no fallback.
 
-The driver's own `preflight()` also refuses to launch when `~/repos/nx` has uncommitted
-changes, when `gh` or `polygraph` is not authenticated, or when `HERDR_WORKSPACE_ID` is
-unset. Run `--dry-run` to see those checks without launching anything.
+The driver's own `preflight()` also refuses to launch when `gh` or `polygraph` is not
+authenticated, or when `HERDR_WORKSPACE_ID` is unset. Uncommitted changes in `~/repos/nx` do
+**not** block it: every worker runs in its own worktree and never touches that checkout. Run `--dry-run` to see those checks without launching anything.
 
 ## 1. Select
 
@@ -182,11 +182,16 @@ alone, and two `review-many-prs` batches were lost to exactly that before the fl
 
 ## Hazards that have already cost something
 
-**A dirty host checkout is refused, not worked around.** Worktrees share one object store
-and one branch namespace with `~/repos/nx`. A Polygraph session bound to that path
-re-materializes in place and hard-resets whatever branch is checked out; on 2026-09-09 that
-destroyed 12 commits' reachability in this repo. No agent runs that reset, so nothing
-reports it. This is why each worker gets its own worktree and binds its session there.
+**Every worker gets its own worktree, cut from `origin/master`.** It is created with
+`git worktree add`, which reads neither the host checkout's files nor its index, so somebody
+else's uncommitted work in `~/repos/nx` is never at risk and never a reason to refuse. A
+relaunch finds the worktree from the last attempt and picks it up if it is still on the
+issue's branch.
+
+**The session must bind to the worktree, not the host.** A Polygraph session bound to
+`~/repos/nx` re-materializes in place and hard-resets whatever branch is checked out; on
+2026-09-09 that destroyed 12 commits' reachability in this repo. No agent runs that reset, so
+nothing reports it. Each worker checks where its session bound before it does anything else.
 
 **Workers branch from `origin/master`, never from local HEAD.** A worktree created from
 whatever HEAD happens to be silently carries the current branch's unmerged commits into the
@@ -210,12 +215,18 @@ polygraph session show -s <id>     # its session, PR and CI state
 
 Nothing in this pipeline marks a PR ready for review or touches the issue. Both are yours.
 
-Worktrees are left in place on purpose, because a branch with unpushed commits is not
-something a batch should delete. Clean up when you are done with one:
+**Worktrees clean themselves up when the task is done.** A worktree stays while its PR is
+open, because review feedback and rebases need it. Once the task is finished (the PR merged or
+closed and the issue closed, or the task marked done, dismissed or not-reproducible), the next
+sweep removes the worktree and deletes the branch if git can see it merged or GitHub reports the
+PR merged.
+
+Nothing is forced. A worktree with uncommitted or untracked work in it is kept and named in the
+sweep's output, since that would be the only copy.
 
 ```bash
-git worktree remove ~/repos/worktrees/nx/issue-36629
-work prune
+work cleanup --dry-run     # what would go, and what is being kept and why
+work cleanup               # do it now instead of waiting for the next sweep
 ```
 
 ## Configuration

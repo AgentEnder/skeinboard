@@ -17,6 +17,7 @@ const refs = require('./work-lib/refs');
 const herdr = require('./work-lib/herdr');
 const { mergeRefs } = require('./work-lib/reconcile');
 const themes = require('./work-lib/themes');
+const worktrees = require('./work-lib/worktrees');
 
 // Where a spawned agent starts when the task names no worktree of its own.
 
@@ -62,6 +63,7 @@ function usage() {
   focus  <id>                           bring that task's agent to the front
   agents [--json]                       tasks with a herdr tab, blocked first
   checkout <id>                         the directory its agent starts in
+  cleanup [--dry-run] [--json]          remove the worktrees of finished tasks
   hold   <id> [--note "..."]            park it as waiting on the community;
                                         lapses when its PR gets a new commit
   release <id>                          take a held task back
@@ -461,30 +463,11 @@ function cmdNote(argv) {
   console.log(`${rec.id} note appended`);
 }
 
-/**
- * The checkout an agent for this task should start in.
- *
- * The work happens in the task's repo, so that is where its agent starts: the
- * repo's own instructions and project skills load there, and the worker cuts
- * its worktree from it. `WORK_CHECKOUTS` maps `owner/repo` to a path; the
- * fallback is `~/repos/<repo>`.
- */
+/** The checkout an agent for this task should start in, or exit saying why not. */
 function checkoutOf(front) {
-  const ref = (front.refs ?? []).map((r) => r.ref).find((r) => r.startsWith('github:'));
-  const slug = ref ? ref.slice('github:'.length).split('#')[0] : DEFAULT_REPO;
-  let configured = {};
-  try {
-    configured = JSON.parse(process.env.WORK_CHECKOUTS ?? '{}');
-  } catch {
-    die('WORK_CHECKOUTS is not valid JSON');
-  }
-  const dir =
-    configured[slug] ??
-    path.join(process.env.WORK_REPOS_DIR ?? path.join(require('os').homedir(), 'repos'), slug.split('/')[1]);
-  if (!fs.existsSync(path.join(dir, '.git'))) {
-    die(`no checkout of ${slug} at ${dir} — set WORK_CHECKOUTS='{"${slug}":"/path"}'`);
-  }
-  return dir;
+  const found = worktrees.checkoutOf(front);
+  if (!found.dir) die(found.problem);
+  return found.dir;
 }
 
 function cmdCheckout(argv) {
@@ -794,6 +777,29 @@ function cmdRelease(argv) {
   console.log(`${rec.id} released`);
 }
 
+/**
+ * Remove the worktrees of finished tasks.
+ *
+ * Runs after every sweep too. A worktree with work left in it is never
+ * removed; it is listed with the reason so it can be dealt with by hand.
+ */
+function cmdCleanup(argv) {
+  const f = flags(argv);
+  const results = worktrees.sweep({ dryRun: Boolean(f['dry-run']) });
+  if (f.json) {
+    console.log(JSON.stringify(results, null, 2));
+    return;
+  }
+  if (!results.length) {
+    console.log('no finished task has a worktree');
+    return;
+  }
+  for (const r of results) {
+    const what = r.removed ? `removed${r.branch ? `, branch ${r.branch}` : ''}` : `kept: ${r.why}`;
+    console.log(`${r.id}  ${r.worktree}  ${r.removed && r.why ? r.why : what}`);
+  }
+}
+
 // --- themes ----------------------------------------------------------------
 
 function cmdThemes(argv) {
@@ -957,6 +963,7 @@ const table = {
   focus: cmdFocus,
   agents: cmdAgents,
   checkout: cmdCheckout,
+  cleanup: cmdCleanup,
   hold: cmdHold,
   release: cmdRelease,
   themes: cmdThemes,

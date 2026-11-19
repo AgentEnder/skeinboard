@@ -37,6 +37,24 @@ function run(cmd, args, input) {
 }
 
 /**
+ * `gh`, retried when GitHub answers with a gateway error.
+ *
+ * The sweep's query is heavy and GitHub occasionally 502s on it. That is the
+ * server having a moment, not a broken scan, and one retry a few seconds later
+ * almost always succeeds. Anything else fails straight away.
+ */
+async function gh(args) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run('gh', args);
+    } catch (err) {
+      if (attempt >= 2 || !/HTTP 50[234]/.test(err.message)) throw err;
+      await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
+    }
+  }
+}
+
+/**
  * Why Linear might be unreachable, without throwing to find out.
  *
  * `absent` and `unresolved` are not interchangeable. Absent means no credential
@@ -277,7 +295,7 @@ async function refetchTask(id) {
   const query = refetchQuery((rec.front.refs ?? []).map((r) => r.ref));
   if (!query) return `${id} holds nothing on GitHub to refetch`;
 
-  const out = await run('gh', ['api', 'graphql', '-f', `query=${query}`]);
+  const out = await gh(['api', 'graphql', '-f', `query=${query}`]);
   const { items } = parseGithub(foldRefetch(JSON.parse(out).data ?? {}));
 
   const held = new Set((rec.front.refs ?? []).map((r) => r.ref.toLowerCase()));
@@ -324,7 +342,7 @@ async function fetchRefs(refs) {
   for (let i = 0; i < refs.length; i += 40) {
     const query = refetchQuery(refs.slice(i, i + 40));
     if (!query) continue;
-    const out = await run('gh', ['api', 'graphql', '-f', `query=${query}`]);
+    const out = await gh(['api', 'graphql', '-f', `query=${query}`]);
     const part = parseGithub(foldRefetch(JSON.parse(out).data ?? {}));
     found.items.push(...part.items);
     found.edges.push(...part.edges);
@@ -334,7 +352,7 @@ async function fetchRefs(refs) {
 
 async function scanGithub() {
   const scope = ORG ? ` org:${ORG}` : '';
-  const out = await run('gh', [
+  const out = await gh([
     'api',
     'graphql',
     '-f',
@@ -392,6 +410,7 @@ async function main() {
   --json         machine-readable summary
   --no-linear    skip Linear even when a token is present
   --task <id>    refetch one task from GitHub instead of sweeping
+  --no-cleanup   leave finished tasks' worktrees in place
 
 Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
 \`secreq wrap\`; without it the sweep covers GitHub only and says so.`);
@@ -510,6 +529,20 @@ Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
     written++;
   }
   summary.written = written;
+
+  // A task that just finished no longer needs its worktree. Doing this here
+  // means it happens on the board's own schedule, with nobody remembering to.
+  if (!f['no-cleanup']) {
+    try {
+      const cleaned = require('./work-lib/worktrees').sweep();
+      const removed = cleaned.filter((r) => r.removed).length;
+      const kept = cleaned.filter((r) => !r.removed);
+      if (removed) notes.push(`removed ${removed} finished worktree(s)`);
+      for (const k of kept) notes.push(`worktree kept for ${k.id}: ${k.why}`);
+    } catch (err) {
+      notes.push(`worktree cleanup skipped: ${err.message}`);
+    }
+  }
   report(summary, actions, f);
 }
 

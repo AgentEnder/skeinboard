@@ -1024,5 +1024,129 @@ console.log('\ntheme packs');
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+console.log('\nslack review message');
+{
+  const slack = require('./ui/slack');
+  const prs = [
+    { label: 'nrwl/nx#37880', title: 'fix(core): a <fast> graph', url: 'https://github.com/nrwl/nx/pull/37880' },
+    { label: 'nrwl/nx#37881', title: null, url: 'https://github.com/nrwl/nx/pull/37881' },
+  ];
+  check(
+    'one anchor per PR under the ask, with the title escaped',
+    slack.reviewHtml(prs),
+    '<div>Could I get some eyes on these PRs?</div>' +
+      '<div>• <a href="https://github.com/nrwl/nx/pull/37880">#37880</a> fix(core): a &lt;fast&gt; graph</div>' +
+      '<div>• <a href="https://github.com/nrwl/nx/pull/37881">#37881</a></div>'
+  );
+  check(
+    'a single PR is asked for as one',
+    slack.reviewHtml([prs[1]]).startsWith('<div>Could I get some eyes on this PR?</div>'),
+    true
+  );
+  check(
+    'a url is escaped inside its href',
+    slack.reviewHtml([{ label: 'a/b#1', title: null, url: 'https://x/1?a=1&b="2"' }]).includes(
+      'href="https://x/1?a=1&amp;b=&quot;2&quot;"'
+    ),
+    true
+  );
+}
+
+console.log('\nworktree cleanup');
+{
+  const worktrees = require('./worktrees');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { execFileSync } = require('node:child_process');
+
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wt-spec-')));
+  const repo = path.join(tmp, 'demo');
+  fs.mkdirSync(repo);
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+      cwd,
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  git(repo, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'a');
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'init');
+  // somebody's work in progress in the main checkout, which must survive all of this
+  fs.writeFileSync(path.join(repo, 'wip.txt'), 'mine');
+
+  const saved = process.env.WORK_CHECKOUTS;
+  process.env.WORK_CHECKOUTS = JSON.stringify({ 'o/demo': repo });
+
+  const make = (name: string) => {
+    const wt = path.join(tmp, name);
+    git(repo, 'worktree', 'add', '-q', '-b', name, wt, 'main');
+    fs.writeFileSync(path.join(wt, 'fix.txt'), 'fix');
+    git(wt, 'add', '.');
+    git(wt, 'commit', '-q', '-m', 'fix');
+    return wt;
+  };
+  const task = (name: string, wt: string, prState: string, over = {}) => ({
+    id: `t-${name}`,
+    front: front({
+      status: 'pr-open',
+      branch: name,
+      worktree: wt,
+      refs: [pr('github:o/demo#1', { state: prState })],
+      ...over,
+    }),
+  });
+  const branches = () => git(repo, 'branch', '--format=%(refname:short)').split('\n');
+
+  const merged = make('merged-fix');
+  fs.mkdirSync(path.join(repo, 'node_modules'));
+  fs.symlinkSync(path.join(repo, 'node_modules'), path.join(merged, 'node_modules'), 'dir');
+  const done = worktrees.cleanup(task('merged-fix', merged, 'merged'));
+  check('a finished task\'s worktree is removed', done.removed, true);
+  check('and is gone from disk', fs.existsSync(merged), false);
+  check('a squash-merged branch is deleted because GitHub says it merged', branches().includes('merged-fix'), false);
+
+  const dirty = make('dirty-fix');
+  fs.writeFileSync(path.join(dirty, 'unsaved.txt'), 'only copy');
+  const kept = worktrees.cleanup(task('dirty-fix', dirty, 'merged'));
+  check('a worktree with work left in it is kept', kept.removed, false);
+  check('and says why', kept.why, '1 uncommitted change(s) left in it');
+  check('with the work still there', fs.existsSync(path.join(dirty, 'unsaved.txt')), true);
+
+  const closed = make('closed-fix');
+  const dropped = worktrees.cleanup(task('closed-fix', closed, 'closed'));
+  check('a closed pr\'s worktree is removed too', dropped.removed, true);
+  check('but its unmerged branch is kept', dropped.branch, 'kept');
+
+  check(
+    'a record pointing at the main checkout is refused',
+    worktrees.cleanup(task('evil', repo, 'merged')).why,
+    'not a linked worktree of its checkout'
+  );
+  check('and the main checkout\'s uncommitted work is untouched', fs.readFileSync(path.join(repo, 'wip.txt'), 'utf-8'), 'mine');
+  check(
+    'a dry run removes nothing',
+    (worktrees.cleanup(task('dirty-fix', closed, 'merged'), { dryRun: true }).removed, fs.existsSync(dirty)),
+    true
+  );
+  check(
+    'only finished tasks with a worktree are candidates',
+    worktrees
+      .finished([
+        task('a', '/x', 'merged'),
+        task('b', '/y', 'open'),
+        { id: 't-c', front: front({ status: 'done' }) },
+      ])
+      .map((r: any) => r.id),
+    ['t-a']
+  );
+
+  if (saved === undefined) delete process.env.WORK_CHECKOUTS;
+  else process.env.WORK_CHECKOUTS = saved;
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nall green');
 process.exit(failures ? 1 : 0);
