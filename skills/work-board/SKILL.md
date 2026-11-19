@@ -113,34 +113,32 @@ Measured on the live queue 2026-11-18: 90 todo, 11 waiting on me, 15 in review.
 
 `j` `k` move down and up a column, `h` `l` and `1`-`4` move between columns, `enter` opens the
 PR (or the issue if there is none), `w` works it, `b` rebases it, `f` focuses its herdr tab, `c`
-copies the task id, `/` filters, `g` scans, `r` reloads, `d` opens the done drawer, `?` lists all
+copies the task id, `t` changes theme, `m` mutes, `/` filters, `g` scans, `r` reloads, `d` opens the done drawer, `?` lists all
 of them. Selection survives a refetch, so a scan landing mid-read does not move your place.
 
 ### The look
 
-The board picks **one game per load** and dresses itself in it. Four are built in: Ocarina of
-Time, Banjo-Kazooie, Super Mario 64 and Metroid Prime. A theme supplies the palette as CSS custom
-properties, a collectible for each column, and the flavour line under each heading. Structure
-lives in `board.html` and never moves, so a theme cannot break the layout.
+The board picks **one theme pack per load**. A pack is a directory of plain files — a
+`theme.json`, images and sounds — so themes ship separately from the board and install without
+a rebuild. Four are built in: Ocarina of Time, Banjo-Kazooie, Super Mario 64, Metroid Prime.
 
-| Column | OoT | Banjo | Mario 64 | Metroid |
-| --- | --- | --- | --- | --- |
-| to start | rupee | jiggy | power star | missile tank |
-| in motion | ocarina | musical note | warp pipe | scan visor |
-| your move | Navi | Mumbo | ! block | hostile contact |
-| in review | Sheikah eye | honeycomb | coin | energy tank |
+```bash
+work themes                     # packs found, and anything broken
+work theme install ./my-theme   # validate, then copy into ~/.nx-work/themes
+```
 
-Why bother: scanning a column for "is there anything in this one" is a shape-and-colour task, not
-a reading task, and a counter with a silhouette resolves faster than a number in a table. The
-constraint that keeps it from becoming a costume is that **headings stay functional**. Flavour
-lives in the icons, the palette and one hint line.
+A pack controls the palette, the seven icons, which icons move, the hint lines, the six sounds,
+and three layout choices: column order, selection style, and density. Metroid puts `your move`
+first and runs compact; Mario 64 selects with an outline instead of Z-target brackets. The
+format is in `themes/README.md`.
 
-`t` picks another one. `?theme=oot` (or `banjo`, `mario64`, `metroid`) pins one, which is what
-makes a visual bug reproducible. Otherwise it picks at random while refusing an immediate repeat,
-so reloading actually changes something. The selected card gets Z-target brackets in every theme,
-and a card whose content changed under you flashes rather than updating silently.
+`t` picks another pack, `m` mutes, `?theme=<id>` pins one, which is what makes a visual bug
+reproducible. Sounds fire on moving, changing column, acting on a card, a sweep finishing, and
+an agent blocking — the last two are the ones worth hearing with the board in another window.
 
-Adding a theme is one entry in `tools/work-lib/ui/themes.tsx`: tokens, seven icons, four hints.
+**The built-in art is original and the sounds are synthesized** (`tools/make-sfx`). Nothing is
+taken from a game. A pack built from assets you own installs into your own directory and never
+enters the repo.
 
 ## 4. Keeping it current while you work
 

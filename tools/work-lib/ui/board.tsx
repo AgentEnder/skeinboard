@@ -7,7 +7,15 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Reticle, Theme, applyTheme, byId, pickTheme } from './themes';
+import {
+  Reticle,
+  Sound,
+  Theme,
+  ThemeIcon,
+  applyTheme,
+  createSounds,
+  pickTheme,
+} from './themes';
 
 // ---------------------------------------------------------------------------
 // model
@@ -169,26 +177,53 @@ const haystack = (t: Task) =>
 // ---------------------------------------------------------------------------
 
 /**
- * One game per load.
+ * One game per load, from whatever packs the server found on disk.
  *
  * Picked once and held, never re-picked on a refetch, so a scan landing does
  * not change the palette under you mid-read.
  */
 function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const chosen = pickTheme(location.search, localStorage.getItem('lastTheme'));
-    localStorage.setItem('lastTheme', chosen.id);
-    return chosen;
-  });
-  useLayoutEffect(() => applyTheme(theme), [theme]);
-  const cycle = useCallback(() => {
-    setTheme((now) => {
-      const next = pickTheme('', now.id);
-      localStorage.setItem('lastTheme', next.id);
-      return next;
+  const [themes, setThemes] = useState<Theme[]>([]);
+  const [theme, setTheme] = useState<Theme | null>(null);
+  const [muted, setMuted] = useState(() => localStorage.getItem('muted') === '1');
+
+  useEffect(() => {
+    api('/api/themes').then((packs: Theme[]) => {
+      setThemes(packs);
+      if (packs.length) {
+        setTheme(pickTheme(packs, location.search, localStorage.getItem('lastTheme')));
+      }
     });
   }, []);
-  return { theme, cycle, pin: (id: string) => setTheme((n) => byId(id) ?? n) };
+
+  useLayoutEffect(() => {
+    if (!theme) return;
+    applyTheme(theme);
+    localStorage.setItem('lastTheme', theme.id);
+  }, [theme]);
+
+  const sounds = useMemo(() => (theme ? createSounds(theme) : null), [theme]);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const play = useCallback(
+    (name: Sound) => {
+      if (!mutedRef.current) sounds?.(name);
+    },
+    [sounds]
+  );
+
+  const cycle = useCallback(() => {
+    setTheme((now) => (themes.length ? pickTheme(themes, '', now?.id ?? null) : now));
+  }, [themes]);
+
+  const toggleMute = useCallback(() => {
+    setMuted((m) => {
+      localStorage.setItem('muted', m ? '0' : '1');
+      return !m;
+    });
+  }, []);
+
+  return { theme, cycle, play, muted, toggleMute };
 }
 
 function useBoard() {
@@ -299,6 +334,7 @@ type CardProps = {
   lane: Lane;
   statuses: string[];
   selected: boolean;
+  reticle: boolean;
   flash: boolean;
   canSpawn: boolean;
   onSelect(): void;
@@ -331,7 +367,7 @@ function Card(props: CardProps) {
         props.onSelect();
       }}
     >
-      {selected ? <Reticle /> : null}
+      {selected && props.reticle ? <Reticle /> : null}
       <div className="ctop">
         <h3 className="title">{t.title}</h3>
         {clock ? <span className={`age${stale ? ' stale' : ''}`}>{clock}</span> : null}
@@ -413,14 +449,14 @@ function Column({
   theme: Theme;
   children: React.ReactNode;
 }) {
-  const Icon = theme.icons[lane];
+  const motion = theme.motion?.[lane];
   return (
     <section className={`col${focused ? ' focused' : ''}`} data-lane={lane}>
       <div className="chead">
-        <Icon size={18} className="licon" />
-        <h2 className="n64">{HEADING[lane]}</h2>
+        <ThemeIcon theme={theme} slot={lane} size={20} className={motion ? `motion-${motion}` : ''} />
+        <h2 className="n64">{theme.headings?.[lane] ?? HEADING[lane]}</h2>
         <span className="rupee">{tasks.length}</span>
-        <span className="hint">{theme.hint[lane]}</span>
+        <span className="hint">{theme.hints[lane]}</span>
       </div>
       <div className="stack">
         {tasks.length ? children : <p className="empty">{EMPTY[lane]}</p>}
@@ -463,6 +499,7 @@ const KEYS: [string, string][] = [
   ['r', 'reload from disk'],
   ['d', 'show what is done'],
   ['t', 'another game'],
+  ['m', 'sound on / off'],
   ['?', 'this'],
 ];
 
@@ -471,7 +508,8 @@ const KEYS: [string, string][] = [
 // ---------------------------------------------------------------------------
 
 function App() {
-  const { theme, cycle } = useTheme();
+  const { theme, cycle, play, muted, toggleMute } = useTheme();
+  const columns: readonly Lane[] = theme?.layout?.columns ?? COLUMNS;
   const { data, live, load } = useBoard();
   const flash = useFlash(data);
 
@@ -510,11 +548,15 @@ function App() {
   const act = useCallback(
     async (path: string, body: unknown, ok: string) => {
       const r = await post(path, body);
-      if (r.error) return say(r.error);
+      if (r.error) {
+        play('error');
+        return say(r.error);
+      }
+      play('act');
       say(ok);
       load();
     },
-    [load, say]
+    [load, say, play]
   );
 
   const doScan = useCallback(async () => {
@@ -531,24 +573,26 @@ function App() {
       const at = list.findIndex((t) => t.id === sel);
       const next = at < 0 ? (delta > 0 ? 0 : list.length - 1) : at + delta;
       setSel(list[Math.max(0, Math.min(list.length - 1, next))].id);
+      play('move');
     },
-    [shown, lane, sel]
+    [shown, lane, sel, play]
   );
 
   const moveLane = useCallback(
     (to: Lane | number) => {
-      const at = COLUMNS.indexOf(lane);
+      const at = columns.indexOf(lane);
       const idx = Math.max(0, shown[lane].findIndex((t) => t.id === sel));
       const next =
         typeof to === 'number'
-          ? COLUMNS[Math.max(0, Math.min(COLUMNS.length - 1, at + to))]
+          ? columns[Math.max(0, Math.min(columns.length - 1, at + to))]
           : to;
+      if (next !== lane) play('lane');
       setLane(next);
       localStorage.setItem('lane', next);
       const list = shown[next];
       setSel(list.length ? list[Math.min(idx, list.length - 1)].id : null);
     },
-    [lane, shown, sel]
+    [lane, shown, sel, columns, play]
   );
 
   useEffect(() => {
@@ -570,7 +614,7 @@ function App() {
         filterRef.current?.focus();
         return;
       }
-      const column = COLUMNS[Number(e.key) - 1];
+      const column = columns[Number(e.key) - 1];
       if (column) {
         e.preventDefault();
         moveLane(column);
@@ -614,6 +658,7 @@ function App() {
             return !open;
           }),
         t: () => cycle(),
+        m: () => toggleMute(),
         '?': () => setHelp((h) => !h),
       };
       if (actions[e.key]) {
@@ -623,7 +668,7 @@ function App() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [selected, moveSel, moveLane, act, canSpawn, cycle, doScan, load, say]);
+  }, [selected, moveSel, moveLane, act, canSpawn, columns, cycle, toggleMute, doScan, load, say]);
 
   // Ages are relative, so they go stale without any refetch.
   const [, tick] = useState(0);
@@ -645,11 +690,25 @@ function App() {
     return [...set];
   }, [shown]);
 
-  if (!data) {
-    const Logo = theme.icons.logo;
+  // A sweep finishing and an agent stopping are the two things worth hearing
+  // about when the board is in another window.
+  const scannedAt = data?.scan?.at ?? null;
+  const lastScan = useRef<string | null>(null);
+  useEffect(() => {
+    if (lastScan.current && scannedAt && scannedAt !== lastScan.current) play('scan');
+    lastScan.current = scannedAt;
+  }, [scannedAt, play]);
+
+  const lastBlocked = useRef(0);
+  useEffect(() => {
+    if (blocked.length > lastBlocked.current) play('alert');
+    lastBlocked.current = blocked.length;
+  }, [blocked.length, play]);
+
+  if (!data || !theme) {
     return (
       <div className="boot">
-        <Logo size={34} className="spin" />
+        {theme ? <ThemeIcon theme={theme} slot="logo" size={40} className="motion-spin" /> : null}
       </div>
     );
   }
@@ -660,7 +719,7 @@ function App() {
   return (
     <>
       <header>
-        <theme.icons.logo size={15} className="logo" />
+        <ThemeIcon theme={theme} slot="logo" size={18} className="logo" />
         <h1 className="n64">work</h1>
         <span className={`dot${live ? ' live' : ''}`} title="live connection to the store" />
         <span className="themename" onClick={cycle} title={`${theme.blurb} — press t for another`}>
@@ -668,16 +727,15 @@ function App() {
         </span>
 
         <span className="tally">
-          {COLUMNS.map((l) => {
-            const Icon = theme.icons[l];
+          {columns.map((l) => {
             return (
               <button
                 key={l}
                 className={`count ${l}`}
                 onClick={() => moveLane(l)}
-                title={HEADING[l]}
+                title={theme.headings?.[l] ?? HEADING[l]}
               >
-                <Icon size={13} />
+                <ThemeIcon theme={theme} slot={l} size={15} />
                 <b>{shown[l].length}</b>
               </button>
             );
@@ -725,8 +783,11 @@ function App() {
         />
         <ScanState scan={data.scan} />
         <button className="gold" onClick={doScan} disabled={data.scan?.running}>
-          <theme.icons.scan size={13} />
+          <ThemeIcon theme={theme} slot="scan" size={14} />
           scan
+        </button>
+        <button onClick={toggleMute} title="sound — press m">
+          {muted ? 'muted' : 'sound'}
         </button>
         <button onClick={() => setHelp((h) => !h)}>?</button>
       </header>
@@ -739,7 +800,7 @@ function App() {
       ) : null}
 
       <div className="cols">
-        {COLUMNS.map((l) => (
+        {columns.map((l) => (
           <Column key={l} lane={l} tasks={shown[l]} focused={l === lane} theme={theme}>
             {shown[l].map((t) => (
               <Card
@@ -748,6 +809,7 @@ function App() {
                 lane={l}
                 statuses={data.statuses}
                 selected={t.id === sel}
+                reticle={(theme.layout?.selection ?? 'reticle') === 'reticle'}
                 flash={flash.has(t.id)}
                 canSpawn={canSpawn}
                 onSelect={() => {
@@ -779,7 +841,7 @@ function App() {
             })
           }
         >
-          <theme.icons.done size={14} />
+          <ThemeIcon theme={theme} slot="done" size={15} />
           <span>done {done.length}</span>
           <span className="caret">{drawer ? '▾' : '▸'}</span>
         </div>

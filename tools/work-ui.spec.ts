@@ -258,6 +258,24 @@ async function main() {
       false
     );
 
+    console.log('\nthemes');
+    const packs = await (await authed('/api/themes')).json();
+    check('the packs are listed', packs.length >= 4, true);
+    check('each with the base its assets hang off', packs[0].base, `/themes/${packs[0].id}`);
+    const icon = await authed(`/themes/oot/${packs.find((p: any) => p.id === 'oot').icons.todo}`);
+    check('an icon is served', icon.status, 200);
+    check('as an image', icon.headers.get('content-type'), 'image/svg+xml');
+    const sound = await authed('/themes/oot/sfx/act.wav');
+    check('a sound is served as audio', sound.headers.get('content-type'), 'audio/wav');
+    check('assets need the token too', (await get('/themes/oot/sfx/act.wav')).status, 403);
+    check(
+      'a path climbing out of the pack is a 404',
+      (await authed('/themes/oot/..%2F..%2Fpackage.json')).status,
+      404
+    );
+    check('the manifest itself is not an asset', (await authed('/themes/oot/theme.json')).status, 404);
+    check('an unknown pack is a 404', (await authed('/themes/nope/icons/x.svg')).status, 404);
+
     check('an unknown route is a 404', (await authed('/api/nope')).status, 404);
   } finally {
     proc.kill();

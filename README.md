@@ -57,7 +57,8 @@ work agents                      # tasks with a herdr tab, blocked first
 | `tools/work-scan` | the provider sweep and the correlation |
 | `tools/work-ui` | a zero-dependency server over the store |
 | `tools/work-lib/` | store, refs, reconcile, herdr, board model |
-| `tools/work-lib/ui/` | the React board and its themes |
+| `tools/work-lib/ui/` | the React board |
+| `themes/` | theme packs: a manifest, images and sounds each (see `themes/README.md`) |
 | `skills/work-board/` | the Claude skill, symlinked into `~/.claude/skills` |
 
 ## Test

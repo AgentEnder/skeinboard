@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "id": "metroid",
+  "name": "Metroid Prime",
+  "blurb": "a scan visor, expansions on the map and something hostile",
+  "tokens": {
+    "--bg": "#07090c",
+    "--bg-wash": "radial-gradient(1100px 650px at 50% -10%, #1d2024 0%, transparent 60%)",
+    "--panel": "#101418",
+    "--card": "#161b21",
+    "--card-hi": "#1e252d",
+    "--line": "#2b333d",
+    "--ink": "#e6f0f5",
+    "--ink-dim": "#93a3b0",
+    "--ink-faint": "#5d6b78",
+    "--accent": "#ff9f1c",
+    "--accent-lt": "#ffd08a",
+    "--accent-dk": "#8a4f00",
+    "--todo": "#39c0ff",
+    "--active": "#ffb000",
+    "--mine": "#ff3b30",
+    "--review": "#5ee2a0",
+    "--bad": "#ff3b30",
+    "--good": "#5ee2a0",
+    "--radius": "3px"
+  },
+  "icons": {
+    "todo": "icons/missile-tank.svg",
+    "active": "icons/scan-reticle.svg",
+    "mine": "icons/alarm-hex.svg",
+    "review": "icons/energy-tank.svg",
+    "done": "icons/save-station.svg",
+    "scan": "icons/visor.svg",
+    "logo": "icons/visor.svg"
+  },
+  "motion": {
+    "active": "spin",
+    "mine": "pulse"
+  },
+  "hints": {
+    "todo": "expansions on the map",
+    "active": "scanning",
+    "mine": "hostile contact",
+    "review": "logged, awaiting review"
+  },
+  "layout": {
+    "columns": [
+      "mine",
+      "active",
+      "review",
+      "todo"
+    ],
+    "selection": "reticle",
+    "density": "compact"
+  },
+  "sfx": {
+    "move": "sfx/move.wav",
+    "lane": "sfx/lane.wav",
+    "act": "sfx/act.wav",
+    "alert": "sfx/alert.wav",
+    "scan": "sfx/scan.wav",
+    "error": "sfx/error.wav"
+  },
+  "volume": 0.35
+}

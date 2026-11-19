@@ -618,5 +618,79 @@ check(
   1
 );
 
+console.log('\ntheme packs');
+{
+  const themes = require('./themes');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+
+  const builtin = themes.discover([themes.BUILTIN]);
+  check('four packs ship', builtin.map((p: any) => p.id).join(','), 'banjo,mario64,metroid,oot');
+  check(
+    'and every one validates',
+    builtin.filter((p: any) => p.problems.length).map((p: any) => p.id),
+    []
+  );
+
+  const oot = path.join(themes.BUILTIN, 'oot');
+  check('an asset inside the pack resolves', Boolean(themes.resolveAsset(oot, 'icons/rupee.svg')), true);
+  check('a path that climbs out does not', themes.resolveAsset(oot, '../../package.json'), null);
+  check('nor does an absolute one', themes.resolveAsset(oot, '/etc/passwd'), null);
+  check('nor a sibling pack', themes.resolveAsset(oot, '../banjo/icons/jiggy.svg'), null);
+  check('nor a file type a pack has no business serving', themes.resolveAsset(oot, 'theme.json'), null);
+
+  const good = JSON.parse(fs.readFileSync(path.join(oot, 'theme.json'), 'utf-8'));
+  check('the shipped manifest has no problems', themes.validate(good, oot), []);
+  check(
+    'a token that could break out of its declaration is refused',
+    themes.validate({ ...good, tokens: { '--bg': 'red; } body { display: none' } }, oot).length > 0,
+    true
+  );
+  check(
+    'a missing icon slot is named',
+    themes.validate({ ...good, icons: { ...good.icons, mine: undefined } }, oot),
+    ['icons.mine is required']
+  );
+  check(
+    'an icon outside the pack is refused',
+    themes.validate({ ...good, icons: { ...good.icons, logo: '../../secret.png' } }, oot).length,
+    1
+  );
+  check(
+    'columns must be a permutation of the lanes',
+    themes.validate({ ...good, layout: { columns: ['todo', 'todo', 'mine', 'review'] } }, oot),
+    ['layout.columns must list each lane exactly once']
+  );
+  check(
+    'an unknown sound slot is refused',
+    themes.validate({ ...good, sfx: { fanfare: 'sfx/act.wav' } }, oot),
+    ['sfx.fanfare is not a known sound']
+  );
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'themes-spec-'));
+  const src = path.join(tmp, 'src', 'oot');
+  fs.cpSync(oot, src, { recursive: true });
+  fs.writeFileSync(
+    path.join(src, 'theme.json'),
+    JSON.stringify({ ...good, name: 'My Ocarina' })
+  );
+  const user = path.join(tmp, 'user');
+  check('a valid pack installs', themes.install(src, user).problems, []);
+  check(
+    'and a user pack replaces the built-in one with its id',
+    themes.discover([themes.BUILTIN, user]).find((p: any) => p.id === 'oot').manifest.name,
+    'My Ocarina'
+  );
+  fs.rmSync(path.join(src, 'icons', 'rupee.svg'));
+  check(
+    'a pack missing a file it names is not installed',
+    themes.install(src, path.join(tmp, 'user2')).problems,
+    ['icons.todo: icons/rupee.svg does not exist']
+  );
+  check('and nothing was copied', fs.existsSync(path.join(tmp, 'user2', 'oot')), false);
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
 console.log(failures ? `\n${failures} FAILURE(S)` : '\nall green');
 process.exit(failures ? 1 : 0);

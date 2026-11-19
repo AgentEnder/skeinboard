@@ -20,6 +20,7 @@ const { execFile } = require('child_process');
 const store = require('./work-lib/store');
 const { board } = require('./work-lib/board');
 const herdrLib = require('./work-lib/herdr');
+const themes = require('./work-lib/themes');
 
 const PAGE = path.join(__dirname, 'work-lib', 'board.html');
 const BUNDLE = path.join(__dirname, 'work-lib', 'generated', 'board.js');
@@ -186,6 +187,26 @@ const server = http.createServer(async (req, res) => {
       return send(res, 500, '// run .claude/tools/build-board', 'application/javascript');
     }
     return send(res, 200, js, 'application/javascript; charset=utf-8');
+  }
+
+  if (url.pathname === '/api/themes') {
+    const packs = themes.usable().map((p) => ({ ...p.manifest, base: `/themes/${p.id}` }));
+    return send(res, 200, packs);
+  }
+
+  // A pack's own files, and nothing else. `resolveAsset` refuses any path that
+  // leaves the pack, so a crafted URL cannot read the rest of the disk.
+  if (url.pathname.startsWith('/themes/')) {
+    const [id, ...rest] = decodeURIComponent(url.pathname.slice('/themes/'.length)).split('/');
+    const pack = themes.usable().find((p) => p.id === id);
+    const file = pack && themes.resolveAsset(pack.dir, rest.join('/'));
+    if (!file || !fs.existsSync(file)) return send(res, 404, { error: 'not found' });
+    res.writeHead(200, {
+      'content-type': themes.TYPES[path.extname(file).toLowerCase()],
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    });
+    return res.end(fs.readFileSync(file));
   }
 
   if (url.pathname === '/api/board') {

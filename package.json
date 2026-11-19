@@ -12,7 +12,8 @@
     "build": "tools/build-board",
     "watch": "tools/build-board --watch",
     "test": "tsx tools/work-lib/work-lib.spec.ts && tsx tools/work.spec.ts && tsx tools/work-ui.spec.ts",
-    "format": "oxfmt tools"
+    "format": "oxfmt tools",
+    "sfx": "tools/make-sfx"
   },
   "dependencies": {
     "yaml": "^2.9.0"

@@ -1,0 +1,87 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * Synthesize the built-in themes' sound effects.
+ *
+ * Every sound is generated here from oscillators, so the packs ship nothing
+ * recorded or ripped. Each theme gets one voice (a waveform, a register and an
+ * envelope) and plays the same six gestures in it.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const RATE = 22050;
+
+const WAVES = {
+  sine: (p) => Math.sin(2 * Math.PI * p),
+  triangle: (p) => 2 * Math.abs(2 * (p % 1) - 1) - 1,
+  square: (p) => (p % 1 < 0.5 ? 0.6 : -0.6),
+  saw: (p) => 2 * (p % 1) - 1,
+};
+
+const VOICES = {
+  oot: { wave: 'triangle', base: 523.25, decay: 9 },
+  banjo: { wave: 'sine', base: 392.0, decay: 14 },
+  mario64: { wave: 'square', base: 659.25, decay: 11 },
+  metroid: { wave: 'saw', base: 220.0, decay: 7 },
+};
+
+/** Each gesture is a list of [semitones from base, start seconds, length]. */
+const GESTURES = {
+  move: [[0, 0, 0.05]],
+  lane: [[0, 0, 0.05], [5, 0.045, 0.06]],
+  act: [[0, 0, 0.08], [4, 0.07, 0.08], [7, 0.14, 0.16]],
+  alert: [[12, 0, 0.09], [6, 0.11, 0.09], [12, 0.22, 0.09], [6, 0.33, 0.14]],
+  scan: [[7, 0, 0.1], [12, 0.08, 0.1], [19, 0.16, 0.22]],
+  error: [[-12, 0, 0.12], [-13, 0.1, 0.2]],
+};
+
+function render(voice, notes) {
+  const total = Math.max(...notes.map(([, at, len]) => at + len)) + 0.03;
+  const out = new Float32Array(Math.ceil(total * RATE));
+  const wave = WAVES[voice.wave];
+  for (const [semi, at, len] of notes) {
+    const freq = voice.base * 2 ** (semi / 12);
+    const start = Math.floor(at * RATE);
+    const n = Math.floor(len * RATE);
+    for (let i = 0; i < n; i++) {
+      const t = i / RATE;
+      // A 4ms attack keeps the note from clicking; the decay shapes the voice.
+      const env = Math.min(1, t / 0.004) * Math.exp(-voice.decay * t) * Math.min(1, (n - i) / 60);
+      out[start + i] += wave(freq * t) * env * 0.5;
+    }
+  }
+  return out;
+}
+
+function wav(samples) {
+  const buf = Buffer.alloc(44 + samples.length * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + samples.length * 2, 4);
+  buf.write('WAVEfmt ', 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(RATE, 24);
+  buf.writeUInt32LE(RATE * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(samples.length * 2, 40);
+  samples.forEach((s, i) =>
+    buf.writeInt16LE(Math.round(Math.max(-1, Math.min(1, s)) * 32767), 44 + i * 2)
+  );
+  return buf;
+}
+
+const root = path.join(__dirname, '..', 'themes');
+for (const [id, voice] of Object.entries(VOICES)) {
+  const dir = path.join(root, id, 'sfx');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [name, notes] of Object.entries(GESTURES)) {
+    fs.writeFileSync(path.join(dir, `${name}.wav`), wav(render(voice, notes)));
+  }
+  console.log(`${id}  ${Object.keys(GESTURES).length} sounds  (${voice.wave})`);
+}

@@ -1,0 +1,59 @@
+# Theme packs
+
+A pack is a directory: one `theme.json`, plus the images and sounds it names. Packs are data and
+never code, so one can come from anywhere. The board loads every valid pack it finds and picks
+one per load.
+
+```
+my-theme/
+  theme.json
+  icons/   svg png webp gif jpg
+  sfx/     wav mp3 ogg
+```
+
+## Where packs live
+
+| Directory | What |
+| --- | --- |
+| `<repo>/themes/` | the four built in |
+| `~/.nx-work/themes/` (`WORK_THEMES_DIR`) | yours; a pack here replaces a built-in one with the same id |
+
+```bash
+work themes                     # what was found, and anything broken
+work theme install ./my-theme   # validate, then copy into your directory
+```
+
+Install refuses a pack that does not validate and lists every problem at once.
+
+## theme.json
+
+| Key | Required | What |
+| --- | --- | --- |
+| `schema` | yes | `1` |
+| `id` | yes | lowercase, digits, dashes; must match the directory name |
+| `name`, `blurb` | name | shown in the header and the help overlay |
+| `tokens` | no | CSS custom properties, e.g. `--bg`, `--accent`, `--todo`, `--radius` |
+| `icons` | yes | one image each for `todo active mine review done scan logo` |
+| `motion` | no | per lane: `spin`, `pulse` or `bob` |
+| `hints` | yes | the line under each column heading |
+| `headings` | no | rename a column |
+| `layout.columns` | no | the four lanes in the order you want them |
+| `layout.selection` | no | `reticle`, `outline` or `glow` |
+| `layout.density` | no | `cozy` or `compact` |
+| `sfx` | no | sounds for `move lane act alert scan error` |
+| `volume` | no | 0 to 1 |
+
+Copy `oot/theme.json` for the full token list. A token left out falls back to the stylesheet's
+default.
+
+## What a pack cannot do
+
+- Name a file outside its own directory. Paths are resolved and confined before anything is read.
+- Serve anything but images and audio. Even its own `theme.json` is not reachable as an asset.
+- Inject CSS. Token values containing `; { } < >` are refused.
+
+## Built-in assets
+
+The shipped icons are original drawings and the sounds are synthesized by `tools/make-sfx`.
+Nothing in this repo is taken from a game. If you install a pack that uses assets you own, it
+lives in your directory and stays out of the repo.

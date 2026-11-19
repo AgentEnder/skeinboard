@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "id": "mario64",
+  "name": "Super Mario 64",
+  "blurb": "stars, coins and a block that wants hitting",
+  "tokens": {
+    "--bg": "#08112b",
+    "--bg-wash": "radial-gradient(1100px 650px at 50% -12%, #16306e 0%, transparent 64%)",
+    "--panel": "#102048",
+    "--card": "#16295a",
+    "--card-hi": "#1d3570",
+    "--line": "#2d4584",
+    "--ink": "#f4f8ff",
+    "--ink-dim": "#9fb4e4",
+    "--ink-faint": "#6b82b8",
+    "--accent": "#ffd800",
+    "--accent-lt": "#fff08a",
+    "--accent-dk": "#a07400",
+    "--todo": "#ffd800",
+    "--active": "#2fb04f",
+    "--mine": "#ff5a4a",
+    "--review": "#3f8dff",
+    "--bad": "#ff4438",
+    "--good": "#3ecb63",
+    "--radius": "16px"
+  },
+  "icons": {
+    "todo": "icons/star.svg",
+    "active": "icons/pipe.svg",
+    "mine": "icons/exclamation-box.svg",
+    "review": "icons/coin.svg",
+    "done": "icons/castle-door.svg",
+    "scan": "icons/coin.svg",
+    "logo": "icons/cap.svg"
+  },
+  "motion": {
+    "todo": "spin",
+    "mine": "bob"
+  },
+  "hints": {
+    "todo": "stars still in their courses",
+    "active": "gone down the pipe",
+    "mine": "hit the ! block",
+    "review": "coins in the bank"
+  },
+  "layout": {
+    "columns": [
+      "todo",
+      "active",
+      "mine",
+      "review"
+    ],
+    "selection": "outline",
+    "density": "cozy"
+  },
+  "sfx": {
+    "move": "sfx/move.wav",
+    "lane": "sfx/lane.wav",
+    "act": "sfx/act.wav",
+    "alert": "sfx/alert.wav",
+    "scan": "sfx/scan.wav",
+    "error": "sfx/error.wav"
+  },
+  "volume": 0.35
+}

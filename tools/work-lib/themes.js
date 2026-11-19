@@ -1,0 +1,165 @@
+'use strict';
+
+/**
+ * Theme packs.
+ *
+ * A pack is a directory holding `theme.json` and the images and sounds it
+ * names. Packs are data, never code, so one can be installed from anywhere
+ * without trusting it: the manifest is validated, and every asset path is
+ * confined to the pack's own directory.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const BUILTIN = path.join(__dirname, '..', '..', 'themes');
+const USER =
+  process.env.WORK_THEMES_DIR ??
+  path.join(process.env.NX_WORK_DIR ?? path.join(os.homedir(), '.nx-work'), 'themes');
+
+const LANES = ['todo', 'active', 'mine', 'review'];
+const ICON_SLOTS = [...LANES, 'done', 'scan', 'logo'];
+const SFX_SLOTS = ['move', 'lane', 'act', 'alert', 'scan', 'error'];
+const MOTIONS = ['spin', 'pulse', 'bob'];
+const SELECTIONS = ['reticle', 'outline', 'glow'];
+const DENSITIES = ['cozy', 'compact'];
+
+const TYPES = {
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+};
+const IMAGE = ['.svg', '.png', '.webp', '.gif', '.jpg', '.jpeg'];
+const AUDIO = ['.wav', '.mp3', '.ogg'];
+
+const ID = /^[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * The absolute path of a pack's asset, or null when the path leaves the pack.
+ *
+ * A pack comes from someone else, so `../../.ssh/id_rsa` in a manifest or a
+ * request has to resolve to nothing rather than to the file.
+ */
+function resolveAsset(dir, rel) {
+  if (typeof rel !== 'string' || !rel || path.isAbsolute(rel)) return null;
+  const full = path.resolve(dir, rel);
+  if (!full.startsWith(path.resolve(dir) + path.sep)) return null;
+  if (!TYPES[path.extname(full).toLowerCase()]) return null;
+  return full;
+}
+
+/** Every problem with a manifest, so a broken pack is fixed in one pass. */
+function validate(manifest, dir) {
+  const problems = [];
+  const bad = (msg) => problems.push(msg);
+  const m = manifest;
+
+  if (!m || typeof m !== 'object') return ['theme.json is not an object'];
+  if (m.schema !== 1) bad(`schema must be 1, got ${JSON.stringify(m.schema)}`);
+  if (!ID.test(m.id ?? '')) bad('id must be lowercase letters, digits and dashes');
+  if (dir && m.id !== path.basename(dir)) bad(`id "${m.id}" does not match its directory`);
+  if (typeof m.name !== 'string' || !m.name) bad('name is required');
+
+  const tokens = m.tokens ?? {};
+  for (const [key, value] of Object.entries(tokens)) {
+    if (!/^--[a-z0-9-]+$/.test(key)) bad(`token ${key} is not a custom property`);
+    if (typeof value !== 'string' || /[;{}<>]/.test(value)) bad(`token ${key} has an unsafe value`);
+  }
+
+  const asset = (label, rel, kinds) => {
+    const full = dir ? resolveAsset(dir, rel) : rel;
+    if (!full) return bad(`${label}: ${JSON.stringify(rel)} is not a path inside the pack`);
+    if (!kinds.includes(path.extname(String(rel)).toLowerCase())) {
+      return bad(`${label}: ${rel} is not one of ${kinds.join(' ')}`);
+    }
+    if (dir && !fs.existsSync(full)) bad(`${label}: ${rel} does not exist`);
+  };
+
+  for (const slot of ICON_SLOTS) {
+    if (!m.icons?.[slot]) bad(`icons.${slot} is required`);
+    else asset(`icons.${slot}`, m.icons[slot], IMAGE);
+  }
+  for (const [slot, rel] of Object.entries(m.sfx ?? {})) {
+    if (!SFX_SLOTS.includes(slot)) bad(`sfx.${slot} is not a known sound`);
+    else asset(`sfx.${slot}`, rel, AUDIO);
+  }
+  for (const lane of LANES) {
+    if (typeof m.hints?.[lane] !== 'string') bad(`hints.${lane} is required`);
+  }
+  for (const [lane, motion] of Object.entries(m.motion ?? {})) {
+    if (!LANES.includes(lane) || !MOTIONS.includes(motion)) bad(`motion.${lane}: ${motion} is not valid`);
+  }
+
+  const layout = m.layout ?? {};
+  if (layout.columns) {
+    const sorted = [...layout.columns].sort().join();
+    if (sorted !== [...LANES].sort().join()) bad('layout.columns must list each lane exactly once');
+  }
+  if (layout.selection && !SELECTIONS.includes(layout.selection)) {
+    bad(`layout.selection must be one of ${SELECTIONS.join(', ')}`);
+  }
+  if (layout.density && !DENSITIES.includes(layout.density)) {
+    bad(`layout.density must be one of ${DENSITIES.join(', ')}`);
+  }
+  if (m.volume !== undefined && !(m.volume >= 0 && m.volume <= 1)) bad('volume must be 0 to 1');
+
+  return problems;
+}
+
+function readPack(dir) {
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(path.join(dir, 'theme.json'), 'utf-8'));
+  } catch (err) {
+    return { dir, id: path.basename(dir), problems: [`theme.json: ${err.message}`] };
+  }
+  return { dir, id: path.basename(dir), manifest, problems: validate(manifest, dir) };
+}
+
+/** Every pack on disk. A user pack replaces a built-in one with the same id. */
+function discover(roots = [BUILTIN, USER]) {
+  const byId = new Map();
+  for (const root of roots) {
+    if (!fs.existsSync(root)) continue;
+    for (const name of fs.readdirSync(root).sort()) {
+      const dir = path.join(root, name);
+      if (!fs.existsSync(path.join(dir, 'theme.json'))) continue;
+      byId.set(name, { ...readPack(dir), source: root === BUILTIN ? 'builtin' : 'user' });
+    }
+  }
+  return [...byId.values()];
+}
+
+const usable = (roots) => discover(roots).filter((p) => !p.problems.length);
+
+/** Copy a pack into the user directory, refusing one that does not validate. */
+function install(from, root = USER) {
+  const pack = readPack(path.resolve(from));
+  if (pack.problems.length) return pack;
+  const to = path.join(root, pack.manifest.id);
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.cpSync(pack.dir, to, { recursive: true });
+  return { ...pack, dir: to };
+}
+
+module.exports = {
+  BUILTIN,
+  USER,
+  LANES,
+  ICON_SLOTS,
+  SFX_SLOTS,
+  TYPES,
+  resolveAsset,
+  validate,
+  readPack,
+  discover,
+  usable,
+  install,
+};

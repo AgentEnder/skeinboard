@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "id": "banjo",
+  "name": "Banjo-Kazooie",
+  "blurb": "jiggies, musical notes and a shaman who wants paying",
+  "tokens": {
+    "--bg": "#141009",
+    "--bg-wash": "radial-gradient(1100px 650px at 50% -10%, #3a2d14 0%, transparent 62%)",
+    "--panel": "#231b0f",
+    "--card": "#2e2414",
+    "--card-hi": "#3a2e1b",
+    "--line": "#4a3a20",
+    "--ink": "#fdf3dc",
+    "--ink-dim": "#c0ac84",
+    "--ink-faint": "#8a7753",
+    "--accent": "#ffd34d",
+    "--accent-lt": "#fff0b4",
+    "--accent-dk": "#8a5f08",
+    "--todo": "#ffcf3f",
+    "--active": "#8fd94f",
+    "--mine": "#ff7a3d",
+    "--review": "#b08bff",
+    "--bad": "#ff6a4a",
+    "--good": "#8fd94f",
+    "--radius": "14px"
+  },
+  "icons": {
+    "todo": "icons/jiggy.svg",
+    "active": "icons/music-note.svg",
+    "mine": "icons/skull.svg",
+    "review": "icons/honeycomb.svg",
+    "done": "icons/note-door.svg",
+    "scan": "icons/music-note-scan.svg",
+    "logo": "icons/jiggy-logo.svg"
+  },
+  "motion": {
+    "active": "bob",
+    "mine": "pulse"
+  },
+  "hints": {
+    "todo": "jiggies still in the ground",
+    "active": "notes are dropping",
+    "mine": "mumbo wants a word",
+    "review": "waiting at the note door"
+  },
+  "layout": {
+    "columns": [
+      "todo",
+      "active",
+      "mine",
+      "review"
+    ],
+    "selection": "glow",
+    "density": "cozy"
+  },
+  "sfx": {
+    "move": "sfx/move.wav",
+    "lane": "sfx/lane.wav",
+    "act": "sfx/act.wav",
+    "alert": "sfx/alert.wav",
+    "scan": "sfx/scan.wav",
+    "error": "sfx/error.wav"
+  },
+  "volume": 0.35
+}

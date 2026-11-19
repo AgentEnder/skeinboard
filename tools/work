@@ -16,6 +16,7 @@ const store = require('./work-lib/store');
 const refs = require('./work-lib/refs');
 const herdr = require('./work-lib/herdr');
 const { mergeRefs } = require('./work-lib/reconcile');
+const themes = require('./work-lib/themes');
 
 // Where a spawned agent starts when the task names no worktree of its own.
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -60,6 +61,9 @@ function usage() {
                                         put a Claude on it in its own herdr tab
   focus  <id>                           bring that task's agent to the front
   agents [--json]                       tasks with a herdr tab, blocked first
+
+  themes [--json]                       theme packs found on disk
+  theme install <dir>                   validate a pack and copy it in
 
   rm <id> | prune | recover [--list]
   watch  [--interval=N] [--once] | monitor [--interval=N]
@@ -718,6 +722,39 @@ function cmdAgents(argv) {
   }
 }
 
+// --- themes ----------------------------------------------------------------
+
+function cmdThemes(argv) {
+  const f = flags(argv);
+  const packs = themes.discover();
+  if (f.json) {
+    console.log(JSON.stringify(packs, null, 2));
+    return;
+  }
+  for (const p of packs) {
+    const state = p.problems.length ? `BROKEN  ${p.problems[0]}` : p.manifest.name;
+    console.log(`${p.id.padEnd(12)} ${p.source.padEnd(8)} ${state}`);
+  }
+  console.log(`\nbuilt in ${themes.BUILTIN}\nyours    ${themes.USER}`);
+}
+
+/**
+ * Install a pack from a directory.
+ *
+ * A pack is data from somewhere else, so it is validated before a byte is
+ * copied, and every problem is listed rather than only the first.
+ */
+function cmdTheme(argv) {
+  const f = flags(argv);
+  const [verb, from] = f._;
+  if (verb !== 'install' || !from) die('theme needs: install <dir>');
+  const pack = themes.install(from);
+  if (pack.problems.length) {
+    die(`not installed, ${pack.problems.length} problem(s):\n  ${pack.problems.join('\n  ')}`);
+  }
+  console.log(`${pack.manifest.id} installed -> ${pack.dir}`);
+}
+
 function cmdRm(argv) {
   const id = resolveId(flags(argv)._[0]);
   const found = store.findFile(id);
@@ -846,6 +883,8 @@ const table = {
   spawn: cmdSpawn,
   focus: cmdFocus,
   agents: cmdAgents,
+  themes: cmdThemes,
+  theme: cmdTheme,
   rm: cmdRm,
   prune: cmdPrune,
   recover: cmdRecover,

@@ -24,10 +24,6 @@
     --active: #b06bf0;
     --mine: #ff8a4a;
     --review: #5ab0ff;
-    --icon-todo: #52e07a;
-    --icon-active: #d8c9a0;
-    --icon-mine: #8fe9ff;
-    --icon-review: #ff6b5a;
     --bad: #ff5f52;
     --good: #52e07a;
     --radius: 9px;
@@ -71,7 +67,7 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 2px 8px rgba(0,0,0,.5);
   }
   header h1 { margin: 0; font-size: 15px; }
-  .logo { color: var(--accent); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 45%, transparent)); }
+  .logo { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 45%, transparent)); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line); flex: none; }
   .dot.live { background: var(--good); box-shadow: 0 0 7px color-mix(in srgb, var(--good) 80%, transparent); }
   .grow { flex: 1; }
@@ -89,10 +85,6 @@
   }
   .count b { font: 700 12px/1 var(--mono); color: var(--ink); }
   .count:hover { border-color: var(--ink-faint); }
-  .count.todo   { color: var(--icon-todo); }
-  .count.active { color: var(--icon-active); }
-  .count.mine   { color: var(--icon-mine); }
-  .count.review { color: var(--icon-review); }
 
   input[type=search] {
     font: 12px/1 inherit; color: var(--ink); background: rgba(0,0,0,.35);
@@ -177,14 +169,17 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   /* each collectible keeps its own colour; the column follows the rupee ladder */
-  .col[data-lane=todo]   .licon { color: var(--icon-todo); }
-  .col[data-lane=active] .licon { color: var(--icon-active); animation: spin 4.5s linear infinite; }
-  .col[data-lane=mine]   .licon { color: var(--icon-mine); animation: hey 1.6s ease-in-out infinite; }
-  .col[data-lane=review] .licon { color: var(--icon-review); }
+  /* Icons are pack images, so they carry their own colour. A pack chooses
+     which lanes move and how; the motions themselves live here. */
+  .ticon { display: block; flex: none; object-fit: contain; }
+  .motion-spin { animation: spin 4.5s linear infinite; }
+  .motion-pulse { animation: hey 1.6s ease-in-out infinite; }
+  .motion-bob { animation: bob 1.8s ease-in-out infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
   @keyframes hey {
-    0%, 100% { transform: translateY(0) scale(1); filter: drop-shadow(0 0 3px var(--icon-mine)); }
-    50% { transform: translateY(-2px) scale(1.09); filter: drop-shadow(0 0 9px var(--icon-mine)); }
+    0%, 100% { transform: scale(1); filter: drop-shadow(0 0 2px var(--accent)); }
+    50% { transform: scale(1.12); filter: drop-shadow(0 0 8px var(--accent)); }
   }
 
   .rupee {
@@ -229,6 +224,18 @@
     filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 70%, transparent));
     animation: lock .18s ease-out;
   }
+  body[data-selection=outline] .card.sel {
+    outline: 3px solid var(--accent); outline-offset: 1px;
+  }
+  body[data-selection=glow] .card.sel {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent), 0 0 18px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  body[data-density=compact] .card { padding: 6px 8px; }
+  body[data-density=compact] .stack { gap: 5px; padding: 6px; }
+  body[data-density=compact] .title { font-size: 12px; -webkit-line-clamp: 1; }
+  body[data-density=compact] .refs { margin-top: 4px; gap: 2px; }
+  body[data-density=compact] .foot { margin-top: 4px; }
   @keyframes lock { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: scale(1); } }
 
   @keyframes shimmer {
@@ -303,7 +310,7 @@
     border-color: color-mix(in srgb, var(--bad) 50%, transparent);
     background: color-mix(in srgb, var(--bad) 13%, transparent);
   }
-  .pip.idle { color: var(--icon-mine); border-color: color-mix(in srgb, var(--icon-mine) 40%, transparent); }
+  .pip.idle { color: var(--review); border-color: color-mix(in srgb, var(--review) 40%, transparent); }
   .pip.gone { color: var(--ink-faint); }
 
   select.status {
@@ -341,7 +348,6 @@
 
   /* overlays */
   .boot { flex: 1; display: grid; place-items: center; color: var(--accent); }
-  .spin { animation: spin 2.2s linear infinite; }
   .toast {
     position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
     background: linear-gradient(180deg, var(--card-hi) 0%, var(--card) 100%);
