@@ -12,6 +12,14 @@ import {
   Sound,
   Theme,
   BackdropLayer,
+  Slot,
+  backdropsOf,
+  isVideo,
+  labelOf,
+  pickMusic,
+  pinOf,
+  setPin,
+  tracksOf,
   ThemeIcon,
   applyTheme,
   pickBackdrop,
@@ -247,14 +255,18 @@ const haystack = (t: Task) =>
  * Picked once and held, never re-picked on a refetch, so a scan landing does
  * not change the palette under you mid-read.
  */
+type BrokenPack = { id: string; problem: string; more: number };
+
 function useTheme() {
   const [themes, setThemes] = useState<Theme[]>([]);
+  const [broken, setBroken] = useState<BrokenPack[]>([]);
   const [theme, setTheme] = useState<Theme | null>(null);
   const [muted, setMuted] = useState(() => localStorage.getItem('muted') === '1');
   const [backdrop, setBackdrop] = useState(() => localStorage.getItem('backdrop') !== 'off');
 
   useEffect(() => {
-    api('/api/themes').then((packs: Theme[]) => {
+    api('/api/themes').then(({ packs, broken }: { packs: Theme[]; broken: BrokenPack[] }) => {
+      setBroken(broken ?? []);
       setThemes(packs);
       if (packs.length) {
         setTheme(pickTheme(packs, location.search, localStorage.getItem('lastTheme')));
@@ -269,7 +281,20 @@ function useTheme() {
   }, [theme]);
 
   // Chosen with the theme and held, so a refetch does not swap the picture.
-  const scene = useMemo(() => (theme ? pickBackdrop(theme) : null), [theme]);
+  // `pins` only exists to re-run these when a variation is pinned or released.
+  const [pins, setPins] = useState(0);
+  const scene = useMemo(() => (theme ? pickBackdrop(theme) : null), [theme, pins]);
+  const track = useMemo(() => (theme ? pickMusic(theme) : null), [theme, pins]);
+
+  /** Pin one variation of a slot for this theme, or pass null to leave it to chance. */
+  const pinSlot = useCallback(
+    (slot: Slot, src: string | null) => {
+      if (!theme) return;
+      setPin(theme, slot, src);
+      setPins((n) => n + 1);
+    },
+    [theme]
+  );
   const sounds = useMemo(() => (theme ? createSounds(theme) : null), [theme]);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -284,10 +309,10 @@ function useTheme() {
   // click, so it waits for one; it also stops when the tab is hidden, because
   // music from a tab you cannot see is a nuisance.
   useEffect(() => {
-    if (!theme?.music || muted) return;
-    const audio = new Audio(assetUrl(theme, theme.music));
+    if (!theme || !track || muted) return;
+    const audio = new Audio(assetUrl(theme, track.src));
     audio.loop = true;
-    audio.volume = theme.musicVolume ?? 0.12;
+    audio.volume = track.volume ?? theme.musicVolume ?? 0.12;
     const start = () => {
       if (!document.hidden) audio.play().catch(() => {});
     };
@@ -302,7 +327,7 @@ function useTheme() {
       document.removeEventListener('mousedown', start);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [theme, muted]);
+  }, [theme, track, muted]);
 
   useLayoutEffect(() => {
     document.body.dataset.backdrop = backdrop && scene ? 'on' : 'off';
@@ -345,7 +370,22 @@ function useTheme() {
     });
   }, []);
 
-  return { theme, themes, pinned, choose, cycle, play, muted, toggleMute, backdrop, toggleBackdrop, scene };
+  return {
+    theme,
+    themes,
+    brokenPacks: broken,
+    pinned,
+    choose,
+    cycle,
+    play,
+    muted,
+    toggleMute,
+    backdrop,
+    toggleBackdrop,
+    scene,
+    track,
+    pinSlot,
+  };
 }
 
 function useBoard() {
@@ -941,8 +981,22 @@ const KEYS: [string, string][] = [
 // ---------------------------------------------------------------------------
 
 function App() {
-  const { theme, themes, pinned, choose, cycle, play, muted, toggleMute, backdrop, toggleBackdrop, scene } =
-    useTheme();
+  const {
+    theme,
+    themes,
+    brokenPacks,
+    pinned,
+    choose,
+    cycle,
+    play,
+    muted,
+    toggleMute,
+    backdrop,
+    toggleBackdrop,
+    scene,
+    track,
+    pinSlot,
+  } = useTheme();
   const [picker, setPicker] = useState(false);
   // Fixed, never themed. Where a column sits is muscle memory.
   const columns: readonly Lane[] = COLUMNS;
@@ -1607,39 +1661,115 @@ function App() {
       {picker ? (
         <div className="help" onMouseDown={() => setPicker(false)}>
           <div className="box picker" onMouseDown={(e) => e.stopPropagation()}>
-            <h3 className="n64">themes</h3>
-            <p className="blurb">Pick one to keep it across reloads, or let chance choose each time.</p>
-            <div className="plist">
-              <button
-                className={`pitem${pinned ? '' : ' on'}`}
-                onMouseEnter={() => play('hover')}
-                data-sound="own"
-                onClick={() => {
-                  choose(null);
-                  play('act');
-                  setPicker(false);
-                }}
-              >
-                <span className="pname">a different one each time</span>
-                <span className="pblurb">{themes.length} packs installed</span>
-              </button>
-              {themes.map((t) => (
-                <button
-                  key={t.id}
-                  className={`pitem${pinned === t.id ? ' on' : ''}${t.id === theme.id ? ' now' : ''}`}
-                  data-sound="own"
-                  onMouseEnter={() => play('hover')}
-                  onClick={() => {
-                    choose(t.id);
-                    setPicker(false);
-                  }}
-                >
-                  <ThemeIcon theme={t} slot="logo" size={26} />
-                  <span className="pname">{t.name}</span>
-                  <span className="pblurb">{t.blurb}</span>
-                  {t.id === theme.id ? <span className="pnow">showing</span> : null}
+            <div className="pside">
+              <div className="psec">
+                <h3 className="n64">themes</h3>
+                {pinned ? (
+                  <button className="pclear" onClick={() => choose(null)} title="pick one at random each time">
+                    clear
+                  </button>
+                ) : (
+                  <span className="pany">a different one each time</span>
+                )}
+              </div>
+              <div className="plist">
+                {themes.map((t) => (
+                  <button
+                    key={t.id}
+                    className={`pitem${pinned === t.id ? ' on' : ''}${t.id === theme.id ? ' now' : ''}`}
+                    data-sound="own"
+                    onMouseEnter={() => play('hover')}
+                    onClick={() => choose(pinned === t.id ? null : t.id)}
+                    title={t.blurb}
+                  >
+                    <ThemeIcon theme={t} slot="logo" size={28} />
+                    <span className="pname">{t.name}</span>
+                    <span className="pblurb">{t.blurb}</span>
+                  </button>
+                ))}
+              </div>
+              {brokenPacks.length ? (
+                <div className="pbroken">
+                  {brokenPacks.map((p) => (
+                    <p key={p.id}>
+                      <b>{p.id}</b> could not be loaded: {p.problem}
+                      {p.more ? ` (and ${p.more} more)` : ''}
+                    </p>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="pmain">
+              <div className="phead">
+                <ThemeIcon theme={theme} slot="logo" size={34} />
+                <div>
+                  <h3>{theme.name}</h3>
+                  <p>{theme.blurb}</p>
+                </div>
+              </div>
+
+              <div className="pbody">
+                <div className="psec">
+                  <h4>backdrop</h4>
+                  {pinOf(theme, 'backdrop') ? (
+                    <button className="pclear" onClick={() => pinSlot('backdrop', null)}>
+                      clear
+                    </button>
+                  ) : (
+                    <span className="pany">picked at random</span>
+                  )}
+                </div>
+                <div className="vgrid">
+                  {backdropsOf(theme).map((b) => (
+                    <button
+                      key={b.src}
+                      className={`vitem${pinOf(theme, 'backdrop') === b.src ? ' on' : ''}`}
+                      onClick={() => pinSlot('backdrop', pinOf(theme, 'backdrop') === b.src ? null : b.src)}
+                      title={labelOf(b)}
+                    >
+                      {isVideo(b.src) ? (
+                        <span className="vthumb any">{'\u25b6'}</span>
+                      ) : (
+                        <img className="vthumb" src={assetUrl(theme, b.src)} alt="" />
+                      )}
+                      <span className="vname">{labelOf(b)}</span>
+                      {scene?.src === b.src ? <span className="vnow">showing</span> : null}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="psec">
+                  <h4>music</h4>
+                  {pinOf(theme, 'music') ? (
+                    <button className="pclear" onClick={() => pinSlot('music', null)}>
+                      clear
+                    </button>
+                  ) : (
+                    <span className="pany">picked at random</span>
+                  )}
+                </div>
+                <div className="tgrid">
+                  {tracksOf(theme).map((m) => (
+                    <button
+                      key={m.src}
+                      className={`titem${pinOf(theme, 'music') === m.src ? ' on' : ''}`}
+                      onClick={() => pinSlot('music', pinOf(theme, 'music') === m.src ? null : m.src)}
+                    >
+                      <span>{track?.src === m.src ? '\u266b' : '\u266a'}</span>
+                      {labelOf(m)}
+                      {track?.src === m.src ? <em>{muted ? 'selected' : 'playing'}</em> : null}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pfoot">
+                <span>nothing chosen means a random pick each load; choices are kept per theme</span>
+                <button className="gold" onClick={() => setPicker(false)}>
+                  done
                 </button>
-              ))}
+              </div>
             </div>
           </div>
         </div>

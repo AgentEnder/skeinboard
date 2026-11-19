@@ -1052,9 +1052,19 @@ console.log('\ntheme packs');
     ['backdrop is now a list: use backdrops']
   );
   check(
+    'a pack may carry several music tracks, with titles',
+    themes.validate({ ...good, music: ['sfx/act.wav', { src: 'sfx/move.wav', title: 'Menu' }] }, oot),
+    []
+  );
+  check(
     'music has to be audio',
-    themes.validate({ ...good, music: 'icons/rupee.svg' }, oot),
-    ['music: icons/rupee.svg is not one of .wav .mp3 .ogg']
+    themes.validate({ ...good, music: ['icons/rupee.svg'] }, oot),
+    ['music[0].src: icons/rupee.svg is not one of .wav .mp3 .ogg']
+  );
+  check(
+    'and has to be a list',
+    themes.validate({ ...good, music: 'sfx/act.wav' }, oot),
+    ['music must be a list of tracks']
   );
   check(
     'an unknown sound slot is refused',

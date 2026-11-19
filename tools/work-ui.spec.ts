@@ -263,7 +263,9 @@ async function main() {
     );
 
     console.log('\nthemes');
-    const packs = await (await authed('/api/themes')).json();
+    const listing = await (await authed('/api/themes')).json();
+    const packs = listing.packs;
+    check('broken packs are reported, not dropped', Array.isArray(listing.broken), true);
     check('the packs are listed', packs.length >= 4, true);
     check('each with the base its assets hang off', packs[0].base, `/themes/${packs[0].id}`);
     const icon = await authed(`/themes/oot/${packs.find((p: any) => p.id === 'oot').icons.todo}`);

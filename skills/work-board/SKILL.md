@@ -205,8 +205,17 @@ and two layout choices: selection style and density. Column order is fixed in ev
 because where a column sits is muscle memory. Metroid runs compact; Mario 64 selects with an outline instead of Z-target brackets. The
 format is in `themes/README.md`.
 
-The current theme's name sits in the bottom bar; clicking it opens a picker that pins a pack
-across reloads or goes back to a random one each time. `t` picks another pack (and unpins), `m` mutes sound and music, `v` toggles the backdrop, `?theme=<id>` pins one, which is what makes a visual bug
+The current theme's name sits in the bottom bar; clicking it opens the picker. Packs are down
+the left; the chosen pack's backdrops and music tracks are on the right. Nothing chosen means a
+random pick on each load. Choosing one highlights it and keeps it, per theme, and `clear` (or
+clicking it again) goes back to chance. A pack that fails validation is listed in the picker
+with the reason, not silently dropped.
+
+**Sound without a click.** A browser only lets a page start audio by itself once you have allowed
+it for that site, and it remembers that per address, port included. The board therefore asks for
+port 29750 by default so the address is the same every run. Allow sound once (Chrome: the icon
+left of the URL, Site settings, Sound: Allow; Safari: Settings for This Website, Auto-Play: Allow
+All; Firefox: the permissions icon, Autoplay: Allow Audio and Video) and it stays allowed. `t` picks another pack (and unpins), `m` mutes sound and music, `v` toggles the backdrop, `?theme=<id>` pins one, which is what makes a visual bug
 reproducible. Sounds fire on moving, changing column, acting on a card, a sweep finishing, and
 an agent blocking — the last two are the ones worth hearing with the board in another window.
 

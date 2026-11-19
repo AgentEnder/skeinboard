@@ -27,8 +27,12 @@ const FALLBACK: Partial<Record<Sound, Sound>> = { hover: 'move', press: 'lane' }
 /** Hovering happens constantly, so it sits well under everything else. */
 const GAIN: Partial<Record<Sound, number>> = { hover: 0.45, press: 0.8 };
 
+/** A background track. */
+export type Track = { src: string; title?: string; volume?: number };
+
 export type Backdrop = {
   src: string;
+  title?: string;
   /** Videos loop unless this is false. */
   loop?: boolean;
   /** The still a video that does not loop settles on when it ends. */
@@ -56,7 +60,8 @@ export type Theme = {
   /** The sound of each column's own collectible, played as the cursor enters it. */
   laneSfx?: Partial<Record<Lane, string>>;
   volume?: number;
-  music?: string;
+  /** Background tracks. One is picked per load. */
+  music?: (string | Track)[];
   musicVolume?: number;
   /** Images and videos to sit behind the board. One is picked per load. */
   backdrops?: (string | Backdrop)[];
@@ -106,24 +111,59 @@ export function pickTheme(themes: Theme[], search: string, lastId: string | null
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-const isVideo = (src: string) => /\.(mp4|webm)$/i.test(src);
+export const isVideo = (src: string) => /\.(mp4|webm)$/i.test(src);
+
+/** The slots a theme fills by chance, each of which can be pinned instead. */
+export type Slot = 'backdrop' | 'music';
+
+/** A name for a variation when its pack did not give one. */
+export const labelOf = (v: { src: string; title?: string }) =>
+  v.title ?? v.src.split('/').pop()!.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ');
+
+export const backdropsOf = (theme: Theme): Backdrop[] =>
+  (theme.backdrops ?? []).map((b) => (typeof b === 'string' ? { src: b } : b));
+
+export const tracksOf = (theme: Theme): Track[] =>
+  (theme.music ?? []).map((m) => (typeof m === 'string' ? { src: m } : m));
+
+/** The variation pinned for a slot of this theme, or null when chance decides. */
+export const pinOf = (theme: Theme, slot: Slot) => localStorage.getItem(`pin:${slot}:${theme.id}`);
+
+export function setPin(theme: Theme, slot: Slot, src: string | null) {
+  const key = `pin:${slot}:${theme.id}`;
+  if (src) localStorage.setItem(key, src);
+  else localStorage.removeItem(key);
+}
 
 /**
- * One of the theme's backdrops, refusing an immediate repeat.
+ * One variation for a slot: the pinned one if it still exists in the pack,
+ * otherwise a random one that is not the one shown last time.
+ */
+function pickVariation<T extends { src: string }>(theme: Theme, slot: Slot, all: T[]): T | null {
+  if (!all.length) return null;
+  const pinned = all.find((v) => v.src === pinOf(theme, slot));
+  if (pinned) return pinned;
+  const key = `last:${slot}:${theme.id}`;
+  const last = localStorage.getItem(key);
+  const pool = all.length > 1 ? all.filter((v) => v.src !== last) : all;
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  localStorage.setItem(key, chosen.src);
+  return chosen;
+}
+
+export const pickMusic = (theme: Theme) => pickVariation(theme, 'music', tracksOf(theme));
+
+/**
+ * The backdrop for this load.
  *
  * A video that plays once needs somewhere to land. If it names no still of its
  * own, it borrows the pack's first image, so it never ends on a frozen frame
  * of whatever the last second happened to be.
  */
 export function pickBackdrop(theme: Theme): Backdrop | null {
-  const all = (theme.backdrops ?? []).map((b) => (typeof b === 'string' ? { src: b } : b));
-  if (!all.length) return null;
-  const key = `backdrop:${theme.id}`;
-  const last = localStorage.getItem(key);
-  const pool = all.length > 1 ? all.filter((b) => b.src !== last) : all;
-  const chosen = pool[Math.floor(Math.random() * pool.length)];
-  localStorage.setItem(key, chosen.src);
-  if (isVideo(chosen.src) && chosen.loop === false && !chosen.then) {
+  const all = backdropsOf(theme);
+  const chosen = pickVariation(theme, 'backdrop', all);
+  if (chosen && isVideo(chosen.src) && chosen.loop === false && !chosen.then) {
     const still = all.find((b) => !isVideo(b.src));
     if (still) return { ...chosen, then: still.src };
   }

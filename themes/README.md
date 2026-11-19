@@ -43,8 +43,8 @@ Install refuses a pack that does not validate and lists every problem at once.
 | `sfx` | no | sounds for `move lane act alert scan error hover press` |
 | `laneSfx` | no | one sound per column (`todo community active mine review`), played as the cursor enters it; meant to match that column's icon |
 | `volume` | no | 0 to 1 |
-| `music`, `musicVolume` | no | a loop played quietly under the board; stops when the tab is hidden |
-| `backdrops`, `backdropDim` | no | a list of images and `mp4`/`webm` videos; one is picked at random per load. An entry is a path, or `{ src, loop, then, dim }`: a video loops unless `loop` is `false`, and one that plays once settles on the still named by `then` (or the pack's first image) |
+| `music`, `musicVolume` | no | a list of tracks, one picked at random per load and looped quietly; stops when the tab is hidden. An entry is a path, or `{ src, title, volume }` |
+| `backdrops`, `backdropDim` | no | a list of images and `mp4`/`webm` videos; one is picked at random per load. An entry is a path, or `{ src, title, loop, then, dim }`: a video loops unless `loop` is `false`, and one that plays once settles on the still named by `then` (or the pack's first image) |
 
 Copy `oot/theme.json` for the full token list. A token left out falls back to the stylesheet's
 default.

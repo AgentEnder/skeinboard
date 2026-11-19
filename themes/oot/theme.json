@@ -60,7 +60,9 @@
     "press": "sfx/press.wav"
   },
   "volume": 0.35,
-  "music": "music/loop.wav",
+  "music": [
+    "music/loop.wav"
+  ],
   "musicVolume": 0.12,
   "laneSfx": {
     "todo": "sfx/col-todo.wav",

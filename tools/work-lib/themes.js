@@ -118,7 +118,18 @@ function validate(manifest, dir) {
     bad(`layout.density must be one of ${DENSITIES.join(', ')}`);
   }
   if (m.volume !== undefined && !(m.volume >= 0 && m.volume <= 1)) bad('volume must be 0 to 1');
-  if (m.music !== undefined) asset('music', m.music, AUDIO);
+  if (m.music !== undefined && !Array.isArray(m.music)) bad('music must be a list of tracks');
+  for (const [i, entry] of (Array.isArray(m.music) ? m.music : []).entries()) {
+    const track = typeof entry === 'string' ? { src: entry } : entry;
+    if (!track || typeof track !== 'object') {
+      bad(`music[${i}] must be a path or an object with a src`);
+      continue;
+    }
+    asset(`music[${i}].src`, track.src, AUDIO);
+    if (track.volume !== undefined && !(track.volume >= 0 && track.volume <= 1)) {
+      bad(`music[${i}].volume must be 0 to 1`);
+    }
+  }
   if (m.backdrop !== undefined) bad('backdrop is now a list: use backdrops');
   if (m.backdrops !== undefined && !Array.isArray(m.backdrops)) bad('backdrops must be a list');
   for (const [i, entry] of (Array.isArray(m.backdrops) ? m.backdrops : []).entries()) {

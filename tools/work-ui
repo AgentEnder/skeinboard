@@ -32,6 +32,15 @@ const ACTIONS = ['work', 'rebase'];
 /** A floor on `--rescan`, so a typo cannot hammer the GitHub API in a loop. */
 const RESCAN_FLOOR_S = 60;
 
+/**
+ * The port the board asks for when none is given.
+ *
+ * A browser remembers "this site may play sound" per origin, and the origin
+ * includes the port. A fresh random port on every run is a new site every run,
+ * so the permission never sticks and audio waits for a click each time.
+ */
+const DEFAULT_PORT = 29750;
+
 const WORK_CLI = path.join(__dirname, 'work');
 
 /**
@@ -75,7 +84,7 @@ const f = flags(process.argv.slice(2));
 if (f.help || f.h) {
   console.log(`work-ui — the correlated board, served on 127.0.0.1.
 
-  --port N       bind this port (default: a free one)
+  --port N       bind this port (default: 29750, or a free one if that is taken)
   --open         open a browser at the tokened URL
   --scan         run work-scan once before serving
   --rescan N     re-scan every N seconds (min ${RESCAN_FLOOR_S})
@@ -211,8 +220,17 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/themes') {
-    const packs = themes.usable().map((p) => ({ ...p.manifest, base: `/themes/${p.id}` }));
-    return send(res, 200, packs);
+    // Packs that do not validate are reported, not dropped. A pack that simply
+    // vanishes from the picker looks like it was never installed.
+    const found = themes.discover();
+    return send(res, 200, {
+      packs: found
+        .filter((p) => !p.problems.length)
+        .map((p) => ({ ...p.manifest, base: `/themes/${p.id}` })),
+      broken: found
+        .filter((p) => p.problems.length)
+        .map((p) => ({ id: p.id, problem: p.problems[0], more: p.problems.length - 1 })),
+    });
   }
 
   // A pack's own files, and nothing else. `resolveAsset` refuses any path that
@@ -440,8 +458,22 @@ async function main() {
   herdrUp = f['no-spawn'] ? false : herdrLib.available();
 
   watchStore();
-  const port = Number(f.port ?? 0);
-  server.listen(port, '127.0.0.1', () => {
+  const asked = f.port !== undefined;
+  const port = Number(f.port ?? DEFAULT_PORT);
+  // The default is a preference, not a requirement. If something already has
+  // it, a second board should still start; an explicit --port stays strict.
+  server.once('error', (err) => {
+    if (err.code === 'EADDRINUSE' && !asked) {
+      console.log(`port ${DEFAULT_PORT} is taken, using a free one (sound permission will not carry over)`);
+      server.listen(0, '127.0.0.1', announce);
+    } else {
+      console.error(`work-ui: ${err.message}`);
+      process.exit(1);
+    }
+  });
+  server.listen(port, '127.0.0.1', announce);
+
+  function announce() {
     const { port: bound } = server.address();
     const url = `http://127.0.0.1:${bound}/?t=${TOKEN}`;
     console.log(`work board  ${url}`);
@@ -453,7 +485,7 @@ async function main() {
     console.log('ctrl-c to stop');
     console.log('\nactions taken from the board are logged below, and in ' + store.EVENTS + '\n');
     if (f.open) execFile('open', [url], () => {});
-  });
+  }
 }
 
 main().catch((err) => {
