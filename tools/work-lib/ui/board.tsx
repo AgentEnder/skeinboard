@@ -92,6 +92,9 @@ type Task = {
   status: string | null;
   lane: Lane | 'done' | 'broken';
   reasons: string[];
+  priority: { rank: number; name: string } | null;
+  projects: string[];
+  labels: string[];
   confidence: string | null;
   branch: string | null;
   sessionUrl: string | null;
@@ -243,8 +246,19 @@ const JOB_LABEL: Record<Task['job'], string> = {
   pr: 'look at it',
 };
 
+/** Shape carries the level, so priority does not rest on colour. */
+const PRIORITY_GLYPH: Record<number, string> = { 1: '\u25b2\u25b2', 2: '\u25b2', 3: '\u25c6', 4: '\u25bd' };
+
 const haystack = (t: Task) =>
-  [t.title, t.id, t.status, ...[...t.issues, ...t.prs].map((r) => `${r.label} ${r.title ?? ''}`)]
+  [
+    t.title,
+    t.id,
+    t.status,
+    t.priority ? `priority:${t.priority.name}` : '',
+    ...t.projects,
+    ...t.labels,
+    ...[...t.issues, ...t.prs].map((r) => `${r.label} ${r.title ?? ''}`),
+  ]
     .join(' ')
     .toLowerCase();
 
@@ -565,6 +579,31 @@ function Card(props: CardProps) {
         <h3 className="title">{t.title}</h3>
         {clock ? <span className={`age${stale ? ' stale' : ''}`}>{clock}</span> : null}
       </div>
+
+      {t.priority || t.projects.length || t.labels.length ? (
+        <div className="tags">
+          {t.priority ? (
+            <span className={`tag pri p${t.priority.rank}`} title={`priority: ${t.priority.name}`}>
+              {PRIORITY_GLYPH[t.priority.rank]} {t.priority.name}
+            </span>
+          ) : null}
+          {t.projects.map((p) => (
+            <span key={p} className="tag proj" title={`Linear project: ${p}`}>
+              {'\u25a3'} {p}
+            </span>
+          ))}
+          {t.labels.slice(0, 3).map((l) => (
+            <span key={l} className="tag" title={l}>
+              {l.replace(/^(scope|type):\s*/, '')}
+            </span>
+          ))}
+          {t.labels.length > 3 ? (
+            <span className="tag more" title={t.labels.slice(3).join('\n')}>
+              +{t.labels.length - 3}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       {t.reasons.length ? (
         <ul className="reasons">

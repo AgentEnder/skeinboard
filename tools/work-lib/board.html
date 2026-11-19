@@ -392,6 +392,20 @@
   .age { font: 10px/1 var(--mono); color: var(--ink-faint); flex: none; }
   .age.stale { color: var(--mine); }
 
+  /* What the task is: priority, project, labels. Quieter than the reasons
+     beneath it, which say what to do. */
+  .tags { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px; }
+  .tag {
+    font: 10px/1 var(--mono); padding: 3px 5px; border-radius: 999px;
+    color: var(--ink-faint); border: 1px solid var(--line);
+    max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .tag.proj { color: var(--ink-dim); border-style: dashed; }
+  .tag.pri { color: var(--ink); font-weight: 600; }
+  .tag.pri.p1 { color: #111; background: var(--accent-lt); border-color: var(--accent-lt); }
+  .tag.pri.p2 { border-color: var(--accent-lt); color: var(--accent-lt); }
+  .tag.pri.p4 { color: var(--ink-faint); font-weight: 400; }
+
   .reasons { margin: 7px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px; }
   .reasons li {
     font: 10px/1 var(--mono); padding: 4px 6px; border-radius: 4px;

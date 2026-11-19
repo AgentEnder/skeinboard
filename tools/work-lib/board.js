@@ -66,6 +66,7 @@ function taskView(rec, live, stack) {
       ...store.reasonsOf(rec.front, stack, { beyondRows: true }),
     ],
     stack: stackView(rec, stack),
+    ...store.rollup(front),
     confidence: front.confidence ?? null,
     note: front.note ?? null,
     branch: front.branch ?? null,

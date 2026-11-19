@@ -237,6 +237,9 @@ query ($n: Int!) {
         url
         updatedAt
         state { name type }
+        priority
+        project { name }
+        labels(first: 10) { nodes { name } }
         attachments(first: 20) { nodes { url } }
       }
     }
@@ -277,6 +280,10 @@ function parseLinear(json) {
       state: n.state?.name ?? 'unknown',
       stateType: n.state?.type ?? null,
       updatedAt: n.updatedAt,
+      // Linear's scale: 1 urgent, 2 high, 3 medium, 4 low, 0 not set.
+      ...(n.priority ? { priority: n.priority } : {}),
+      ...(n.project?.name ? { project: n.project.name } : {}),
+      ...(n.labels?.nodes?.length ? { labels: n.labels.nodes.map((l) => l.name) } : {}),
     });
     for (const a of n.attachments?.nodes ?? []) {
       const linked = refOfUrl(a?.url);

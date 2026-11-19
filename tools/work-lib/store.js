@@ -472,6 +472,43 @@ function nestStacks(rows, stack) {
 }
 
 /** Every reason this task is in the `mine` column, for the card's badges. */
+const PRIORITY_NAMES = ['urgent', 'high', 'medium', 'low'];
+const PRIORITY_LABEL = /^priority:\s*(critical|urgent|high|medium|low)$/i;
+
+/**
+ * What a task's refs say about it as a whole.
+ *
+ * Priority is the most pressing one any ref carries: Linear's own field, or a
+ * GitHub `priority:` label. Labels are everything else, from both, once each.
+ * Projects are Linear's.
+ */
+function rollup(front) {
+  let rank = 0;
+  const labels = new Map();
+  const projects = new Set();
+  for (const r of front?.refs ?? []) {
+    // What somebody else's issue is labelled says nothing about this task.
+    if (r.beyond || r.unresolved) continue;
+    if (r.priority >= 1 && r.priority <= 4) rank = rank ? Math.min(rank, r.priority) : r.priority;
+    if (r.project) projects.add(r.project);
+    for (const name of r.labels ?? []) {
+      const p = PRIORITY_LABEL.exec(name);
+      if (p) {
+        const word = p[1].toLowerCase() === 'critical' ? 'urgent' : p[1].toLowerCase();
+        const at = PRIORITY_NAMES.indexOf(word) + 1;
+        rank = rank ? Math.min(rank, at) : at;
+      } else if (!labels.has(name.toLowerCase())) {
+        labels.set(name.toLowerCase(), name);
+      }
+    }
+  }
+  return {
+    priority: rank ? { rank, name: PRIORITY_NAMES[rank - 1] } : null,
+    projects: [...projects].sort(),
+    labels: [...labels.values()].sort((a, b) => a.localeCompare(b)),
+  };
+}
+
 /**
  * Why a task is where it is, as short lines.
  *
@@ -557,5 +594,6 @@ module.exports = {
   sortLane,
   lanes,
   reasonsOf,
+  rollup,
   now,
 };

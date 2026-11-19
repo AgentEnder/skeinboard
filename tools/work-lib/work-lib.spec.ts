@@ -598,6 +598,26 @@ console.log('\nchanges requested: whose turn');
   );
 }
 
+console.log('\nrolling refs up onto the task');
+{
+  const roll = store.rollup({
+    refs: [
+      { ref: 'github:o/r#1', kind: 'issue', labels: ['type: bug', 'scope: core', 'priority: medium'] },
+      { ref: 'linear:A-1', kind: 'issue', priority: 2, project: 'Caching', labels: ['Scope: Core', 'customer'] },
+      { ref: 'github:o/r#9', kind: 'issue', beyond: true, labels: ['priority: critical', 'not-mine'] },
+    ],
+  });
+  check('priority is the most pressing any ref carries', roll.priority, { rank: 2, name: 'high' });
+  check('a priority label is not repeated as a label', roll.labels, ['customer', 'scope: core', 'type: bug']);
+  check('projects come from linear', roll.projects, ['Caching']);
+  check('a task with nothing to say has no priority', store.rollup({ refs: [] }).priority, null);
+  check(
+    'a github priority label counts when linear says nothing',
+    store.rollup({ refs: [{ ref: 'github:o/r#1', labels: ['priority: low'] }] }).priority,
+    { rank: 4, name: 'low' }
+  );
+}
+
 console.log('\nfinished issues');
 {
   const gh = (state: string) => ({ ref: 'github:o/r#9', kind: 'issue', state });
