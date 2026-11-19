@@ -1,0 +1,29 @@
+{
+  "name": "work-board",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A correlated board over the GitHub issues, Linear tickets and pull requests that make up one job.",
+  "bin": {
+    "work": "tools/work",
+    "work-scan": "tools/work-scan",
+    "work-ui": "tools/work-ui"
+  },
+  "scripts": {
+    "build": "tools/build-board",
+    "watch": "tools/build-board --watch",
+    "test": "tsx tools/work-lib/work-lib.spec.ts && tsx tools/work.spec.ts && tsx tools/work-ui.spec.ts",
+    "format": "oxfmt tools"
+  },
+  "dependencies": {
+    "yaml": "^2.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "esbuild": "^0.25.0",
+    "oxfmt": "^0.1.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tsx": "^4.19.0"
+  }
+}

@@ -1,0 +1,385 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * work-ui — a local board over the task store.
+ *
+ * The store is the source of truth and this process holds no state of its own:
+ * every request re-reads the files, and a filesystem watcher pushes one
+ * `invalidate` event when they change so an open tab refetches. That is why a
+ * skill writing a record shows up in the browser a moment later with nothing
+ * wired between them.
+ */
+
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const crypto = require('crypto');
+const { execFile } = require('child_process');
+
+const store = require('./work-lib/store');
+const { board } = require('./work-lib/board');
+const herdrLib = require('./work-lib/herdr');
+
+const PAGE = path.join(__dirname, 'work-lib', 'board.html');
+const BUNDLE = path.join(__dirname, 'work-lib', 'generated', 'board.js');
+const DEBOUNCE_MS = 250;
+
+/** The actions a card can queue. Both need a shell, so neither runs here. */
+const ACTIONS = ['work', 'rebase'];
+
+/** A floor on `--rescan`, so a typo cannot hammer the GitHub API in a loop. */
+const RESCAN_FLOOR_S = 60;
+
+const WORK_CLI = path.join(__dirname, 'work');
+
+/**
+ * Probed once at boot, not per request.
+ *
+ * The probe shells out, and a board that re-ran it on every refetch would pay a
+ * subprocess for a fact that changes when herdr restarts.
+ */
+let herdrUp = false;
+
+/**
+ * A per-run token, because binding loopback is not by itself authorization —
+ * every other process on this machine can reach 127.0.0.1, and this server can
+ * change a record's status.
+ */
+const TOKEN = crypto.randomBytes(16).toString('hex');
+
+function flags(argv) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (!a.startsWith('--')) {
+      out._.push(a);
+      continue;
+    }
+    const eq = a.indexOf('=');
+    if (eq > 0) out[a.slice(2, eq)] = a.slice(eq + 1);
+    else {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('--')) out[a.slice(2)] = true;
+      else {
+        out[a.slice(2)] = next;
+        i++;
+      }
+    }
+  }
+  return out;
+}
+
+const f = flags(process.argv.slice(2));
+if (f.help || f.h) {
+  console.log(`work-ui — the correlated board, served on 127.0.0.1.
+
+  --port N       bind this port (default: a free one)
+  --open         open a browser at the tokened URL
+  --scan         run work-scan once before serving
+  --rescan N     re-scan every N seconds (min ${RESCAN_FLOOR_S})
+  --no-spawn     never open herdr tabs, even when herdr is running
+
+Reads ${store.TASKS} (NX_WORK_DIR) and watches it for changes.`);
+  process.exit(0);
+}
+
+// --- sse -------------------------------------------------------------------
+
+const clients = new Set();
+
+function broadcast(event, data) {
+  const frame = `event: ${event}\ndata: ${JSON.stringify(data ?? {})}\n\n`;
+  for (const res of clients) {
+    try {
+      res.write(frame);
+    } catch {
+      clients.delete(res);
+    }
+  }
+}
+
+let timer = null;
+function watchStore() {
+  store.ensureDirs();
+  const fire = () => {
+    clearTimeout(timer);
+    // Coalesce a burst. A scan rewrites many records back to back and one
+    // refetch covers all of them; firing per file would stampede the tab.
+    timer = setTimeout(() => broadcast('invalidate', { at: new Date().toISOString() }), DEBOUNCE_MS);
+  };
+  try {
+    fs.watch(store.TASKS, { recursive: true }, fire);
+  } catch {
+    // Recursive watch is unavailable on some filesystems; a flat watch still
+    // covers the live directory, which is where every change a board cares
+    // about lands.
+    fs.watch(store.TASKS, fire);
+  }
+}
+
+// --- http ------------------------------------------------------------------
+
+function send(res, code, body, type = 'application/json') {
+  const payload = type === 'application/json' ? JSON.stringify(body) : body;
+  res.writeHead(code, {
+    'content-type': type,
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  res.end(payload);
+}
+
+function authorized(url, req) {
+  const t = url.searchParams.get('t') ?? req.headers['x-work-token'];
+  return t === TOKEN;
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (c) => {
+      raw += c;
+      if (raw.length > 1e6) reject(new Error('body too large'));
+    });
+    req.on('end', () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (err) {
+        reject(err);
+      }
+    });
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1');
+
+  // A browser page can be navigated to by any site, so a cross-origin form POST
+  // would otherwise ride the token in the URL. Pin the Host header too.
+  const host = req.headers.host ?? '';
+  if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) {
+    return send(res, 403, { error: 'bad host' });
+  }
+
+  if (url.pathname === '/' ) {
+    if (!authorized(url, req)) return send(res, 403, 'forbidden — use the tokened URL', 'text/plain');
+    let html;
+    try {
+      html = fs.readFileSync(PAGE, 'utf-8');
+    } catch {
+      return send(res, 500, 'board.html is missing beside work-ui', 'text/plain');
+    }
+    // replaceAll, because the page carries the token twice: once for the
+    // script and once on the bundle's URL. A single replace leaves the bundle
+    // requesting the literal placeholder, which 403s into a blank board.
+    return send(res, 200, html.replaceAll('__TOKEN__', () => TOKEN), 'text/html; charset=utf-8');
+  }
+
+  if (!authorized(url, req)) return send(res, 403, { error: 'forbidden' });
+
+  if (url.pathname === '/board.js') {
+    let js;
+    try {
+      js = fs.readFileSync(BUNDLE, 'utf-8');
+    } catch {
+      return send(res, 500, '// run .claude/tools/build-board', 'application/javascript');
+    }
+    return send(res, 200, js, 'application/javascript; charset=utf-8');
+  }
+
+  if (url.pathname === '/api/board') {
+    return send(res, 200, board({ scan: scanState(), actions: ACTIONS, herdrUp }));
+  }
+
+  if (url.pathname === '/events') {
+    res.writeHead(200, {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-store',
+      connection: 'keep-alive',
+    });
+    res.write('retry: 2000\n\n');
+    clients.add(res);
+    req.on('close', () => clients.delete(res));
+    return;
+  }
+
+  if (url.pathname === '/api/status' && req.method === 'POST') {
+    const { id, status, note } = await readJson(req);
+    if (!store.STATUSES.includes(status)) return send(res, 400, { error: 'unknown status' });
+    const rec = store.read(id);
+    if (!rec?.front) return send(res, 404, { error: 'no such task' });
+    rec.front.status = status;
+    if (note) rec.front.note = note;
+    rec.front.updated = store.now();
+    store.write(id, rec.front, rec.body);
+    return send(res, 200, { ok: true, id, status });
+  }
+
+  if (url.pathname === '/api/scan' && req.method === 'POST') {
+    try {
+      const { output, skipped } = await runScan('button');
+      return send(res, 200, { ok: true, skipped: Boolean(skipped), output });
+    } catch (err) {
+      return send(res, 500, { error: err.message });
+    }
+  }
+
+  /**
+   * Queue an action against a task. The handler records the ask and nothing
+   * more: this port is reachable by every process on the machine, so shelling
+   * out to git or spawning an agent from here would hand those to any of them.
+   * A drainer the user started picks the request up.
+   */
+  if (url.pathname === '/api/request' && req.method === 'POST') {
+    const { id, action } = await readJson(req);
+    if (action && !ACTIONS.includes(action)) {
+      return send(res, 400, { error: `unknown action ${action}` });
+    }
+    const rec = store.read(id);
+    if (!rec?.front) return send(res, 404, { error: 'no such task' });
+    if (action) rec.front.request = { action, at: store.now(), by: 'board' };
+    else delete rec.front.request;
+    rec.front.updated = store.now();
+    store.write(id, rec.front, rec.body);
+    return send(res, 200, { ok: true, id, action: action ?? null });
+  }
+
+  /**
+   * Open a herdr tab on a task, or jump to the one it already has.
+   *
+   * Both shell out to `work`, which validates the task id against the store
+   * before anything reaches herdr, and builds the agent's prompt from a fixed
+   * template per action. Nothing a caller sends becomes a command.
+   */
+  if (url.pathname === '/api/spawn' && req.method === 'POST') {
+    if (!herdrUp) return send(res, 409, { error: 'herdr is not running' });
+    const { id, action } = await readJson(req);
+    if (!herdrLib.ACTIONS.includes(action)) {
+      return send(res, 400, { error: `unknown action ${action}` });
+    }
+    if (!herdrLib.isTaskId(id)) return send(res, 400, { error: 'not a task id' });
+    try {
+      const out = await runWork(['spawn', id, '--action', action]);
+      return send(res, 200, { ok: true, id, action, output: out });
+    } catch (err) {
+      return send(res, 500, { error: err.message });
+    }
+  }
+
+  if (url.pathname === '/api/focus' && req.method === 'POST') {
+    if (!herdrUp) return send(res, 409, { error: 'herdr is not running' });
+    const { id } = await readJson(req);
+    if (!herdrLib.isTaskId(id)) return send(res, 400, { error: 'not a task id' });
+    try {
+      return send(res, 200, { ok: true, output: await runWork(['focus', id]) });
+    } catch (err) {
+      return send(res, 500, { error: err.message });
+    }
+  }
+
+  return send(res, 404, { error: 'not found' });
+});
+
+function runWork(args) {
+  return new Promise((resolve, reject) => {
+    execFile(WORK_CLI, args, { maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) =>
+      err ? reject(new Error(stderr?.trim() || err.message)) : resolve(stdout.trim())
+    );
+  });
+}
+
+// --- scan ------------------------------------------------------------------
+
+const scan = { at: null, ok: null, error: null, summary: null, running: false };
+
+const scanState = () => ({ ...scan });
+
+function execScan() {
+  return new Promise((resolve, reject) => {
+    execFile(
+      path.join(__dirname, 'work-scan'),
+      [],
+      { maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout, stderr) =>
+        err ? reject(new Error(stderr?.trim() || err.message)) : resolve(stdout.trim())
+    );
+  });
+}
+
+/**
+ * Run a sweep, at most one at a time.
+ *
+ * The scan events are not redundant with `invalidate`. A sweep that finds
+ * nothing writes no files, so the watcher stays quiet and the board would go on
+ * claiming it last scanned an hour ago. These say the check happened.
+ */
+async function runScan(trigger) {
+  if (scan.running) return { skipped: true };
+  scan.running = true;
+  broadcast('scan', { ...scanState(), trigger });
+  try {
+    const out = await execScan();
+    Object.assign(scan, {
+      at: new Date().toISOString(),
+      ok: true,
+      error: null,
+      summary: out.split('\n').filter(Boolean).pop() ?? '',
+    });
+    return { output: out };
+  } catch (err) {
+    Object.assign(scan, {
+      at: new Date().toISOString(),
+      ok: false,
+      error: err.message,
+    });
+    throw err;
+  } finally {
+    scan.running = false;
+    broadcast('scan', scanState());
+  }
+}
+
+async function main() {
+  if (f.scan) {
+    process.stdout.write('scanning first...\n');
+    try {
+      const { output } = await runScan('startup');
+      console.log(output);
+    } catch (err) {
+      console.error(`scan failed, serving what is on disk: ${err.message}`);
+    }
+  }
+
+  let every = 0;
+  if (f.rescan) {
+    every = Math.max(RESCAN_FLOOR_S, Number(f.rescan) || 300);
+    setInterval(() => {
+      runScan('timer').catch(() => {
+        // The failure is already on `scan.error` and on its way to the board.
+      });
+    }, every * 1000);
+  }
+
+  herdrUp = f['no-spawn'] ? false : herdrLib.available();
+
+  watchStore();
+  const port = Number(f.port ?? 0);
+  server.listen(port, '127.0.0.1', () => {
+    const { port: bound } = server.address();
+    const url = `http://127.0.0.1:${bound}/?t=${TOKEN}`;
+    console.log(`work board  ${url}`);
+    console.log(`watching     ${store.TASKS}`);
+    if (every) console.log(`re-scanning  every ${every}s`);
+    console.log(
+      herdrUp ? 'herdr        tabs can be opened from a card' : 'herdr        not available'
+    );
+    console.log('ctrl-c to stop');
+    if (f.open) execFile('open', [url], () => {});
+  });
+}
+
+main().catch((err) => {
+  console.error(`work-ui: ${err.message}`);
+  process.exit(1);
+});

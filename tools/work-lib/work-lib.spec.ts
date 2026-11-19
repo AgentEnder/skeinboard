@@ -1,0 +1,622 @@
+/**
+ * Unit tests for the work store's real logic: ref classification, correlation,
+ * reconciliation, and the derived board lanes.
+ * Run: npx tsx .claude/tools/work-lib/work-lib.spec.ts
+ */
+const refs = require('./refs');
+const store = require('./store');
+const reconcile = require('./reconcile');
+
+let failures = 0;
+function check(label: string, actual: unknown, expected: unknown) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a !== e) {
+    failures++;
+    console.log(`  FAIL ${label}\n    expected ${e}\n    actual   ${a}`);
+  } else console.log(`  ok   ${label}`);
+}
+
+const pr = (ref: string, over: Record<string, unknown> = {}) => ({
+  ref,
+  kind: 'pr',
+  state: 'open',
+  ...over,
+});
+const issue = (ref: string, over: Record<string, unknown> = {}) => ({
+  ref,
+  kind: 'issue',
+  state: 'open',
+  ...over,
+});
+const front = (over: Record<string, unknown> = {}) => ({
+  id: 't-x',
+  status: 'pr-open',
+  refs: [],
+  ...over,
+});
+
+console.log('refOfUrl');
+check(
+  'a pull URL is a pr',
+  refs.refOfUrl('https://github.com/nrwl/nx/pull/37730'),
+  {
+    ref: 'github:nrwl/nx#37730',
+    kind: 'pr',
+    url: 'https://github.com/nrwl/nx/pull/37730',
+  }
+);
+check(
+  'an issues URL is an issue',
+  refs.refOfUrl('https://github.com/nrwl/nx/issues/36629')?.kind,
+  'issue'
+);
+check(
+  'a linear URL uppercases the key',
+  refs.refOfUrl('https://linear.app/nxdev/issue/nxc-4730/some-slug')?.ref,
+  'linear:NXC-4730'
+);
+check(
+  'a discussion is not a ref',
+  refs.refOfUrl('https://github.com/nrwl/nx/discussions/12'),
+  null
+);
+check(
+  'a random URL is not a ref',
+  refs.refOfUrl('https://example.com/x'),
+  null
+);
+check('a non-string is not a ref', refs.refOfUrl(undefined), null);
+
+console.log('\nparseRef');
+check('splits adapter and id', refs.parseRef('github:nrwl/nx#36629'), {
+  adapter: 'github',
+  id: 'nrwl/nx#36629',
+});
+check('rejects an unknown adapter', refs.parseRef('jira:ABC-1'), null);
+check('rejects a bare id', refs.parseRef('nrwl/nx#1'), null);
+
+console.log('\nanchorRef and taskIdOf');
+check(
+  'an issue anchors over a pr',
+  refs.anchorRef([pr('github:nrwl/nx#37730'), issue('github:nrwl/nx#36629')]),
+  'github:nrwl/nx#36629'
+);
+check(
+  'order does not change the anchor',
+  refs.anchorRef([issue('linear:NXC-4730'), issue('github:nrwl/nx#36629')]),
+  refs.anchorRef([issue('github:nrwl/nx#36629'), issue('linear:NXC-4730')])
+);
+check(
+  'a pr-only task still anchors',
+  refs.anchorRef([pr('github:nrwl/nx#37730')]),
+  'github:nrwl/nx#37730'
+);
+check(
+  'task id slugs the anchor',
+  refs.taskIdOf([issue('github:nrwl/nx#36629')]),
+  't-nrwl-nx-36629'
+);
+check(
+  'linear task id',
+  refs.taskIdOf([issue('linear:NXC-4730')]),
+  't-nxc-4730'
+);
+
+console.log('\ncorrelate');
+check(
+  'an unlinked pair stays two components',
+  refs.correlate(['github:nrwl/nx#1', 'github:nrwl/nx#2'], []),
+  [['github:nrwl/nx#1'], ['github:nrwl/nx#2']]
+);
+check(
+  'one edge fuses two refs',
+  refs.correlate(
+    ['github:nrwl/nx#1', 'github:nrwl/nx#2'],
+    [['github:nrwl/nx#1', 'github:nrwl/nx#2']]
+  ),
+  [['github:nrwl/nx#1', 'github:nrwl/nx#2']]
+);
+check(
+  'a chain fuses transitively — 3 tickets and 2 issues are one task',
+  refs.correlate(
+    ['linear:A-1', 'linear:A-2', 'linear:A-3', 'github:o/r#1', 'github:o/r#2'],
+    [
+      ['linear:A-1', 'github:o/r#1'],
+      ['linear:A-2', 'github:o/r#1'],
+      ['linear:A-3', 'github:o/r#2'],
+      ['github:o/r#1', 'github:o/r#2'],
+    ]
+  ).length,
+  1
+);
+check(
+  'an edge to an unscanned ref still joins it',
+  refs.correlate(['github:o/r#1'], [['github:o/r#1', 'github:o/r#99']]),
+  [['github:o/r#1', 'github:o/r#99']]
+);
+check(
+  'case differences do not split a component',
+  refs.correlate(['linear:NXC-1'], [['linear:nxc-1', 'github:o/r#5']]).length,
+  1
+);
+
+console.log('\nlaneOf');
+check(
+  'a conflicting pr is yours',
+  store.laneOf(
+    front({ refs: [pr('github:o/r#1', { mergeable: 'CONFLICTING' })] })
+  ),
+  'mine'
+);
+check(
+  'a behind pr is yours',
+  store.laneOf(
+    front({ refs: [pr('github:o/r#1', { mergeStateStatus: 'BEHIND' })] })
+  ),
+  'mine'
+);
+check(
+  'a red pr is yours',
+  store.laneOf(front({ refs: [pr('github:o/r#1', { ci: 'failing' })] })),
+  'mine'
+);
+check(
+  'changes requested is yours',
+  store.laneOf(
+    front({
+      refs: [pr('github:o/r#1', { reviewDecision: 'CHANGES_REQUESTED' })],
+    })
+  ),
+  'mine'
+);
+check(
+  'an approved pr is yours to land',
+  store.laneOf(
+    front({ refs: [pr('github:o/r#1', { reviewDecision: 'APPROVED' })] })
+  ),
+  'mine'
+);
+check(
+  'needs-input is yours',
+  store.laneOf(front({ status: 'needs-input' })),
+  'mine'
+);
+check(
+  'a failed agent is yours',
+  store.laneOf(front({ status: 'failed' })),
+  'mine'
+);
+check(
+  'pending ci is in flight',
+  store.laneOf(front({ refs: [pr('github:o/r#1', { ci: 'pending' })] })),
+  'active'
+);
+check(
+  'a running agent is in flight',
+  store.laneOf(front({ status: 'running' })),
+  'active'
+);
+check(
+  'a green unreviewed pr waits on a reviewer',
+  store.laneOf(front({ refs: [pr('github:o/r#1', { ci: 'passing' })] })),
+  'review'
+);
+check(
+  'a triaged task with no pr is a todo',
+  store.laneOf(front({ status: 'triaged' })),
+  'todo'
+);
+check(
+  'a terminal status is done',
+  store.laneOf(front({ status: 'done' })),
+  'done'
+);
+check(
+  'a merged pr with a closed issue is done',
+  store.laneOf(
+    front({
+      refs: [
+        pr('github:o/r#1', { state: 'merged' }),
+        issue('github:o/r#2', { state: 'closed' }),
+      ],
+    })
+  ),
+  'done'
+);
+check(
+  'red beats pending — the worst answer wins',
+  store.laneOf(
+    front({
+      refs: [
+        pr('github:o/r#1', { ci: 'pending' }),
+        pr('github:o/r#2', { ci: 'failing' }),
+      ],
+    })
+  ),
+  'mine'
+);
+check('a broken record is its own lane', store.laneOf(null), 'broken');
+
+console.log('\nurgencyOf and sortLane');
+check(
+  'an idling agent outranks an approved pr',
+  store.urgencyOf(front({ status: 'needs-input' })) <
+    store.urgencyOf(
+      front({ refs: [pr('github:o/r#1', { reviewDecision: 'APPROVED' })] })
+    ),
+  true
+);
+check(
+  'an approved pr outranks a conflict',
+  store.urgencyOf(
+    front({ refs: [pr('github:o/r#1', { reviewDecision: 'APPROVED' })] })
+  ) <
+    store.urgencyOf(
+      front({ refs: [pr('github:o/r#2', { mergeable: 'CONFLICTING' })] })
+    ),
+  true
+);
+check(
+  'mine sorts by urgency, not by recency',
+  store
+    .sortLane('mine', [
+      {
+        id: 'stale-conflict',
+        front: front({
+          updated: '2026-11-18T00:00:00Z',
+          refs: [pr('github:o/r#1', { mergeable: 'CONFLICTING' })],
+        }),
+      },
+      {
+        id: 'old-idle',
+        front: front({
+          status: 'needs-input',
+          updated: '2026-01-01T00:00:00Z',
+        }),
+      },
+    ])
+    .map((r: any) => r.id)
+    .join(','),
+  'old-idle,stale-conflict'
+);
+check(
+  'review sorts oldest first — the ignored pr rises',
+  store
+    .sortLane('review', [
+      { id: 'fresh', front: front({ updated: '2026-11-18T00:00:00Z' }) },
+      { id: 'ignored', front: front({ updated: '2026-10-01T00:00:00Z' }) },
+    ])
+    .map((r: any) => r.id)
+    .join(','),
+  'ignored,fresh'
+);
+check(
+  'todo leads with the clearest fix',
+  store
+    .sortLane('todo', [
+      { id: 'low', front: front({ confidence: 'low' }) },
+      { id: 'high', front: front({ confidence: 'high' }) },
+    ])
+    .map((r: any) => r.id)
+    .join(','),
+  'high,low'
+);
+check(
+  'lanes groups every record and keeps every lane present',
+  Object.keys(
+    store.lanes([
+      { id: 'a', front: front({ status: 'triaged' }) },
+      { id: 'b', front: front({ status: 'running' }) },
+    ])
+  ).join(','),
+  store.LANES.join(',')
+);
+
+console.log('\nreasonsOf');
+check(
+  'names the pr and the problem',
+  store.reasonsOf(
+    front({
+      refs: [
+        pr('github:nrwl/nx#37730', {
+          mergeStateStatus: 'BEHIND',
+          ci: 'failing',
+        }),
+      ],
+    })
+  ),
+  ['nrwl/nx#37730 is behind its base', 'nrwl/nx#37730 CI is red']
+);
+
+console.log('\nreconcile.plan');
+const existing = [
+  {
+    id: 't-a',
+    front: { id: 't-a', created: '2026-01-01', refs: [issue('github:o/r#1')] },
+  },
+  {
+    id: 't-b',
+    front: { id: 't-b', created: '2026-02-01', refs: [pr('github:o/r#2')] },
+  },
+];
+check(
+  'an unseen component is created',
+  reconcile
+    .plan([[issue('github:o/r#9')]], existing)
+    .create.map((c: any) => c.id),
+  ['t-nrwl-nx-9'.replace('nrwl-nx', 'o-r')]
+);
+check(
+  'a known component updates in place and keeps its id',
+  reconcile
+    .plan([[issue('github:o/r#1'), pr('github:o/r#3')]], existing)
+    .update.map((u: any) => u.id),
+  ['t-a']
+);
+const spanning = reconcile.plan(
+  [[issue('github:o/r#1'), pr('github:o/r#2')]],
+  existing
+);
+check(
+  'a component spanning two tasks keeps the older',
+  spanning.update.map((u: any) => u.id),
+  ['t-a']
+);
+check(
+  'and folds the newer into it',
+  spanning.merge.map((m: any) => `${m.from}->${m.into}`),
+  ['t-b->t-a']
+);
+
+console.log('\nreconcile.mergeRefs');
+check(
+  'scanned state wins over stored',
+  reconcile.mergeRefs(
+    [pr('github:o/r#1', { ci: 'passing' })],
+    [pr('github:o/r#1', { ci: 'failing' })]
+  )[0].ci,
+  'failing'
+);
+check(
+  'stored fields the scan omits survive',
+  reconcile.mergeRefs(
+    [pr('github:o/r#1', { title: 'kept' })],
+    [pr('github:o/r#1', { ci: 'failing' })]
+  )[0].title,
+  'kept'
+);
+check(
+  'a stored ref the scan never saw is not dropped',
+  reconcile
+    .mergeRefs([pr('github:o/r#8')], [issue('github:o/r#1')])
+    .map((r: any) => r.ref),
+  ['github:o/r#1', 'github:o/r#8']
+);
+check(
+  'issues sort before prs',
+  reconcile
+    .mergeRefs([], [pr('github:o/r#2'), issue('github:o/r#1')])
+    .map((r: any) => r.kind),
+  ['issue', 'pr']
+);
+
+// --- provider response shapes -------------------------------------------
+// These cover the parsing without a token or a round trip, which is the only
+// way the Linear half gets exercised on a machine with no LINEAR_TOKEN.
+const scan = require('../work-scan');
+
+console.log('\nparseGithub');
+const ghFixture = {
+  issues: {
+    nodes: [
+      {
+        url: 'https://github.com/nrwl/nx/issues/36629',
+        title: 'a bug',
+        state: 'OPEN',
+        labels: { nodes: [{ name: 'type: bug' }] },
+      },
+      null,
+      { title: 'no url, skipped' },
+    ],
+  },
+  prs: {
+    nodes: [
+      {
+        url: 'https://github.com/nrwl/nx/pull/37730',
+        title: 'the fix',
+        state: 'OPEN',
+        isDraft: true,
+        mergeable: 'MERGEABLE',
+        mergeStateStatus: 'BEHIND',
+        reviewDecision: 'REVIEW_REQUIRED',
+        headRefName: 'fix/x',
+        baseRefName: 'master',
+        closingIssuesReferences: {
+          nodes: [{ url: 'https://github.com/nrwl/nx/issues/36629' }],
+        },
+        commits: {
+          nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }],
+        },
+      },
+    ],
+  },
+};
+const gh = scan.parseGithub(ghFixture);
+check('skips null and url-less nodes', gh.items.length, 2);
+check('a draft pr reads as draft, not open', gh.items[1].state, 'draft');
+check('carries mergeStateStatus', gh.items[1].mergeStateStatus, 'BEHIND');
+check('maps FAILURE to failing', gh.items[1].ci, 'failing');
+check('a closing reference becomes an edge', gh.edges, [
+  ['github:nrwl/nx#37730', 'github:nrwl/nx#36629'],
+]);
+check('an empty response yields nothing', scan.parseGithub({}), {
+  items: [],
+  edges: [],
+});
+check(
+  'a pr with no checks is none, not failing',
+  scan.parseGithub({
+    prs: {
+      nodes: [{ url: 'https://github.com/o/r/pull/1', commits: { nodes: [] } }],
+    },
+  }).items[0].ci,
+  'none'
+);
+
+console.log('\nparseLinear');
+const linFixture = {
+  data: {
+    viewer: {
+      assignedIssues: {
+        nodes: [
+          {
+            identifier: 'NXC-4730',
+            title: 'ticket title',
+            url: 'https://linear.app/nxdev/issue/NXC-4730/slug',
+            state: { name: 'In Review', type: 'started' },
+            attachments: {
+              nodes: [
+                { url: 'https://github.com/nrwl/nx/pull/37730' },
+                { url: 'https://nrwl.slack.com/archives/C123/p456' },
+                null,
+              ],
+            },
+          },
+          { identifier: null },
+        ],
+      },
+    },
+  },
+};
+const lin = scan.parseLinear(linFixture);
+check('reads the ticket', lin.items.length, 1);
+check('ref is the linear key', lin.items[0].ref, 'linear:NXC-4730');
+check('state is the human name', lin.items[0].state, 'In Review');
+check('an attached pr becomes an edge', lin.edges, [
+  ['linear:NXC-4730', 'github:nrwl/nx#37730'],
+]);
+check('a slack attachment is not an edge', lin.edges.length, 1);
+check('an empty response yields nothing', scan.parseLinear({}), {
+  items: [],
+  edges: [],
+});
+
+console.log('\nlinearToken');
+check('no variable is absent', scan.linearToken({}).state, 'absent');
+check(
+  'an unresolved ref is its own state',
+  scan.linearToken({ LINEAR_TOKEN: 'secret://op/x' }).state,
+  'unresolved'
+);
+check(
+  'a real value is present',
+  scan.linearToken({ LINEAR_TOKEN: 'lin_api_x' }).state,
+  'present'
+);
+
+console.log('\nchangedFront');
+const refA = { ref: 'github:o/r#1', kind: 'pr', state: 'open', ci: 'passing' };
+check(
+  'an identical sweep is not a change',
+  scan.changedFront(
+    { title: 'x', refs: [refA] },
+    { title: 'x', refs: [{ ...refA }] }
+  ),
+  false
+);
+check(
+  'a ci flip is a change',
+  scan.changedFront(
+    { title: 'x', refs: [refA] },
+    { title: 'x', refs: [{ ...refA, ci: 'failing' }] }
+  ),
+  true
+);
+check(
+  'a new ref is a change',
+  scan.changedFront(
+    { title: 'x', refs: [refA] },
+    { title: 'x', refs: [refA, { ref: 'linear:A-1', kind: 'issue' }] }
+  ),
+  true
+);
+check(
+  'a title arriving is a change',
+  scan.changedFront({ title: '', refs: [] }, { title: 'now known', refs: [] }),
+  true
+);
+check(
+  'an unrelated field is not',
+  scan.changedFront(
+    { title: 'x', refs: [], confidence: 'high' },
+    { title: 'x', refs: [], confidence: 'high' }
+  ),
+  false
+);
+check(
+  'a status move is a change, or the record never gets written',
+  scan.changedFront(
+    { title: 'x', refs: [], status: 'triaged' },
+    { title: 'x', refs: [], status: 'pr-open' }
+  ),
+  true
+);
+
+console.log('\nimpliedStatus');
+const openPr = { ref: 'github:o/r#1', kind: 'pr', state: 'open' };
+check(
+  'a new task with an open pr is pr-open, not triaged',
+  scan.impliedStatus(null, [openPr]),
+  'pr-open'
+);
+check(
+  'a new task with only an issue stays triaged',
+  scan.impliedStatus(null, [
+    { ref: 'github:o/r#2', kind: 'issue', state: 'open' },
+  ]),
+  'triaged'
+);
+check(
+  'an unclaimed record advances when a pr shows up',
+  scan.impliedStatus({ status: 'triaged' }, [openPr]),
+  'pr-open'
+);
+check(
+  'a lifecycle an agent owns is never overwritten',
+  scan.impliedStatus({ status: 'running' }, [openPr]),
+  'running'
+);
+check(
+  'nor is a terminal one',
+  scan.impliedStatus({ status: 'dismissed' }, [openPr]),
+  'dismissed'
+);
+check(
+  'a merged pr does not imply anything — closing is a human call',
+  scan.impliedStatus({ status: 'triaged' }, [{ ...openPr, state: 'merged' }]),
+  'triaged'
+);
+
+console.log('\nend to end: a ticket, two issues and a pr become one task');
+const all = {
+  items: [
+    ...scan.parseGithub(ghFixture).items,
+    ...scan.parseLinear(linFixture).items,
+  ],
+  edges: [
+    ...scan.parseGithub(ghFixture).edges,
+    ...scan.parseLinear(linFixture).edges,
+  ],
+};
+check(
+  'three refs, one component',
+  refs.correlate(
+    all.items.map((i: any) => i.ref),
+    all.edges
+  ).length,
+  1
+);
+
+console.log(failures ? `\n${failures} FAILURE(S)` : '\nall green');
+process.exit(failures ? 1 : 0);

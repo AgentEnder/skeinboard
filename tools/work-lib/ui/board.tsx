@@ -1,0 +1,801 @@
+import { createRoot } from 'react-dom/client';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Chest, LANE_ICON, Note, Reticle, Triforce } from './icons';
+
+// ---------------------------------------------------------------------------
+// model
+// ---------------------------------------------------------------------------
+
+const COLUMNS = ['todo', 'active', 'mine', 'review'] as const;
+type Lane = (typeof COLUMNS)[number];
+
+const HEADING: Record<Lane, string> = {
+  todo: 'to start',
+  active: 'in motion',
+  mine: 'your move',
+  review: 'in review',
+};
+
+const HINT: Record<Lane, string> = {
+  todo: 'nothing opened yet',
+  active: 'an agent or CI is working',
+  mine: 'hey! listen!',
+  review: 'not your move',
+};
+
+const EMPTY: Record<Lane, string> = {
+  todo: 'all collected',
+  active: 'nothing running',
+  mine: 'nothing needs you',
+  review: 'no PRs out for review',
+};
+
+type Ref = {
+  ref: string;
+  kind: 'pr' | 'issue';
+  provider: 'github' | 'linear';
+  label: string;
+  url: string | null;
+  title: string | null;
+  state: string | null;
+  ci: string | null;
+  mergeable: string | null;
+  mergeStateStatus: string | null;
+  reviewDecision: string | null;
+  unresolved: boolean;
+};
+
+type Herdr = {
+  tabId?: string;
+  paneId?: string;
+  agent?: string;
+  action?: string;
+  label?: string;
+  startedAt?: string;
+  status?: string | null;
+};
+
+type Task = {
+  id: string;
+  title: string;
+  status: string | null;
+  lane: Lane | 'done' | 'broken';
+  reasons: string[];
+  confidence: string | null;
+  branch: string | null;
+  sessionUrl: string | null;
+  request: { action: string; at: string } | null;
+  herdr: Herdr | null;
+  startedAt: string | null;
+  updated: string | null;
+  issues: Ref[];
+  prs: Ref[];
+  file: string;
+};
+
+type Scan = {
+  at: string | null;
+  ok: boolean | null;
+  error: string | null;
+  summary: string | null;
+  running: boolean;
+} | null;
+
+type Board = {
+  statuses: string[];
+  scan: Scan;
+  counts: Record<string, number>;
+  groups: Record<string, Task[]>;
+  herdr: { available: boolean };
+};
+
+const TOKEN = (window as any).__WORK_TOKEN__ as string;
+
+const api = (p: string, init?: RequestInit) =>
+  fetch(p + (p.includes('?') ? '&' : '?') + 't=' + TOKEN, init).then((r) => r.json());
+
+const post = (p: string, body: unknown) =>
+  api(p, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+// ---------------------------------------------------------------------------
+// derived
+// ---------------------------------------------------------------------------
+
+function rel(iso?: string | null) {
+  if (!iso) return '';
+  const secs = (Date.now() - Date.parse(iso)) / 1000;
+  if (!Number.isFinite(secs)) return '';
+  if (secs < 90) return 'now';
+  const mins = secs / 60;
+  if (mins < 60) return `${Math.round(mins)}m`;
+  if (mins < 1440) return `${Math.round(mins / 60)}h`;
+  return `${Math.round(mins / 1440)}d`;
+}
+
+const days = (iso?: string | null) =>
+  iso ? (Date.now() - Date.parse(iso)) / 86400000 : 0;
+
+const OPEN = (r: Ref) => r.state === 'open' || r.state === 'draft';
+
+const isStale = (r: Ref) =>
+  OPEN(r) &&
+  (r.mergeable === 'CONFLICTING' ||
+    r.mergeStateStatus === 'DIRTY' ||
+    r.mergeStateStatus === 'BEHIND');
+
+const needsRebase = (t: Task) => t.prs.some(isStale);
+
+function prState(r: Ref): [string, string] {
+  if (r.state === 'merged') return ['merged', 'good'];
+  if (r.state === 'closed') return ['closed', 'dim'];
+  if (r.mergeable === 'CONFLICTING' || r.mergeStateStatus === 'DIRTY') return ['conflicts', 'bad'];
+  if (r.mergeStateStatus === 'BEHIND') return ['behind', 'warn'];
+  if (r.reviewDecision === 'CHANGES_REQUESTED') return ['changes', 'bad'];
+  if (r.ci === 'failing') return ['ci red', 'bad'];
+  if (r.ci === 'pending') return ['ci ●', 'warn'];
+  if (r.reviewDecision === 'APPROVED') return ['approved', 'good'];
+  if (r.state === 'draft') return ['draft', 'dim'];
+  return ['open', 'dim'];
+}
+
+/** The clock each column cares about. A todo's stamp is only the last sweep. */
+function clockOf(t: Task, lane: Lane): [string, boolean] {
+  if (lane === 'active' && t.startedAt) return [`run ${rel(t.startedAt)}`, false];
+  if (lane === 'review') return [rel(t.updated), days(t.updated) >= 5];
+  if (lane === 'todo') return ['', false];
+  return [rel(t.updated), false];
+}
+
+/** Reasons name the full ref; the card's own rows already do. */
+function shorten(text: string, t: Task) {
+  let out = text;
+  for (const r of [...t.prs, ...t.issues]) {
+    if (r.provider === 'github') out = out.split(r.label).join(`#${r.label.split('#')[1]}`);
+  }
+  return out;
+}
+
+const haystack = (t: Task) =>
+  [t.title, t.id, t.status, ...[...t.issues, ...t.prs].map((r) => `${r.label} ${r.title ?? ''}`)]
+    .join(' ')
+    .toLowerCase();
+
+// ---------------------------------------------------------------------------
+// data
+// ---------------------------------------------------------------------------
+
+function useBoard() {
+  const [data, setData] = useState<Board | null>(null);
+  const [live, setLive] = useState(false);
+  const inFlight = useRef(false);
+
+  const load = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      setData(await api('/api/board'));
+    } finally {
+      inFlight.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const es = new EventSource(`/events?t=${TOKEN}`);
+    es.addEventListener('open', () => setLive(true));
+    es.addEventListener('error', () => setLive(false));
+    es.addEventListener('invalidate', () => load());
+    es.addEventListener('scan', (e) => {
+      // A sweep that changes nothing writes no files, so no invalidate follows.
+      // Without this the header would keep showing the previous sweep's age.
+      const scan = JSON.parse((e as MessageEvent).data) as Scan;
+      setData((d) => (d ? { ...d, scan } : d));
+      if (!scan?.running) load();
+    });
+    return () => es.close();
+  }, [load]);
+
+  return { data, live, load };
+}
+
+/** Ids whose rendered content just changed, so the card can say so. */
+function useFlash(data: Board | null) {
+  const seen = useRef(new Map<string, string>());
+  const [flash, setFlash] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!data) return;
+    const next = new Map<string, string>();
+    const changed = new Set<string>();
+    for (const lane of COLUMNS) {
+      for (const t of data.groups[lane] ?? []) {
+        const sig = JSON.stringify([t.status, t.reasons, t.request, t.herdr, t.prs, t.issues]);
+        next.set(t.id, sig);
+        const before = seen.current.get(t.id);
+        if (before !== undefined && before !== sig) changed.add(t.id);
+      }
+    }
+    seen.current = next;
+    if (!changed.size) return;
+    setFlash(changed);
+    const timer = setTimeout(() => setFlash(new Set()), 1100);
+    return () => clearTimeout(timer);
+  }, [data]);
+
+  return flash;
+}
+
+// ---------------------------------------------------------------------------
+// pieces
+// ---------------------------------------------------------------------------
+
+function RefRow({ r, lane }: { r: Ref; lane: Lane }) {
+  const kind = r.provider === 'linear' ? 'linear' : r.kind;
+  const label = r.provider === 'linear' ? 'linear' : r.kind === 'pr' ? 'pr' : 'issue';
+  const [txt, cls] = r.kind === 'pr' ? prState(r) : [r.state ?? '', 'dim'];
+  return (
+    <a className="ref" href={r.url ?? '#'} target="_blank" rel="noreferrer" title={r.title ?? ''}>
+      <span className={`k ${kind}`}>{label}</span>
+      <span className="id">{r.label}</span>
+      {lane !== 'todo' ? (
+        <span className="rt">{r.unresolved ? 'not in the last scan' : r.title ?? ''}</span>
+      ) : (
+        <span className="rt" />
+      )}
+      <span className={`st ${cls}`}>{txt}</span>
+    </a>
+  );
+}
+
+function AgentPip({ h }: { h: Herdr }) {
+  const state = h.status ?? 'gone';
+  const what = h.action ? `${h.action} agent` : 'agent';
+  const since = h.startedAt ? `, up ${rel(h.startedAt)}` : '';
+  const label =
+    state === 'blocked'
+      ? `${what} is blocked${since}`
+      : state === 'working'
+        ? `${what} is working${since}`
+        : state === 'idle'
+          ? `${what} went quiet — look at it, herdr cannot tell done from asking`
+          : `${what}'s pane is gone`;
+  return (
+    <span className={`pip ${state}`} title={label}>
+      <i />
+      {state}
+    </span>
+  );
+}
+
+type CardProps = {
+  t: Task;
+  lane: Lane;
+  statuses: string[];
+  selected: boolean;
+  flash: boolean;
+  canSpawn: boolean;
+  onSelect(): void;
+  onStatus(status: string): void;
+  onRequest(action: string | null): void;
+  onSpawn(action: string): void;
+  onFocus(): void;
+};
+
+function Card(props: CardProps) {
+  const { t, lane, statuses, selected, flash, canSpawn } = props;
+  const node = useRef<HTMLElement>(null);
+  const [clock, stale] = clockOf(t, lane);
+
+  useLayoutEffect(() => {
+    if (selected) node.current?.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
+
+  const label = (act: string, idle: string) => (t.request?.action === act ? 'cancel' : idle);
+  const live = Boolean(t.herdr?.status);
+  const workable = (lane === 'todo' || lane === 'mine') && !live;
+
+  return (
+    <article
+      ref={node}
+      className={`card${selected ? ' sel' : ''}${flash ? ' flash' : ''}`}
+      data-id={t.id}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('a, select, button')) return;
+        props.onSelect();
+      }}
+    >
+      {selected ? <Reticle /> : null}
+      <div className="ctop">
+        <h3 className="title">{t.title}</h3>
+        {clock ? <span className={`age${stale ? ' stale' : ''}`}>{clock}</span> : null}
+      </div>
+
+      {t.reasons.length ? (
+        <ul className="reasons">
+          {t.reasons.map((r) => (
+            <li key={r}>{shorten(r, t)}</li>
+          ))}
+        </ul>
+      ) : null}
+
+      <div className="refs">
+        {[...t.issues, ...t.prs].map((r) => (
+          <RefRow key={r.ref} r={r} lane={lane} />
+        ))}
+      </div>
+
+      <div className="foot">
+        <select
+          className="status"
+          value={t.status ?? ''}
+          title="status"
+          onChange={(e) => props.onStatus(e.target.value)}
+        >
+          {statuses.map((s) => (
+            <option key={s}>{s}</option>
+          ))}
+        </select>
+        {lane === 'todo' && t.confidence ? <span className="chip">{t.confidence}</span> : null}
+        {t.branch ? <span className="chip">{t.branch}</span> : null}
+        {t.request ? <span className="chip queued">queued: {t.request.action}</span> : null}
+        {t.herdr ? <AgentPip h={t.herdr} /> : null}
+        {t.sessionUrl ? (
+          <a className="chip" href={t.sessionUrl} target="_blank" rel="noreferrer">
+            session
+          </a>
+        ) : null}
+
+        <span className="act">
+          {t.herdr?.status ? (
+            <button className="gold" onClick={props.onFocus} title="bring its herdr tab to front">
+              focus
+            </button>
+          ) : null}
+          {needsRebase(t) ? (
+            <button
+              onClick={() => (canSpawn ? props.onSpawn('rebase') : props.onRequest(label('rebase', 'rebase') === 'cancel' ? null : 'rebase'))}
+              title={canSpawn ? 'open a herdr tab and rebase it' : 'queue a rebase for the drainer'}
+            >
+              {canSpawn ? 'rebase' : label('rebase', 'rebase')}
+            </button>
+          ) : null}
+          {workable ? (
+            <button
+              onClick={() => (canSpawn ? props.onSpawn('work') : props.onRequest(t.request?.action === 'work' ? null : 'work'))}
+              title={canSpawn ? 'open a herdr tab and work it' : 'queue this for an agent'}
+            >
+              {canSpawn ? 'work it' : label('work', 'work it')}
+            </button>
+          ) : null}
+        </span>
+      </div>
+    </article>
+  );
+}
+
+function Column({
+  lane,
+  tasks,
+  focused,
+  children,
+}: {
+  lane: Lane;
+  tasks: Task[];
+  focused: boolean;
+  children: React.ReactNode;
+}) {
+  const Icon = LANE_ICON[lane];
+  return (
+    <section className={`col${focused ? ' focused' : ''}`} data-lane={lane}>
+      <div className="chead">
+        <Icon size={18} className="licon" />
+        <h2 className="n64">{HEADING[lane]}</h2>
+        <span className="rupee">{tasks.length}</span>
+        <span className="hint">{HINT[lane]}</span>
+      </div>
+      <div className="stack">
+        {tasks.length ? children : <p className="empty">{EMPTY[lane]}</p>}
+      </div>
+    </section>
+  );
+}
+
+function ScanState({ scan }: { scan: Scan }) {
+  if (!scan) return <span className="scanstate" />;
+  if (scan.running) return <span className="scanstate busy">collecting…</span>;
+  if (scan.error) {
+    return (
+      <span className="scanstate err" title={scan.error}>
+        scan failed
+      </span>
+    );
+  }
+  if (scan.at) {
+    return (
+      <span className="scanstate" title={scan.summary ?? ''}>
+        scanned {rel(scan.at)}
+      </span>
+    );
+  }
+  return <span className="scanstate">not scanned</span>;
+}
+
+const KEYS: [string, string][] = [
+  ['j k', 'move down / up the column'],
+  ['h l', 'move between columns'],
+  ['1 – 4', 'jump to a column'],
+  ['enter', 'open the PR, or the issue if there is none'],
+  ['w', 'work it — opens a herdr tab, or queues it'],
+  ['b', 'rebase it'],
+  ['f', 'focus its herdr tab'],
+  ['c', 'copy the task id'],
+  ['/', 'filter; esc clears'],
+  ['g', 'scan GitHub and Linear now'],
+  ['r', 'reload from disk'],
+  ['d', 'show what is done'],
+  ['?', 'this'],
+];
+
+// ---------------------------------------------------------------------------
+// app
+// ---------------------------------------------------------------------------
+
+function App() {
+  const { data, live, load } = useBoard();
+  const flash = useFlash(data);
+
+  const [filter, setFilter] = useState('');
+  const [lane, setLane] = useState<Lane>(
+    () => (localStorage.getItem('lane') as Lane) ?? 'mine'
+  );
+  const [sel, setSel] = useState<string | null>(null);
+  const [drawer, setDrawer] = useState(() => localStorage.getItem('done') === 'open');
+  const [help, setHelp] = useState(false);
+  const [toast, setToast] = useState('');
+  const filterRef = useRef<HTMLInputElement>(null);
+
+  const say = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((t) => (t === msg ? '' : t)), 1800);
+  }, []);
+
+  const shown = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    const out = {} as Record<Lane, Task[]>;
+    for (const l of COLUMNS) {
+      const rows = data?.groups[l] ?? [];
+      out[l] = q ? rows.filter((t) => haystack(t).includes(q)) : rows;
+    }
+    return out;
+  }, [data, filter]);
+
+  const selected = useMemo(
+    () => COLUMNS.flatMap((l) => shown[l]).find((t) => t.id === sel) ?? null,
+    [shown, sel]
+  );
+
+  const canSpawn = Boolean(data?.herdr?.available);
+
+  const act = useCallback(
+    async (path: string, body: unknown, ok: string) => {
+      const r = await post(path, body);
+      if (r.error) return say(r.error);
+      say(ok);
+      load();
+    },
+    [load, say]
+  );
+
+  const doScan = useCallback(async () => {
+    const r = await api('/api/scan', { method: 'POST' });
+    if (r.error) say(`scan failed: ${r.error}`);
+    else if (r.skipped) say('a scan is already running');
+    load();
+  }, [load, say]);
+
+  const moveSel = useCallback(
+    (delta: number) => {
+      const list = shown[lane];
+      if (!list.length) return;
+      const at = list.findIndex((t) => t.id === sel);
+      const next = at < 0 ? (delta > 0 ? 0 : list.length - 1) : at + delta;
+      setSel(list[Math.max(0, Math.min(list.length - 1, next))].id);
+    },
+    [shown, lane, sel]
+  );
+
+  const moveLane = useCallback(
+    (to: Lane | number) => {
+      const at = COLUMNS.indexOf(lane);
+      const idx = Math.max(0, shown[lane].findIndex((t) => t.id === sel));
+      const next =
+        typeof to === 'number'
+          ? COLUMNS[Math.max(0, Math.min(COLUMNS.length - 1, at + to))]
+          : to;
+      setLane(next);
+      localStorage.setItem('lane', next);
+      const list = shown[next];
+      setSel(list.length ? list[Math.min(idx, list.length - 1)].id : null);
+    },
+    [lane, shown, sel]
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement;
+      const typing = /input|select|textarea/i.test(target.tagName);
+      if (e.key === 'Escape') {
+        setHelp(false);
+        if (typing) {
+          setFilter('');
+          filterRef.current?.blur();
+        }
+        return;
+      }
+      if (typing) return;
+      if (e.key === '/') {
+        e.preventDefault();
+        filterRef.current?.focus();
+        return;
+      }
+      const column = COLUMNS[Number(e.key) - 1];
+      if (column) {
+        e.preventDefault();
+        moveLane(column);
+        return;
+      }
+      const t = selected;
+      const actions: Record<string, () => void> = {
+        j: () => moveSel(1),
+        k: () => moveSel(-1),
+        ArrowDown: () => moveSel(1),
+        ArrowUp: () => moveSel(-1),
+        h: () => moveLane(-1),
+        l: () => moveLane(1),
+        ArrowLeft: () => moveLane(-1),
+        ArrowRight: () => moveLane(1),
+        Enter: () => {
+          const first = t && [...t.prs, ...t.issues].find((r) => r.url);
+          if (first) window.open(first.url!, '_blank', 'noreferrer');
+        },
+        w: () => {
+          if (!t) return;
+          if (canSpawn) act('/api/spawn', { id: t.id, action: 'work' }, `opened a tab for ${t.id}`);
+          else act('/api/request', { id: t.id, action: t.request?.action === 'work' ? null : 'work' }, `queued ${t.id}`);
+        },
+        b: () => {
+          if (!t) return;
+          if (canSpawn) act('/api/spawn', { id: t.id, action: 'rebase' }, `rebasing ${t.id}`);
+          else act('/api/request', { id: t.id, action: t.request?.action === 'rebase' ? null : 'rebase' }, `queued ${t.id}`);
+        },
+        f: () => t?.herdr && act('/api/focus', { id: t.id }, 'focused its tab'),
+        c: () => {
+          if (!t) return;
+          navigator.clipboard.writeText(t.id);
+          say(`copied ${t.id}`);
+        },
+        r: () => load(),
+        g: () => doScan(),
+        d: () =>
+          setDrawer((open) => {
+            localStorage.setItem('done', open ? 'shut' : 'open');
+            return !open;
+          }),
+        '?': () => setHelp((h) => !h),
+      };
+      if (actions[e.key]) {
+        e.preventDefault();
+        actions[e.key]();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [selected, moveSel, moveLane, act, canSpawn, doScan, load, say]);
+
+  // Ages are relative, so they go stale without any refetch.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 60000);
+    return () => clearInterval(id);
+  }, []);
+
+  const blocked = useMemo(
+    () => COLUMNS.flatMap((l) => shown[l]).filter((t) => t.herdr?.status === 'blocked'),
+    [shown]
+  );
+
+  const staleRefs = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of COLUMNS) {
+      for (const t of shown[l]) for (const r of t.prs) if (isStale(r)) set.add(r.label);
+    }
+    return [...set];
+  }, [shown]);
+
+  if (!data) {
+    return (
+      <div className="boot">
+        <Triforce size={34} className="spin" />
+      </div>
+    );
+  }
+
+  const broken = data.groups.broken ?? [];
+  const done = data.groups.done ?? [];
+
+  return (
+    <>
+      <header>
+        <Triforce size={15} className="logo" />
+        <h1 className="n64">work</h1>
+        <span className={`dot${live ? ' live' : ''}`} title="live connection to the store" />
+
+        <span className="tally">
+          {COLUMNS.map((l) => {
+            const Icon = LANE_ICON[l];
+            return (
+              <button
+                key={l}
+                className={`count ${l}`}
+                onClick={() => moveLane(l)}
+                title={HEADING[l]}
+              >
+                <Icon size={13} />
+                <b>{shown[l].length}</b>
+              </button>
+            );
+          })}
+        </span>
+
+        <span className="grow" />
+
+        {blocked.length ? (
+          <button
+            className="blocked"
+            title={`focus ${blocked[0].title}`}
+            onClick={() => {
+              setLane(blocked[0].lane as Lane);
+              setSel(blocked[0].id);
+              act('/api/focus', { id: blocked[0].id }, 'focused its tab');
+            }}
+          >
+            <i />
+            {blocked.length} blocked
+          </button>
+        ) : null}
+
+        {staleRefs.length ? (
+          <button
+            className="warn"
+            title={`copy  /rebase-conflicting-prs ${staleRefs.join(' ')}`}
+            onClick={() => {
+              navigator.clipboard.writeText(`/rebase-conflicting-prs ${staleRefs.join(' ')}`);
+              say('copied the rebase command');
+            }}
+          >
+            rebase {staleRefs.length}
+          </button>
+        ) : null}
+
+        <input
+          ref={filterRef}
+          type="search"
+          placeholder="filter  /"
+          value={filter}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        <ScanState scan={data.scan} />
+        <button className="gold" onClick={doScan} disabled={data.scan?.running}>
+          <Note size={13} />
+          scan
+        </button>
+        <button onClick={() => setHelp((h) => !h)}>?</button>
+      </header>
+
+      {broken.length ? (
+        <div className="broken">
+          {broken.length} record(s) will not parse — fix by hand:{' '}
+          {broken.map((t) => t.file).join('  ')}
+        </div>
+      ) : null}
+
+      <div className="cols">
+        {COLUMNS.map((l) => (
+          <Column key={l} lane={l} tasks={shown[l]} focused={l === lane}>
+            {shown[l].map((t) => (
+              <Card
+                key={t.id}
+                t={t}
+                lane={l}
+                statuses={data.statuses}
+                selected={t.id === sel}
+                flash={flash.has(t.id)}
+                canSpawn={canSpawn}
+                onSelect={() => {
+                  setLane(l);
+                  localStorage.setItem('lane', l);
+                  setSel(t.id);
+                }}
+                onStatus={(status) => act('/api/status', { id: t.id, status }, `${t.id} → ${status}`)}
+                onRequest={(action) =>
+                  act('/api/request', { id: t.id, action }, action ? `queued ${action}` : 'cleared')
+                }
+                onSpawn={(action) =>
+                  act('/api/spawn', { id: t.id, action }, `opened a tab for ${t.id}`)
+                }
+                onFocus={() => act('/api/focus', { id: t.id }, 'focused its tab')}
+              />
+            ))}
+          </Column>
+        ))}
+      </div>
+
+      <footer className={drawer ? 'open' : ''}>
+        <div
+          className="dbar"
+          onClick={() =>
+            setDrawer((open) => {
+              localStorage.setItem('done', open ? 'shut' : 'open');
+              return !open;
+            })
+          }
+        >
+          <Chest size={14} />
+          <span>done {done.length}</span>
+          <span className="caret">{drawer ? '▾' : '▸'}</span>
+        </div>
+        {drawer ? (
+          <div className="donelist">
+            {done.slice(0, 60).map((t) => (
+              <div className="drow" key={t.id}>
+                <span className="chip">{t.status}</span>
+                <span className="dt">{t.title}</span>
+                <span className="age">{rel(t.updated)}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </footer>
+
+      <div className={`toast${toast ? ' on' : ''}`}>{toast}</div>
+
+      {help ? (
+        <div className="help" onClick={() => setHelp(false)}>
+          <div className="box" onClick={(e) => e.stopPropagation()}>
+            <h3 className="n64">keys</h3>
+            <dl>
+              {KEYS.map(([k, v]) => (
+                <div key={k} className="krow">
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+            {!canSpawn ? (
+              <p className="note">
+                herdr is not running, so <b>w</b> and <b>b</b> queue the task instead of opening a
+                tab. Drain the queue with <code>work take</code>.
+              </p>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<App />);

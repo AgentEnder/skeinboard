@@ -1,0 +1,395 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * work-scan — pull my open work from GitHub and Linear, correlate it, and fold
+ * the result into the task store.
+ *
+ * Two providers, one network round trip each. The correlation edges come only
+ * from records the providers keep — GitHub's `closingIssuesReferences` and
+ * Linear's attachments — never from a regex over a body, because a wrong edge
+ * silently fuses two unrelated jobs into one row.
+ */
+
+const { execFile } = require('child_process');
+
+const store = require('./work-lib/store');
+const { refOfUrl } = require('./work-lib/refs');
+const { correlate } = require('./work-lib/refs');
+const { plan, mergeRefs } = require('./work-lib/reconcile');
+
+const ORG = process.env.WORK_SCAN_ORG ?? 'nrwl';
+const GH_LIMIT = Number(process.env.WORK_SCAN_GH_LIMIT ?? 100);
+const LINEAR_LIMIT = Number(process.env.WORK_SCAN_LINEAR_LIMIT ?? 100);
+const SECRET_REF = 'secret://';
+
+function run(cmd, args, input) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      cmd,
+      args,
+      { maxBuffer: 64 * 1024 * 1024 },
+      (err, stdout, stderr) =>
+        err ? reject(new Error(stderr?.trim() || err.message)) : resolve(stdout)
+    );
+    if (input != null) child.stdin.end(input);
+  });
+}
+
+/**
+ * Why Linear might be unreachable, without throwing to find out.
+ *
+ * `absent` and `unresolved` are not interchangeable. Absent means no credential
+ * was ever configured, and a GitHub-only board is a defensible answer. Unresolved
+ * means one WAS configured and the wrap did not resolve it, which is a broken
+ * `secreq` setup and must keep surfacing instead of being routed around.
+ */
+function linearToken(env = process.env) {
+  const value = env.LINEAR_TOKEN;
+  if (!value) return { state: 'absent' };
+  if (value.startsWith(SECRET_REF)) return { state: 'unresolved' };
+  return { state: 'present', token: value };
+}
+
+const CI_STATE = {
+  SUCCESS: 'passing',
+  FAILURE: 'failing',
+  ERROR: 'failing',
+  PENDING: 'pending',
+  EXPECTED: 'pending',
+};
+
+const GH_QUERY = `
+query($issues: String!, $prs: String!, $n: Int!) {
+  issues: search(query: $issues, type: ISSUE, first: $n) {
+    nodes {
+      ... on Issue {
+        url title state updatedAt
+        repository { nameWithOwner }
+        labels(first: 20) { nodes { name } }
+      }
+    }
+  }
+  prs: search(query: $prs, type: ISSUE, first: $n) {
+    nodes {
+      ... on PullRequest {
+        url title state isDraft updatedAt
+        mergeable mergeStateStatus reviewDecision headRefName baseRefName
+        repository { nameWithOwner }
+        closingIssuesReferences(first: 20) { nodes { url } }
+        commits(last: 1) {
+          nodes { commit { statusCheckRollup { state } } }
+        }
+      }
+    }
+  }
+}`;
+
+/** Pure: turn a GitHub GraphQL response into items and correlation edges. */
+function parseGithub(data) {
+  const items = [];
+  const edges = [];
+
+  for (const n of data.issues?.nodes ?? []) {
+    if (!n?.url) continue;
+    const parsed = refOfUrl(n.url);
+    if (!parsed) continue;
+    items.push({
+      ...parsed,
+      title: n.title,
+      state: String(n.state ?? 'OPEN').toLowerCase(),
+      updatedAt: n.updatedAt,
+      labels: (n.labels?.nodes ?? []).map((l) => l.name),
+    });
+  }
+
+  for (const n of data.prs?.nodes ?? []) {
+    if (!n?.url) continue;
+    const parsed = refOfUrl(n.url);
+    if (!parsed) continue;
+    const rollup = n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state;
+    items.push({
+      ...parsed,
+      title: n.title,
+      state: n.isDraft ? 'draft' : String(n.state ?? 'OPEN').toLowerCase(),
+      updatedAt: n.updatedAt,
+      mergeable: n.mergeable ?? null,
+      // `BEHIND` is the whole rebase signal and it lives only here — `mergeable`
+      // reports CONFLICTING but calls a merely-stale branch MERGEABLE.
+      mergeStateStatus: n.mergeStateStatus ?? null,
+      reviewDecision: n.reviewDecision ?? null,
+      headRefName: n.headRefName ?? null,
+      baseRefName: n.baseRefName ?? null,
+      ci: rollup ? (CI_STATE[rollup] ?? 'none') : 'none',
+    });
+    for (const link of n.closingIssuesReferences?.nodes ?? []) {
+      const issue = refOfUrl(link?.url);
+      if (issue) edges.push([parsed.ref, issue.ref]);
+    }
+  }
+
+  return { items, edges };
+}
+
+/** Pure: turn a Linear GraphQL response into items and correlation edges. */
+function parseLinear(json) {
+  const items = [];
+  const edges = [];
+  for (const n of json.data?.viewer?.assignedIssues?.nodes ?? []) {
+    if (!n?.identifier) continue;
+    const parsed = refOfUrl(n.url) ?? {
+      ref: `linear:${n.identifier.toUpperCase()}`,
+      kind: 'issue',
+      url: n.url,
+    };
+    items.push({
+      ...parsed,
+      title: n.title,
+      state: n.state?.name ?? 'unknown',
+      stateType: n.state?.type ?? null,
+      updatedAt: n.updatedAt,
+    });
+    for (const a of n.attachments?.nodes ?? []) {
+      const linked = refOfUrl(a?.url);
+      // An attachment can be a Slack thread or a doc. Only a ref is an edge.
+      if (linked) edges.push([parsed.ref, linked.ref]);
+    }
+  }
+  return { items, edges };
+}
+
+async function scanGithub() {
+  const scope = ORG ? ` org:${ORG}` : '';
+  const out = await run('gh', [
+    'api',
+    'graphql',
+    '-f',
+    `query=${GH_QUERY}`,
+    '-F',
+    `issues=assignee:@me is:issue is:open${scope}`,
+    '-F',
+    `prs=author:@me is:pr is:open${scope}`,
+    '-F',
+    `n=${GH_LIMIT}`,
+  ]);
+  return parseGithub(JSON.parse(out).data ?? {});
+}
+
+async function scanLinear(token) {
+  const res = await fetch('https://api.linear.app/graphql', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: token },
+    body: JSON.stringify({ query: LINEAR_QUERY, variables: { n: LINEAR_LIMIT } }),
+  });
+  if (!res.ok) throw new Error(`linear HTTP ${res.status}`);
+  const json = await res.json();
+  if (json.errors?.length) throw new Error(`linear: ${json.errors[0].message}`);
+  return parseLinear(json);
+}
+
+function flags(argv) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (!a.startsWith('--')) {
+      out._.push(a);
+      continue;
+    }
+    const eq = a.indexOf('=');
+    if (eq > 0) out[a.slice(2, eq)] = a.slice(eq + 1);
+    else {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('--')) out[a.slice(2)] = true;
+      else {
+        out[a.slice(2)] = next;
+        i++;
+      }
+    }
+  }
+  return out;
+}
+
+async function main() {
+  const f = flags(process.argv.slice(2));
+  if (f.help || f.h) {
+    console.log(`work-scan — refresh the task store from GitHub and Linear.
+
+  --dry-run      report what would change, write nothing
+  --json         machine-readable summary
+  --no-linear    skip Linear even when a token is present
+
+Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
+\`secreq wrap\`; without it the sweep covers GitHub only and says so.`);
+    return;
+  }
+
+  const notes = [];
+  const gh = await scanGithub();
+  let lin = { items: [], edges: [] };
+
+  const tok = linearToken();
+  if (f['no-linear']) {
+    notes.push('linear skipped (--no-linear)');
+  } else if (tok.state === 'present') {
+    lin = await scanLinear(tok.token);
+  } else if (tok.state === 'unresolved') {
+    // Never route around this. A broken wrap that silently degrades stays
+    // broken for weeks, and the board looks complete the whole time.
+    throw new Error(
+      'LINEAR_TOKEN is an unresolved secret:// ref — run this under `secreq wrap`'
+    );
+  } else {
+    notes.push('linear skipped: LINEAR_TOKEN not set, so tickets are missing');
+  }
+
+  const items = [...gh.items, ...lin.items];
+  const edges = [...gh.edges, ...lin.edges];
+
+  const byRef = new Map();
+  for (const it of items) byRef.set(it.ref.toLowerCase(), it);
+
+  const components = correlate(
+    items.map((i) => i.ref),
+    edges
+  ).map((group) =>
+    group.map(
+      (ref) =>
+        byRef.get(ref.toLowerCase()) ?? {
+          ref,
+          // A ref reached only through an edge was never fetched, so its kind is
+          // whatever the linking record implied. Mark it so the board can show
+          // it as unresolved rather than asserting a state it never read.
+          kind: ref.includes('#') ? 'pr' : 'issue',
+          unresolved: true,
+        }
+    )
+  );
+
+  const existing = store.list({ includeDone: true });
+  const actions = plan(components, existing);
+
+  const summary = {
+    scanned: { github: gh.items.length, linear: lin.items.length, edges: edges.length },
+    tasks: components.length,
+    create: actions.create.length,
+    update: actions.update.length,
+    merge: actions.merge.length,
+    notes,
+  };
+
+  if (f['dry-run']) {
+    summary.dryRun = true;
+    report(summary, actions, f);
+    return;
+  }
+
+  let written = 0;
+  for (const c of actions.create) {
+    const refs = mergeRefs([], c.refs);
+    const task = store.blankTask(refs, {
+      title: titleOf(c.refs),
+      status: impliedStatus(null, refs),
+    });
+    if (store.write(task.id, task.front, '').changed) written++;
+  }
+  for (const u of actions.update) {
+    // A scan must never overwrite a lifecycle an agent owns, or a running
+    // worker reads as triaged again. `impliedStatus` is the one exception, and
+    // it only moves records no agent has claimed.
+    const front = { ...u.existing.front };
+    front.refs = mergeRefs(front.refs ?? [], u.refs);
+    if (!front.title) front.title = titleOf(u.refs);
+    front.status = impliedStatus(u.existing.front, front.refs);
+
+    // Stamp `updated` only when something actually moved. Bumping it on every
+    // sweep would change the bytes of all 116 records, defeating the store's
+    // write-only-on-change guard and waking the board's watcher each time.
+    if (!changedFront(u.existing.front, front)) continue;
+    front.updated = store.now();
+    if (store.write(u.id, front, u.existing.body).changed) written++;
+  }
+  for (const m of actions.merge) {
+    const keep = store.read(m.into);
+    if (!keep?.front) continue;
+    keep.front.refs = mergeRefs(keep.front.refs ?? [], m.loser.front.refs ?? []);
+    keep.front.updated = store.now();
+    const folded = `${keep.body.trimEnd()}\n\n## merged ${m.from}\n\n${(m.loser.body ?? '').trim()}\n`;
+    store.write(m.into, keep.front, folded);
+    const gone = { ...m.loser.front, status: 'dismissed', note: `merged into ${m.into}` };
+    gone.updated = store.now();
+    store.write(m.from, gone, m.loser.body);
+    written++;
+  }
+  summary.written = written;
+  report(summary, actions, f);
+}
+
+/**
+ * The status the refs imply, for a record no agent has claimed.
+ *
+ * `triaged` means nobody has picked the task up, so advancing it is not
+ * overwriting anyone's lifecycle. Leaving it there while one of the task's PRs
+ * is open is what makes the board's status column disagree with its own refs.
+ */
+function impliedStatus(before, refs) {
+  if (before && before.status !== 'triaged') return before.status;
+  const open = refs.some(
+    (r) => r.kind === 'pr' && (r.state === 'open' || r.state === 'draft')
+  );
+  return open ? 'pr-open' : 'triaged';
+}
+
+/** Whether a scan actually moved anything a reader would notice. */
+function changedFront(before, after) {
+  if ((before.title ?? '') !== (after.title ?? '')) return true;
+  if ((before.status ?? '') !== (after.status ?? '')) return true;
+  const key = (f) =>
+    JSON.stringify(
+      (f.refs ?? []).map((r) => [
+        r.ref,
+        r.kind,
+        r.state ?? null,
+        r.ci ?? null,
+        r.mergeable ?? null,
+        r.mergeStateStatus ?? null,
+        r.reviewDecision ?? null,
+        r.title ?? null,
+      ])
+    );
+  return key(before) !== key(after);
+}
+
+function titleOf(refs) {
+  const issue = refs.find((r) => r.kind === 'issue' && r.title);
+  return (issue ?? refs.find((r) => r.title) ?? {}).title ?? '';
+}
+
+function report(summary, actions, f) {
+  if (f.json) {
+    console.log(JSON.stringify(summary, null, 2));
+    return;
+  }
+  console.log(
+    `github ${summary.scanned.github} item(s), linear ${summary.scanned.linear} item(s), ${summary.scanned.edges} link edge(s)`
+  );
+  console.log(`correlated into ${summary.tasks} task(s)`);
+  console.log(
+    `  new ${summary.create}   updated ${summary.update}   merged ${summary.merge}` +
+      (summary.written !== undefined ? `   files written ${summary.written}` : '')
+  );
+  for (const c of actions.create.slice(0, 20)) {
+    console.log(`  + ${c.id}  ${c.refs.map((r) => r.ref).join(' ')}`);
+  }
+  for (const m of actions.merge) console.log(`  = ${m.from} folded into ${m.into}`);
+  for (const n of summary.notes) console.log(`  ! ${n}`);
+  if (summary.dryRun) console.log('(dry run, nothing written)');
+}
+
+module.exports = { parseGithub, parseLinear, linearToken, changedFront, impliedStatus, CI_STATE };
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(`work-scan: ${err.message}`);
+    process.exit(1);
+  });
+}
