@@ -12,48 +12,109 @@
 
 const { sameRef, taskIdOf, anchorRef } = require('./refs');
 
+const TERMINAL = ['not-reproducible', 'done', 'dismissed'];
+
+const FOLD_NOTE = 'merged into ';
+
+/** A record an earlier sweep folded away, as opposed to one a person closed. */
+const wasFolded = (t) =>
+  t.front.status === 'dismissed' && String(t.front.note ?? '').startsWith(FOLD_NOTE);
+
 /**
- * What to do with each scanned component.
+ * Match each piece of scanned work to the task that already holds it.
  *
- * A component overlapping two existing tasks is the interesting case. It means
- * the provider has since recorded a link that was not there when both were
- * filed — the exact situation that produced four overlapping tasks for one job
- * before anything could see it. The older task wins, because that is the id
- * anything already in flight is using.
+ * Pieces of work can share an issue now, so more than one may want the same
+ * task. Every (work, task) pair that shares a ref is scored and the best pairs
+ * are taken first, one task per piece of work:
+ *
+ *   - the task is named after this work's anchor ref (its issue, if it has one)
+ *   - the task is named after this work's own PR
+ *   - the task already holds this work's PR
+ *   - the PR is yours; then the older task
+ *
+ * Work left without a task gets a new one. A live task left without work, whose
+ * refs all moved onto other tasks, is folded into the one that took the most.
  */
 function plan(components, existing) {
   const create = [];
   const update = [];
   const merge = [];
 
-  const liveTasks = existing.filter((t) => t.front);
+  const tasks = existing.filter((t) => t.front);
+  const holds = (t, ref) => (t.front.refs ?? []).some((m) => sameRef(m.ref, ref));
+  const prOf = (refs) => refs.find((r) => r.kind === 'pr' && !r.unresolved);
 
-  for (const refs of components) {
-    const keys = refs.map((r) => r.ref);
-    const hits = liveTasks.filter((t) =>
-      (t.front.refs ?? []).some((m) => keys.some((k) => sameRef(k, m.ref)))
-    );
-
-    if (hits.length === 0) {
-      create.push({ id: taskIdOf(refs), refs });
-      continue;
+  const pairs = [];
+  components.forEach((refs, c) => {
+    const pr = prOf(refs);
+    const anchorId = taskIdOf(refs);
+    const prId = pr ? taskIdOf([pr]) : null;
+    for (const t of tasks) {
+      const shared = refs.filter((r) => holds(t, r.ref)).length;
+      if (!shared) continue;
+      let score = shared / 100;
+      if (t.id === anchorId) score += 8;
+      if (prId && t.id === prId) score += 6;
+      if (pr && holds(t, pr.ref)) score += 2;
+      if (pr && !pr.theirs) score += 0.5;
+      pairs.push({ c, t, score });
     }
+  });
+  pairs.sort(
+    (a, b) =>
+      b.score - a.score ||
+      String(a.t.front.created ?? '').localeCompare(String(b.t.front.created ?? '')) ||
+      a.t.id.localeCompare(b.t.id) ||
+      a.c - b.c
+  );
 
-    const ordered = [...hits].sort(
-      (a, b) =>
-        String(a.front.created ?? '').localeCompare(
-          String(b.front.created ?? '')
-        ) || a.id.localeCompare(b.id)
-    );
-    const keep = ordered[0];
-    const folded = ordered.slice(1);
+  const homeOf = new Map();
+  const taken = new Map();
+  for (const { c, t } of pairs) {
+    if (homeOf.has(c) || taken.has(t.id)) continue;
+    homeOf.set(c, t);
+    taken.set(t.id, c);
+  }
 
-    update.push({ id: keep.id, refs, existing: keep });
-    for (const loser of folded)
-      merge.push({ into: keep.id, from: loser.id, loser });
+  const used = new Set(existing.map((t) => t.id));
+  components.forEach((refs, c) => {
+    const home = homeOf.get(c);
+    if (home) {
+      update.push({ id: home.id, refs, existing: home, revive: wasFolded(home) });
+      return;
+    }
+    const pr = prOf(refs);
+    const id = [taskIdOf(refs), pr && taskIdOf([pr])].find((x) => x && !used.has(x));
+    if (!id) return;
+    used.add(id);
+    create.push({ id, refs });
+    homeOf.set(c, { id });
+  });
+
+  const scanned = new Set(components.flat().map((r) => r.ref.toLowerCase()));
+  for (const t of tasks) {
+    if (taken.has(t.id) || TERMINAL.includes(t.front.status)) continue;
+    const mine = t.front.refs ?? [];
+    if (!mine.length || !mine.every((m) => scanned.has(m.ref.toLowerCase()))) continue;
+    const best = pairs.find((p) => p.t.id === t.id);
+    const into = best && homeOf.get(best.c)?.id;
+    if (into && into !== t.id) merge.push({ into, from: t.id, loser: t });
   }
 
   return { create, update, merge };
+}
+
+/**
+ * Stored refs a task should let go of.
+ *
+ * A ref this sweep saw and placed on other work no longer belongs here: a
+ * second PR that used to share the task, or an issue a PR has since claimed.
+ * A ref the sweep did not see is kept, because a narrower scan must never
+ * erase what a wider one, or a person, attached.
+ */
+function releaseRefs(stored = [], component = [], scannedRefs = new Set()) {
+  const here = new Set(component.map((r) => r.ref.toLowerCase()));
+  return stored.filter((r) => here.has(r.ref.toLowerCase()) || !scannedRefs.has(r.ref.toLowerCase()));
 }
 
 /**
@@ -84,4 +145,4 @@ function mergeRefs(stored = [], scanned = []) {
   );
 }
 
-module.exports = { plan, mergeRefs, anchorRef };
+module.exports = { plan, mergeRefs, releaseRefs, anchorRef };

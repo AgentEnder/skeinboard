@@ -490,15 +490,6 @@
   .pip.idle { color: var(--review); border-color: color-mix(in srgb, var(--review) 40%, transparent); }
   .pip.gone { color: var(--ink-faint); }
 
-  select.status {
-    appearance: none; -webkit-appearance: none; flex: none;
-    font: 10px/1 var(--mono); color: var(--ink-faint); background: transparent;
-    border: 1px solid transparent; border-radius: 4px; padding: 3px 4px;
-    transition: color .12s, background .12s, border-color .12s;
-  }
-  .card:hover select.status, .card.sel select.status {
-    color: var(--ink-dim); background: rgba(0,0,0,.3); border-color: var(--line);
-  }
   .foot .act { margin-left: auto; display: flex; gap: 5px; }
   .foot button { padding: 4px 7px; }
 

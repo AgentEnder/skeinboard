@@ -15,8 +15,8 @@ const { execFile } = require('child_process');
 
 const store = require('./work-lib/store');
 const { refOfUrl } = require('./work-lib/refs');
-const { correlate } = require('./work-lib/refs');
-const { plan, mergeRefs } = require('./work-lib/reconcile');
+const { groupWork } = require('./work-lib/refs');
+const { plan, mergeRefs, releaseRefs } = require('./work-lib/reconcile');
 
 const ORG = process.env.WORK_SCAN_ORG ?? 'nrwl';
 const GH_LIMIT = Number(process.env.WORK_SCAN_GH_LIMIT ?? 100);
@@ -510,25 +510,11 @@ Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
   const items = [...caught.items, ...gh.items, ...lin.items];
   const edges = [...caught.edges, ...gh.edges, ...lin.edges];
 
+  // Later entries win, so the sweep's own answer replaces a recheck's.
   const byRef = new Map();
   for (const it of items) byRef.set(it.ref.toLowerCase(), it);
-
-  const components = correlate(
-    items.map((i) => i.ref),
-    edges
-  ).map((group) =>
-    group.map(
-      (ref) =>
-        byRef.get(ref.toLowerCase()) ?? {
-          ref,
-          // A ref reached only through an edge was never fetched, so its kind is
-          // whatever the linking record implied. Mark it so the board can show
-          // it as unresolved rather than asserting a state it never read.
-          kind: ref.includes('#') ? 'pr' : 'issue',
-          unresolved: true,
-        }
-    )
-  );
+  const components = groupWork([...byRef.values()], edges);
+  const scannedRefs = new Set(byRef.keys());
 
   const existing = store.list({ includeDone: true });
   const actions = plan(components, existing);
@@ -555,16 +541,24 @@ Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
       title: titleOf(c.refs),
       status: impliedStatus(null, refs),
     });
-    if (store.write(task.id, task.front, '').changed) written++;
+    // The plan chose the id: a second PR on one issue cannot share the name.
+    task.front.id = c.id;
+    if (store.write(c.id, task.front, '').changed) written++;
   }
   for (const u of actions.update) {
     // A scan must never overwrite a lifecycle an agent owns, or a running
     // worker reads as triaged again. `impliedStatus` is the one exception, and
     // it only moves records no agent has claimed.
     const front = { ...u.existing.front };
-    front.refs = mergeRefs(front.refs ?? [], u.refs);
+    front.refs = mergeRefs(releaseRefs(front.refs, u.refs, scannedRefs), u.refs);
     if (!front.title) front.title = titleOf(u.refs);
-    front.status = impliedStatus(u.existing.front, front.refs);
+    // A record an earlier sweep folded away is live work again.
+    if (u.revive) {
+      delete front.note;
+      front.status = impliedStatus(null, front.refs);
+    } else {
+      front.status = impliedStatus(u.existing.front, front.refs);
+    }
 
     // Stamp `updated` only when something actually moved. Bumping it on every
     // sweep would change the bytes of all 116 records, defeating the store's
@@ -576,7 +570,6 @@ Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
   for (const m of actions.merge) {
     const keep = store.read(m.into);
     if (!keep?.front) continue;
-    keep.front.refs = mergeRefs(keep.front.refs ?? [], m.loser.front.refs ?? []);
     carryClaim(keep.front, m.loser.front);
     keep.front.updated = store.now();
     const folded = `${keep.body.trimEnd()}\n\n## merged ${m.from}\n\n${(m.loser.body ?? '').trim()}\n`;

@@ -48,11 +48,14 @@ says which issues a PR closes, and a Linear attachment says which PR is on a tic
 things someone or something explicitly filed. Scraping `Fixes #123` out of a body would be a
 guess dressed as a fact, and a wrong edge silently fuses two unrelated jobs into one row.
 
-Those edges feed a union-find, so correlation is transitive. Three tickets and two issues linked
-through one PR come out as one task.
+**A pull request is always its own task.** Two PRs are never joined, however many issues or
+tickets they share. An issue or a Linear ticket is its own task until a PR claims to fix it; from
+then on it shows only as a reference on that PR's card, and on every other PR's card that claims
+it too. An issue and a ticket linked to each other with no PR are one task. A closed, unmerged PR
+claims nothing and stays as history on the issue it was for.
 
-Measured on the live queue 2026-11-18: **126 GitHub items correlated into 116 tasks**, with 8
-tasks holding more than one ref.
+When an issue's task gains a PR it keeps its id, so a branch or worktree named after it stays
+valid. A second PR on the same issue gets a task named after the PR.
 
 Linear needs `LINEAR_TOKEN`, which comes from `secreq`. Without it the sweep covers GitHub only
 and **says so in its output** rather than quietly handing you a board with no tickets on it. An
@@ -62,7 +65,7 @@ degrades silently stays broken for weeks.
 ## 2. Open the board
 
 ```bash
-work-ui --scan --rescan 300 --open
+work-ui --scan --rescan 5m --open
 ```
 
 Start it in the background so the batch outlives the call, then report the URL. It binds
@@ -72,7 +75,7 @@ machine can reach `127.0.0.1`, and this server can change a record's status.
 
 It prints whether herdr is reachable, probed once at boot rather than per request.
 
-`--rescan N` re-sweeps every N seconds so a board left open overnight is not reading yesterday.
+`--rescan 5m` re-sweeps on that interval (`90s`, `1h`; a bare number is seconds; 60s minimum) so a board left open overnight is not reading yesterday.
 N has a floor of 60, so a typo cannot turn the board into a GitHub API loop. The header says
 when the last sweep ran, including for a sweep that changed nothing — **those write no files, so
 no watcher event follows them**, and without a separate signal the header would keep claiming

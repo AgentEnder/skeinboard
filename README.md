@@ -31,7 +31,7 @@ ln -sfn "$PWD/skills/work-assigned-issues" ~/.claude/skills/work-assigned-issues
 
 ```bash
 work-scan                        # one GraphQL round trip per provider
-work-ui --scan --rescan 300 --open
+work-ui --scan --rescan 5m --open
 work board                       # the same thing in a terminal
 work agents                      # tasks with a herdr tab, blocked first
 ```

@@ -103,43 +103,87 @@ check(
   't-nxc-4730'
 );
 
-console.log('\ncorrelate');
-check(
-  'an unlinked pair stays two components',
-  refs.correlate(['github:nrwl/nx#1', 'github:nrwl/nx#2'], []),
-  [['github:nrwl/nx#1'], ['github:nrwl/nx#2']]
-);
-check(
-  'one edge fuses two refs',
-  refs.correlate(
-    ['github:nrwl/nx#1', 'github:nrwl/nx#2'],
-    [['github:nrwl/nx#1', 'github:nrwl/nx#2']]
-  ),
-  [['github:nrwl/nx#1', 'github:nrwl/nx#2']]
-);
-check(
-  'a chain fuses transitively — 3 tickets and 2 issues are one task',
-  refs.correlate(
-    ['linear:A-1', 'linear:A-2', 'linear:A-3', 'github:o/r#1', 'github:o/r#2'],
+console.log('\ngroupWork');
+{
+  const refsOf = (groups: any[][]) => groups.map((g) => g.map((r) => r.ref));
+  const I = (ref: string) => issue(ref);
+  const P = (ref: string, over = {}) => pr(ref, over);
+  check(
+    'unlinked items are each their own work',
+    refsOf(refs.groupWork([I('github:o/r#1'), I('github:o/r#2')], [])),
+    [['github:o/r#1'], ['github:o/r#2']]
+  );
+  check(
+    'an issue a pr claims is only a reference on the pr',
+    refsOf(refs.groupWork([I('github:o/r#1'), P('github:o/r#2')], [['github:o/r#2', 'github:o/r#1']])),
+    [['github:o/r#1', 'github:o/r#2']]
+  );
+  check(
+    'two prs sharing a ticket are never joined; each carries the ticket',
+    refsOf(
+      refs.groupWork(
+        [I('linear:A-1'), P('github:o/r#2'), P('github:o/r#3')],
+        [
+          ['linear:A-1', 'github:o/r#2'],
+          ['linear:A-1', 'github:o/r#3'],
+        ]
+      )
+    ),
     [
-      ['linear:A-1', 'github:o/r#1'],
-      ['linear:A-2', 'github:o/r#1'],
-      ['linear:A-3', 'github:o/r#2'],
-      ['github:o/r#1', 'github:o/r#2'],
+      ['github:o/r#2', 'linear:A-1'],
+      ['github:o/r#3', 'linear:A-1'],
     ]
-  ).length,
-  1
-);
-check(
-  'an edge to an unscanned ref still joins it',
-  refs.correlate(['github:o/r#1'], [['github:o/r#1', 'github:o/r#99']]),
-  [['github:o/r#1', 'github:o/r#99']]
-);
-check(
-  'case differences do not split a component',
-  refs.correlate(['linear:NXC-1'], [['linear:nxc-1', 'github:o/r#5']]).length,
-  1
-);
+  );
+  check(
+    'a ticket on a claimed issue follows the issue onto the pr',
+    refsOf(
+      refs.groupWork(
+        [I('linear:A-1'), I('github:o/r#1'), P('github:o/r#2')],
+        [
+          ['linear:A-1', 'github:o/r#1'],
+          ['github:o/r#2', 'github:o/r#1'],
+        ]
+      )
+    ),
+    [['github:o/r#1', 'github:o/r#2', 'linear:A-1']]
+  );
+  check(
+    'an issue and its ticket with no pr are one piece of work',
+    refsOf(refs.groupWork([I('linear:A-1'), I('github:o/r#1')], [['linear:A-1', 'github:o/r#1']])),
+    [['github:o/r#1', 'linear:A-1']]
+  );
+  check(
+    'a closed pr claims nothing; it stays as history on its issue',
+    refsOf(
+      refs.groupWork(
+        [I('github:o/r#1'), P('github:o/r#2', { state: 'closed' })],
+        [['github:o/r#2', 'github:o/r#1']]
+      )
+    ),
+    [['github:o/r#1', 'github:o/r#2']]
+  );
+  check(
+    'and never joins an open pr to that issue by itself',
+    refsOf(
+      refs.groupWork(
+        [I('github:o/r#1'), P('github:o/r#2', { state: 'closed' }), P('github:o/r#3')],
+        [
+          ['github:o/r#2', 'github:o/r#1'],
+          ['github:o/r#3', 'github:o/r#1'],
+        ]
+      )
+    ),
+    [['github:o/r#1', 'github:o/r#2', 'github:o/r#3']]
+  );
+  const unseen = refs.groupWork([P('github:o/r#1')], [['github:o/r#1', 'github:o/r#99']]);
+  check('a ref the scan never fetched rides along', refsOf(unseen), [['github:o/r#1', 'github:o/r#99']]);
+  check('and is marked unresolved', unseen[0][1].unresolved, true);
+  check(
+    'case differences do not split work',
+    refs.groupWork([I('linear:NXC-1'), P('github:o/r#5')], [['linear:nxc-1', 'github:o/r#5']]).length,
+    1
+  );
+}
 
 console.log('\nlaneOf');
 check(
@@ -672,20 +716,68 @@ check(
     .update.map((u: any) => u.id),
   ['t-a']
 );
-const spanning = reconcile.plan(
-  [[issue('github:o/r#1'), pr('github:o/r#2')]],
-  existing
-);
-check(
-  'a component spanning two tasks keeps the older',
-  spanning.update.map((u: any) => u.id),
-  ['t-a']
-);
-check(
-  'and folds the newer into it',
-  spanning.merge.map((m: any) => `${m.from}->${m.into}`),
-  ['t-b->t-a']
-);
+{
+  const at = (id: string, created: string, refs: any[], over = {}) => ({
+    id,
+    front: { id, created, status: 'triaged', refs, ...over },
+  });
+  const ids = (xs: any[]) => xs.map((x) => x.id);
+
+  const claimedLater = reconcile.plan(
+    [[issue('github:o/r#1'), pr('github:o/r#2')]],
+    [at('t-o-r-1', '2026-01-01', [issue('github:o/r#1')])]
+  );
+  check('an issue task becomes its pr task and keeps its id', ids(claimedLater.update), ['t-o-r-1']);
+
+  const twoPrs = reconcile.plan(
+    [
+      [issue('github:o/r#1'), pr('github:o/r#2')],
+      [issue('github:o/r#1'), pr('github:o/r#3')],
+    ],
+    [at('t-o-r-1', '2026-01-01', [issue('github:o/r#1'), pr('github:o/r#2'), pr('github:o/r#3')])]
+  );
+  check('two prs that shared a task: one keeps it', ids(twoPrs.update), ['t-o-r-1']);
+  check('and the other gets a task named after itself', ids(twoPrs.create), ['t-o-r-3']);
+  check('nothing is folded', twoPrs.merge, []);
+
+  const folded = at('t-o-r-3', '2026-02-01', [pr('github:o/r#3')], {
+    status: 'dismissed',
+    note: 'merged into t-o-r-2',
+  });
+  const revived = reconcile.plan(
+    [[pr('github:o/r#2')], [pr('github:o/r#3')]],
+    [at('t-o-r-2', '2026-01-01', [pr('github:o/r#2'), pr('github:o/r#3')]), folded]
+  );
+  check('a pr folded away by an earlier sweep gets its own task back', ids(revived.update), ['t-o-r-2', 't-o-r-3']);
+  check('and is marked for revival', revived.update[1].revive, true);
+
+  const byHand = reconcile.plan(
+    [[pr('github:o/r#3')]],
+    [at('t-o-r-3', '2026-02-01', [pr('github:o/r#3')], { status: 'dismissed' })]
+  );
+  check('a task a person dismissed is not revived', byHand.update[0].revive, false);
+
+  const absorbed = reconcile.plan(
+    [[issue('github:o/r#1'), issue('linear:A-1'), pr('github:o/r#2')]],
+    [
+      at('t-o-r-1', '2026-01-01', [issue('github:o/r#1')]),
+      at('t-a-1', '2026-02-01', [issue('linear:A-1')]),
+    ]
+  );
+  check('a ticket task whose ticket a pr claimed is folded into the pr task', absorbed.merge.map((m: any) => `${m.from}->${m.into}`), ['t-a-1->t-o-r-1']);
+
+  check(
+    'a stored ref the sweep placed elsewhere is let go',
+    reconcile
+      .releaseRefs(
+        [pr('github:o/r#2'), pr('github:o/r#3'), issue('github:o/r#77')],
+        [pr('github:o/r#2')],
+        new Set(['github:o/r#2', 'github:o/r#3'])
+      )
+      .map((r: any) => r.ref),
+    ['github:o/r#2', 'github:o/r#77']
+  );
+}
 
 console.log('\nreconcile.mergeRefs');
 check(
@@ -1051,14 +1143,7 @@ const all = {
     ...scan.parseLinear(linFixture).edges,
   ],
 };
-check(
-  'three refs, one component',
-  refs.correlate(
-    all.items.map((i: any) => i.ref),
-    all.edges
-  ).length,
-  1
-);
+check('three refs, one piece of work', refs.groupWork(all.items, all.edges).length, 1);
 
 console.log('\ntheme packs');
 {

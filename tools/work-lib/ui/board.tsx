@@ -507,7 +507,6 @@ function AgentPip({ h }: { h: Herdr }) {
 type CardProps = {
   t: Task;
   lane: Lane;
-  statuses: string[];
   selected: boolean;
   reticle: boolean;
   /** Stacks are only indented in the order that keeps them together. */
@@ -517,7 +516,6 @@ type CardProps = {
   /** The action whose agent tab is being opened right now, if any. */
   busy: string | null;
   onSelect(): void;
-  onStatus(status: string): void;
   onRequest(action: string | null): void;
   onSpawn(action: string): void;
   onFocus(): void;
@@ -528,7 +526,7 @@ type CardProps = {
 };
 
 function Card(props: CardProps) {
-  const { t, lane, statuses, selected, flash, canSpawn, busy } = props;
+  const { t, lane, selected, flash, canSpawn, busy } = props;
   const node = useRef<HTMLElement>(null);
   const [clock, stale] = clockOf(t, lane);
 
@@ -593,16 +591,9 @@ function Card(props: CardProps) {
       </div>
 
       <div className="foot">
-        <select
-          className="status"
-          value={t.status ?? ''}
-          title="status"
-          onChange={(e) => props.onStatus(e.target.value)}
-        >
-          {statuses.map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
+        {t.status === 'needs-input' || t.status === 'failed' ? (
+          <span className="chip">{t.status === 'failed' ? '\u2715 agent failed' : '? agent is asking'}</span>
+        ) : null}
         {lane === 'todo' && t.confidence ? <span className="chip">{t.confidence}</span> : null}
         {t.branch ? <span className="chip">{t.branch}</span> : null}
         {t.request ? <span className="chip queued">queued: {t.request.action}</span> : null}
@@ -1590,7 +1581,6 @@ function App() {
                 key={t.id}
                 t={t}
                 lane={l}
-                statuses={data.statuses}
                 selected={t.id === sel}
                 reticle={(theme.layout?.selection ?? 'reticle') === 'reticle'}
                 nested={sort === 'smart'}
@@ -1602,7 +1592,6 @@ function App() {
                   localStorage.setItem('lane', l);
                   setSel(t.id);
                 }}
-                onStatus={(status) => act('/api/status', { id: t.id, status }, `${t.id} → ${status}`)}
                 onRequest={(action) =>
                   act('/api/request', { id: t.id, action }, action ? `queued ${action}` : 'cleared')
                 }

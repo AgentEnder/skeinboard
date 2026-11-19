@@ -30,6 +30,14 @@ const DEBOUNCE_MS = 250;
 /** The actions a card can queue. Both need a shell, so neither runs here. */
 const ACTIONS = ['work', 'rebase'];
 
+/** `5m`, `90s`, `300ms`, `1h` or a bare number of seconds, as seconds. Null if it is none of those. */
+function secondsOf(text) {
+  const m = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)?$/i.exec(String(text).trim());
+  if (!m) return null;
+  const per = { ms: 0.001, s: 1, m: 60, h: 3600 }[(m[2] ?? 's').toLowerCase()];
+  return Number(m[1]) * per;
+}
+
 /** A floor on `--rescan`, so a typo cannot hammer the GitHub API in a loop. */
 const RESCAN_FLOOR_S = 60;
 
@@ -88,7 +96,8 @@ if (f.help || f.h) {
   --port N       bind this port (default: 29750, or a free one if that is taken)
   --open         open a browser at the tokened URL
   --scan         run work-scan once before serving
-  --rescan N     re-scan every N seconds (min ${RESCAN_FLOOR_S})
+  --rescan T     re-scan every T, such as 5m, 90s or 1h; a bare number is seconds
+                 (anything shorter than ${RESCAN_FLOOR_S}s is raised to it)
   --no-spawn     never open herdr tabs, even when herdr is running
 
 Reads ${store.TASKS} (NX_WORK_DIR) and watches it for changes.`);
@@ -508,7 +517,13 @@ async function runScan(trigger) {
 async function main() {
   let every = 0;
   if (f.rescan) {
-    every = Math.max(RESCAN_FLOOR_S, Number(f.rescan) || 300);
+    const asked = f.rescan === true ? 300 : secondsOf(f.rescan);
+    if (asked === null) {
+      console.error(`work-ui: --rescan ${f.rescan} is not a duration; try 5m, 90s or 1h`);
+      process.exit(2);
+    }
+    every = Math.max(RESCAN_FLOOR_S, asked);
+    if (every !== asked) console.log(`--rescan ${f.rescan} is under the ${RESCAN_FLOOR_S}s floor, using ${RESCAN_FLOOR_S}s`);
     setInterval(() => {
       runScan('timer').catch(() => {
         // The failure is already on `scan.error` and on its way to the board.
@@ -540,7 +555,7 @@ async function main() {
     const row = (k, v) => console.log(`  ${dim(k.padEnd(8))} ${v}`);
     console.log(`\n${bold('work board')}  ${url}\n`);
     row('tasks', tilde(store.TASKS));
-    row('scans', every ? `every ${every >= 120 ? `${Math.round(every / 60)}m` : `${every}s`}` : 'only when asked');
+    row('scans', every ? `every ${every % 3600 === 0 ? `${every / 3600}h` : every % 60 === 0 ? `${every / 60}m` : `${every}s`}` : 'only when asked');
     row('linear', LINEAR_TOKEN ? 'on' : 'off, no LINEAR_TOKEN');
     row('herdr', herdrUp ? 'on, cards can open agent tabs' : 'off');
     row('journal', tilde(store.EVENTS));

@@ -89,63 +89,99 @@ function taskIdOf(refs) {
   return anchor ? `t-${slugOfRef(anchor)}` : null;
 }
 
+/** A PR that still speaks for the issues it says it fixes. A closed one does not. */
+const CLAIMS = ['open', 'draft', 'merged'];
+
 /**
- * Connected components over refs.
+ * Sort scanned items into pieces of work.
  *
- * `edges` are pairs that name one piece of work — a PR and the issue it closes,
- * a Linear ticket and an attached PR. Every pair comes from a RECORD the
- * provider keeps (`closingIssuesReferences`, a Linear attachment), never from a
- * regex over a body, because a guess here silently fuses two unrelated jobs.
+ * A pull request is always its own piece of work. Two PRs are never joined,
+ * however many issues or tickets they share. An issue or ticket stands alone
+ * until a PR claims to fix it; from then on it is a reference on that PR's
+ * task, and on every other PR's task that claims it too.
+ *
+ * `edges` are pairs the provider itself recorded (`closingIssuesReferences`, a
+ * Linear attachment), never a guess from a body. A closed, unmerged PR claims
+ * nothing and stays as history on the issue it was for. A ref an edge names that the
+ * scan never fetched rides along as a reference and links nothing further.
  */
-function correlate(refs, edges) {
-  const parent = new Map();
+function groupWork(items, edges) {
   const key = (r) => r.toLowerCase();
+  const byKey = new Map();
+  for (const it of items) byKey.set(key(it.ref), it);
 
-  const add = (r) => {
-    const k = key(r);
-    if (!parent.has(k)) parent.set(k, k);
-    return k;
+  const named = new Map();
+  const next = new Map();
+  const link = (a, b) => {
+    if (!next.has(key(a))) next.set(key(a), new Set());
+    next.get(key(a)).add(key(b));
+    if (!named.has(key(a))) named.set(key(a), a);
   };
-  const find = (k) => {
-    let root = k;
-    while (parent.get(root) !== root) root = parent.get(root);
-    while (parent.get(k) !== root) {
-      const next = parent.get(k);
-      parent.set(k, root);
-      k = next;
+  for (const [a, b] of edges) {
+    link(a, b);
+    link(b, a);
+  }
+
+  const isPr = (k) => byKey.get(k)?.kind === 'pr';
+  const itemOf = (k) =>
+    byKey.get(k) ?? {
+      ref: named.get(k),
+      // Never fetched, so its kind is only what the linking record implied.
+      kind: named.get(k).includes('#') ? 'pr' : 'issue',
+      unresolved: true,
+    };
+
+  /** Everything reachable from `start` without passing through a pull request. */
+  const reach = (start) => {
+    const seen = new Set([start]);
+    const queue = [start];
+    while (queue.length) {
+      const at = queue.shift();
+      // Only a fetched issue or ticket carries the walk onward.
+      if (at !== start && (!byKey.has(at) || isPr(at))) continue;
+      for (const k of next.get(at) ?? []) {
+        if (seen.has(k) || (byKey.has(k) && isPr(k))) continue;
+        seen.add(k);
+        queue.push(k);
+      }
     }
-    return root;
-  };
-  const union = (a, b) => {
-    const ra = find(add(a));
-    const rb = find(add(b));
-    if (ra !== rb) parent.set(rb, ra);
+    return seen;
   };
 
-  for (const r of refs) add(r);
-  for (const [a, b] of edges) {
-    // An edge to a ref the scan never saw still joins: it is evidence of work
-    // that exists, and dropping it would split a task on a pagination boundary.
-    union(a, b);
+  const groups = [];
+  const claimed = new Set();
+  const spent = [];
+  for (const [k, it] of byKey) {
+    if (it.kind !== 'pr') continue;
+    if (!CLAIMS.includes(it.state)) {
+      spent.push(k);
+      continue;
+    }
+    const members = reach(k);
+    for (const m of members) if (m !== k) claimed.add(m);
+    groups.push([...members]);
   }
 
-  const groups = new Map();
-  for (const k of parent.keys()) {
-    const root = find(k);
-    if (!groups.has(root)) groups.set(root, []);
-    groups.get(root).push(k);
+  // What no PR claims: issues and tickets, joined only to each other.
+  const placed = new Set();
+  for (const [k, it] of byKey) {
+    if (it.kind === 'pr' || claimed.has(k) || placed.has(k)) continue;
+    const members = [...reach(k)].filter((m) => !claimed.has(m));
+    for (const m of members) placed.add(m);
+    groups.push(members);
   }
 
-  const original = new Map();
-  for (const r of refs) if (!original.has(key(r))) original.set(key(r), r);
-  for (const [a, b] of edges) {
-    if (!original.has(key(a))) original.set(key(a), a);
-    if (!original.has(key(b))) original.set(key(b), b);
+  // A closed PR is history. It stays on whatever holds the issue it was for,
+  // and is only a piece of work by itself when nothing does.
+  for (const k of spent) {
+    const homes = groups.filter((g) => g.some((m) => next.get(k)?.has(m) && byKey.has(m)));
+    if (homes.length) for (const g of homes) g.push(k);
+    else groups.push([k]);
   }
 
-  return [...groups.values()]
-    .map((members) => members.map((k) => original.get(k)).sort())
-    .sort((a, b) => a[0].localeCompare(b[0]));
+  return groups
+    .map((members) => members.map(itemOf).sort((x, y) => x.ref.localeCompare(y.ref)))
+    .sort((x, y) => x[0].ref.localeCompare(y[0].ref));
 }
 
 module.exports = {
@@ -156,5 +192,5 @@ module.exports = {
   slugOfRef,
   anchorRef,
   taskIdOf,
-  correlate,
+  groupWork,
 };
