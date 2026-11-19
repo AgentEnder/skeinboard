@@ -214,6 +214,42 @@ check(
   'no requests'
 );
 
+console.log('\nwhat "work it" means for a task');
+{
+  const herdr = require('./work-lib/herdr');
+  const openPr = (over = {}) => ({
+    ref: 'github:nrwl/nx#9',
+    kind: 'pr',
+    state: 'open',
+    url: 'https://github.com/nrwl/nx/pull/9',
+    headRefName: 'fix/nine',
+    ...over,
+  });
+  const issue = { ref: 'github:nrwl/nx#1', kind: 'issue', state: 'open' };
+  const prompt = (refs: unknown[]) => herdr.promptFor('work', { id: 't-x', front: { refs } });
+
+  check('an issue with nothing open goes to the issue worker', prompt([issue]), '/work-assigned-issues --task t-x');
+  check('a pr with a red check is a CI job', herdr.jobFor({ refs: [openPr({ ci: 'failing' })] }), 'ci');
+  check('and is not sent to the issue worker', prompt([openPr({ ci: 'failing' })]).startsWith('/work-assigned-issues'), false);
+  check('the CI prompt names the pr', prompt([openPr({ ci: 'failing' })]).includes('https://github.com/nrwl/nx/pull/9'), true);
+  check('and sends the agent to a worktree, not the checkout', prompt([openPr({ ci: 'failing' })]).includes('git worktree add ~/repos/worktrees/nx/pr-9 fix/nine'), true);
+  check('changes requested is a review job', herdr.jobFor({ refs: [openPr({ reviewDecision: 'CHANGES_REQUESTED' })] }), 'review');
+  check('unless they were already answered with a push', herdr.jobFor({ refs: [openPr({ reviewDecision: 'CHANGES_REQUESTED', pushedSinceReview: true })] }), 'pr');
+  check('a closed pr leaves the issue as the job', herdr.jobFor({ refs: [issue, openPr({ state: 'closed' })] }), 'issue');
+  let refused = '';
+  try {
+    prompt([openPr({ ci: 'failing', url: 'https://evil.example/x; rm -rf /' })]);
+  } catch (err: any) {
+    refused = err.message;
+  }
+  check('a pr url that is not a GitHub pr url never reaches a prompt', refused, 't-x has a pull request with no usable URL');
+  check(
+    'nor does a branch name that is not one',
+    prompt([openPr({ ci: 'failing', headRefName: 'x; rm -rf /' })]).includes('rm -rf'),
+    false
+  );
+}
+
 console.log('\nhold and release');
 check('hold parks a task', work('hold', '36629', '--note', 'waiting on a repro').code, 0);
 check('it moves to the community lane', json('show', '36629').lane, 'community');

@@ -121,7 +121,26 @@ function watchStore() {
 
 // --- http ------------------------------------------------------------------
 
+/**
+ * One line per action taken from the board, on stdout and in the journal.
+ *
+ * The board can change records and open agent tabs. This is the place to look
+ * afterwards to see what was done from it, when, and whether it worked.
+ */
+function audit(req, res, pathname) {
+  const body = req.parsed ?? {};
+  const what = pathname.replace(/^\/api\//, '');
+  const detail = [body.id, body.action ?? body.status ?? (body.held === undefined ? null : body.held ? 'hold' : 'release')]
+    .filter((v) => v !== null && v !== undefined && v !== '')
+    .join('  ');
+  const outcome = res.statusCode < 400 ? 'ok' : `FAILED ${res.statusCode}${res.auditError ? ` — ${res.auditError}` : ''}`;
+  const at = new Date().toLocaleTimeString('en-GB');
+  console.log(`${at}  ${what.padEnd(8)} ${detail.padEnd(34)} ${outcome}`);
+  store.journal({ ui: what, task: body.id ?? null, detail: body.action ?? body.status ?? null, code: res.statusCode, error: res.auditError ?? null });
+}
+
 function send(res, code, body, type = 'application/json') {
+  if (body && typeof body === 'object' && body.error) res.auditError = String(body.error).split('\n')[0];
   const payload = type === 'application/json' ? JSON.stringify(body) : body;
   res.writeHead(code, {
     'content-type': type,
@@ -145,7 +164,8 @@ function readJson(req) {
     });
     req.on('end', () => {
       try {
-        resolve(raw ? JSON.parse(raw) : {});
+        req.parsed = raw ? JSON.parse(raw) : {};
+        resolve(req.parsed);
       } catch (err) {
         reject(err);
       }
@@ -155,6 +175,7 @@ function readJson(req) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
+  if (req.method === 'POST') res.on('finish', () => audit(req, res, url.pathname));
 
   // A browser page can be navigated to by any site, so a cross-origin form POST
   // would otherwise ride the token in the URL. Pin the Host header too.
@@ -430,6 +451,7 @@ async function main() {
       herdrUp ? 'herdr        tabs can be opened from a card' : 'herdr        not available'
     );
     console.log('ctrl-c to stop');
+    console.log('\nactions taken from the board are logged below, and in ' + store.EVENTS + '\n');
     if (f.open) execFile('open', [url], () => {});
   });
 }

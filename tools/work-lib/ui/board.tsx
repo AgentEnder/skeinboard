@@ -87,6 +87,7 @@ type Task = {
   sessionUrl: string | null;
   request: { action: string; at: string } | null;
   held: boolean;
+  job: 'issue' | 'ci' | 'review' | 'pr';
   herdr: Herdr | null;
   stack: { on: StackLink[]; under: StackLink[]; depth: number } | null;
   startedAt: string | null;
@@ -221,6 +222,14 @@ const newest = (values: (string | null)[]) =>
 const sortKey: Record<Exclude<Sort, 'smart'>, (t: Task) => number> = {
   updated: (t) => newest([...t.prs, ...t.issues].map((r) => r.updatedAt)),
   commit: (t) => newest(t.prs.map((r) => r.lastCommitAt)),
+};
+
+/** What "work it" will actually do on this card, so the button can say so. */
+const JOB_LABEL: Record<Task['job'], string> = {
+  issue: 'work it',
+  ci: 'fix CI',
+  review: 'address review',
+  pr: 'look at it',
 };
 
 const haystack = (t: Task) =>
@@ -443,6 +452,8 @@ type CardProps = {
   nested: boolean;
   flash: boolean;
   canSpawn: boolean;
+  /** The action whose agent tab is being opened right now, if any. */
+  busy: string | null;
   onSelect(): void;
   onStatus(status: string): void;
   onRequest(action: string | null): void;
@@ -453,7 +464,7 @@ type CardProps = {
 };
 
 function Card(props: CardProps) {
-  const { t, lane, statuses, selected, flash, canSpawn } = props;
+  const { t, lane, statuses, selected, flash, canSpawn, busy } = props;
   const node = useRef<HTMLElement>(null);
   const [clock, stale] = clockOf(t, lane);
 
@@ -546,6 +557,7 @@ function Card(props: CardProps) {
           ) : null}
           {t.herdr && !t.herdr.status && canSpawn ? (
             <button
+              disabled={Boolean(busy)}
               className="gold"
               onClick={() => props.onSpawn(t.herdr?.action ?? 'work')}
               title="its tab is gone — open a new one and pick the task back up"
@@ -555,18 +567,36 @@ function Card(props: CardProps) {
           ) : null}
           {needsRebase(t) && !live && t.status !== 'running' ? (
             <button
-              onClick={() => (canSpawn ? props.onSpawn('rebase') : props.onRequest(label('rebase', 'rebase') === 'cancel' ? null : 'rebase'))}
+              disabled={Boolean(busy)}
+              className={busy === 'rebase' ? 'starting' : ''}
+              onClick={() =>
+                canSpawn
+                  ? props.onSpawn('rebase')
+                  : props.onRequest(t.request?.action === 'rebase' ? null : 'rebase')
+              }
               title={canSpawn ? 'open a herdr tab and rebase it' : 'queue a rebase for the drainer'}
             >
-              {canSpawn ? 'rebase' : label('rebase', 'rebase')}
+              {busy === 'rebase' ? <i className="spinner" /> : null}
+              {busy === 'rebase' ? 'starting' : canSpawn ? 'rebase' : label('rebase', 'rebase')}
             </button>
           ) : null}
           {workable ? (
             <button
-              onClick={() => (canSpawn ? props.onSpawn('work') : props.onRequest(t.request?.action === 'work' ? null : 'work'))}
-              title={canSpawn ? 'open a herdr tab and work it' : 'queue this for an agent'}
+              disabled={Boolean(busy)}
+              className={busy === 'work' ? 'starting' : ''}
+              onClick={() =>
+                canSpawn
+                  ? props.onSpawn('work')
+                  : props.onRequest(t.request?.action === 'work' ? null : 'work')
+              }
+              title={canSpawn ? 'open a herdr tab for this' : 'queue this for an agent'}
             >
-              {canSpawn ? 'work it' : label('work', 'work it')}
+              {busy === 'work' ? <i className="spinner" /> : null}
+              {busy === 'work'
+                ? 'starting'
+                : canSpawn
+                  ? JOB_LABEL[t.job]
+                  : label('work', JOB_LABEL[t.job])}
             </button>
           ) : null}
         </span>
@@ -1005,7 +1035,7 @@ function App() {
       setOffer({
         text: 'its tab is gone',
         label: 'restart it',
-        run: () => act('/api/spawn', { id: t.id, action }, `restarted ${t.id}`),
+        run: () => spawn(t.id, action, `restarted ${t.id}`),
       });
       load();
     },
@@ -1018,6 +1048,30 @@ function App() {
     const timer = setTimeout(() => setOffer(null), 9000);
     return () => clearTimeout(timer);
   }, [offer]);
+
+  /**
+   * Open an agent tab for a task, and say so while it is happening.
+   *
+   * Starting an agent takes several seconds: a tab, then Claude, then the
+   * prompt. Without a visible state the button looks like it did nothing and
+   * gets pressed again, which starts a second agent on the same task.
+   */
+  const [starting, setStarting] = useState<Record<string, string>>({});
+  const spawn = useCallback(
+    async (id: string, action: string, ok: string) => {
+      if (starting[id]) return;
+      setStarting((s) => ({ ...s, [id]: action }));
+      try {
+        await act('/api/spawn', { id, action }, ok);
+      } finally {
+        setStarting((s) => {
+          const { [id]: _done, ...rest } = s;
+          return rest;
+        });
+      }
+    },
+    [act, starting]
+  );
 
   const doScan = useCallback(async () => {
     const r = await api('/api/scan', { method: 'POST' });
@@ -1096,12 +1150,12 @@ function App() {
         },
         w: () => {
           if (!t) return;
-          if (canSpawn) act('/api/spawn', { id: t.id, action: 'work' }, `opened a tab for ${t.id}`);
+          if (canSpawn) spawn(t.id, 'work', `opened a tab for ${t.id}`);
           else act('/api/request', { id: t.id, action: t.request?.action === 'work' ? null : 'work' }, `queued ${t.id}`);
         },
         b: () => {
           if (!t) return;
-          if (canSpawn) act('/api/spawn', { id: t.id, action: 'rebase' }, `rebasing ${t.id}`);
+          if (canSpawn) spawn(t.id, 'rebase', `rebasing ${t.id}`);
           else act('/api/request', { id: t.id, action: t.request?.action === 'rebase' ? null : 'rebase' }, `queued ${t.id}`);
         },
         f: () => t?.herdr && focusAgent(t),
@@ -1131,7 +1185,7 @@ function App() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [selected, moveSel, moveLane, focusAgent, act, canSpawn, columns, cycle, toggleMute, toggleBackdrop, cycleSort, doScan, load, say, reviewPrs]);
+  }, [selected, moveSel, moveLane, focusAgent, spawn, act, canSpawn, columns, cycle, toggleMute, toggleBackdrop, cycleSort, doScan, load, say, reviewPrs]);
 
   // Ages are relative, so they go stale without any refetch.
   const [, tick] = useState(0);
@@ -1159,7 +1213,8 @@ function App() {
     let last = 0;
     const button = (e: Event) => {
       const hit = (e.target as HTMLElement).closest?.('button') as HTMLButtonElement | null;
-      return hit && !hit.disabled ? hit : null;
+      // A button that makes its own sound opts out of the generic tick.
+      return hit && !hit.disabled && hit.dataset.sound !== 'own' ? hit : null;
     };
     const over = (e: MouseEvent) => {
       const hit = button(e);
@@ -1238,16 +1293,16 @@ function App() {
       const action = t.herdr.action ?? 'work';
       items.push({
         label: 'restart its agent',
-        run: () => act('/api/spawn', { id: t.id, action }, `restarted ${t.id}`),
+        run: () => spawn(t.id, action, `restarted ${t.id}`),
       });
     }
     if (!live && (t.lane === 'todo' || t.lane === 'mine' || t.lane === 'community')) {
       items.push({
-        label: 'work it',
+        label: JOB_LABEL[t.job],
         hint: 'w',
         run: () =>
           canSpawn
-            ? act('/api/spawn', { id: t.id, action: 'work' }, `opened a tab for ${t.id}`)
+            ? spawn(t.id, 'work', `opened a tab for ${t.id}`)
             : act('/api/request', { id: t.id, action: 'work' }, 'queued work'),
       });
     }
@@ -1257,7 +1312,7 @@ function App() {
         hint: 'b',
         run: () =>
           canSpawn
-            ? act('/api/spawn', { id: t.id, action: 'rebase' }, `rebasing ${t.id}`)
+            ? spawn(t.id, 'rebase', `rebasing ${t.id}`)
             : act('/api/request', { id: t.id, action: 'rebase' }, 'queued a rebase'),
       });
     }
@@ -1328,6 +1383,8 @@ function App() {
               <button
                 key={l}
                 className={`count ${l}`}
+                data-sound="own"
+                onMouseEnter={() => play(`col:${l}`)}
                 onClick={() => moveLane(l)}
                 title={theme.headings?.[l] ?? HEADING[l]}
               >
@@ -1430,6 +1487,7 @@ function App() {
                 nested={sort === 'smart'}
                 flash={flash.has(t.id)}
                 canSpawn={canSpawn}
+                busy={starting[t.id] ?? null}
                 onSelect={() => {
                   setLane(l);
                   localStorage.setItem('lane', l);
@@ -1440,7 +1498,7 @@ function App() {
                   act('/api/request', { id: t.id, action }, action ? `queued ${action}` : 'cleared')
                 }
                 onSpawn={(action) =>
-                  act('/api/spawn', { id: t.id, action }, `opened a tab for ${t.id}`)
+                  spawn(t.id, action, `opened a tab for ${t.id}`)
                 }
                 onFocus={() => focusAgent(t)}
                 onJump={jump}

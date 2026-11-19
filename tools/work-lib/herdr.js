@@ -98,26 +98,97 @@ function rankStatus(status) {
   return 2;
 }
 
-const PROMPTS = {
-  work: ({ id }) => `/work-assigned-issues --task ${id}`,
-  rebase: ({ prs }) => `/rebase-conflicting-prs ${prs.join(' ')}`,
+const OPEN = (r) => r.kind === 'pr' && (r.state === 'open' || r.state === 'draft');
+const PR_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
+const BRANCH = /^[\w./-]+$/;
+
+/**
+ * What kind of work a task needs, read from its refs.
+ *
+ * "Work it" means different things on different cards. An issue with nothing
+ * open needs the issue worker, which does not take a PR at all. A PR with a red
+ * check needs somebody to look at CI, and one with changes requested needs the
+ * review answered. Sending all of them to the issue worker is how a PR card
+ * ended up with an agent that refused to start.
+ */
+function jobFor(front) {
+  const open = (front?.refs ?? []).filter(OPEN);
+  if (!open.length) return 'issue';
+  if (open.some((r) => r.ci === 'failing')) return 'ci';
+  if (open.some((r) => r.reviewDecision === 'CHANGES_REQUESTED' && !r.pushedSinceReview)) {
+    return 'review';
+  }
+  return 'pr';
+}
+
+/** The open PR a job is about: the failing one, the one under review, else the first. */
+function subjectOf(front, job) {
+  const open = (front?.refs ?? []).filter(OPEN);
+  if (job === 'ci') return open.find((r) => r.ci === 'failing');
+  if (job === 'review') return open.find((r) => r.reviewDecision === 'CHANGES_REQUESTED');
+  return open[0];
+}
+
+/**
+ * Where to do PR work, as an instruction the agent can follow.
+ *
+ * The agent starts in the main checkout, which somebody may be working in, so
+ * it is told to cut a worktree for the PR's branch and to record it. Recording
+ * it is what lets the board remove the worktree when the task is done.
+ */
+function worktreeStep(id, pr) {
+  const [repo, number] = pr.ref.replace(/^github:[\w.-]+\//, '').split('#');
+  if (!BRANCH.test(pr.headRefName ?? '')) {
+    return 'Do not switch branches in this checkout; work in a separate git worktree for the PR branch.';
+  }
+  const wt = `~/repos/worktrees/${repo}/pr-${number}`;
+  return (
+    `Do not switch branches in this checkout. Work in a worktree for the PR branch: ` +
+    `git fetch origin ${pr.headRefName} && git worktree add ${wt} ${pr.headRefName} ` +
+    `(reuse ${wt} if it already exists), then record it with ` +
+    `"work field ${id} --worktree ${wt} --branch ${pr.headRefName}".`
+  );
+}
+
+const TASKS = {
+  ci: (id, pr) =>
+    `Task ${id}: CI is failing on ${pr.url}. ${worktreeStep(id, pr)} ` +
+    `Find out why the check is red, starting with whether the same failure is already on the base branch. ` +
+    `Fix what is ours to fix and push if you are able to; if the failure is not ours, say so instead of working around it. ` +
+    `Record what you find with "work note ${id} ..." and finish with "work set ${id} pr-open".`,
+  review: (id, pr) =>
+    `Task ${id}: changes were requested on ${pr.url}. ${worktreeStep(id, pr)} ` +
+    `Read every review comment, address each one or say why not, and push. ` +
+    `Record what you changed with "work note ${id} ..." and finish with "work set ${id} pr-open".`,
+  pr: (id, pr) =>
+    `Task ${id}: look at ${pr.url} and work out what it needs next to land. ` +
+    `Report that before changing anything. If changes are needed, ${worktreeStep(id, pr).replace(/^Do/, 'do')} ` +
+    `Record what you find with "work note ${id} ...".`,
 };
 
-const ACTIONS = Object.keys(PROMPTS);
+const ACTIONS = ['work', 'rebase'];
 
-/** The prompt for an action, built from refs this task already holds. */
-function promptFor(action, { id, prs = [] } = {}) {
-  if (!PROMPTS[action]) {
+/**
+ * The prompt for an action, built only from what the task's own record holds.
+ * Every value that reaches the prompt is checked against the shape it should
+ * have, so nothing a caller sends can become part of a command.
+ */
+function promptFor(action, { id, prs = [], front = null } = {}) {
+  if (!ACTIONS.includes(action)) {
     throw new Error(`unknown action ${action} — one of ${ACTIONS.join(', ')}`);
   }
   if (!isTaskId(id)) throw new Error(`not a task id: ${id ?? '(none)'}`);
   if (action === 'rebase') {
-    if (!prs.length)
-      throw new Error(`${id} has no stale pull request to rebase`);
+    if (!prs.length) throw new Error(`${id} has no stale pull request to rebase`);
     const bad = prs.find((p) => !PR_REF.test(p));
     if (bad) throw new Error(`not a pull request ref: ${bad}`);
+    return `/rebase-conflicting-prs ${prs.join(' ')}`;
   }
-  return PROMPTS[action]({ id, prs });
+  const job = jobFor(front);
+  if (job === 'issue') return `/work-assigned-issues --task ${id}`;
+  const pr = subjectOf(front, job);
+  if (!PR_URL.test(pr?.url ?? '')) throw new Error(`${id} has a pull request with no usable URL`);
+  return TASKS[job](id, pr);
 }
 
 /** A free agent name, so forcing a second agent onto one task cannot collide. */
@@ -205,6 +276,7 @@ module.exports = {
   exists,
   focus,
   isTaskId,
+  jobFor,
   promptFor,
   rankStatus,
   spawn,

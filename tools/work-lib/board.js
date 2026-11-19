@@ -75,6 +75,7 @@ function taskView(rec, live, stack) {
     agent: front.agent ?? null,
     request: front.request ?? null,
     held: Boolean(store.holdOf(rec.front)),
+    job: herdr.jobFor(rec.front),
     herdr: herdrView(rec, live),
     startedAt: front.startedAt ?? null,
     created: front.created ?? null,

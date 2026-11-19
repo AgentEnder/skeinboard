@@ -625,6 +625,7 @@ function cmdSpawn(argv) {
     prompt = herdr.promptFor(action, {
       id: rec.id,
       prs: stalePrs(rec.front),
+      front: rec.front,
     });
   } catch (err) {
     die(err.message);

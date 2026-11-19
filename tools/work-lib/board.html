@@ -126,6 +126,14 @@
   button:disabled { opacity: .45; cursor: default; }
   /* Derived from the theme's own tokens, so a palette swap carries the buttons
      with it instead of leaving hardcoded browns behind. */
+  /* An agent tab takes seconds to open. The button says so, with a spinner and
+     a word, so it is not pressed twice. */
+  button.starting { color: var(--accent-lt); opacity: 1; }
+  .spinner {
+    width: 9px; height: 9px; border-radius: 50%; flex: none;
+    border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border-top-color: var(--accent); animation: spin .7s linear infinite;
+  }
   button.gold {
     color: var(--accent-lt);
     border-color: color-mix(in srgb, var(--accent) 30%, #000);

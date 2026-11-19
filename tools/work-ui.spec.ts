@@ -61,6 +61,9 @@ function rawHost(base: string, token: string, host: string): Promise<number> {
   });
 }
 
+let serverLog = '';
+const log = () => serverLog;
+
 type Boot = { proc: ReturnType<typeof spawn>; base: string; token: string };
 
 function boot(): Promise<Boot> {
@@ -75,6 +78,7 @@ function boot(): Promise<Boot> {
     );
     proc.stdout.on('data', (chunk) => {
       out += chunk;
+      serverLog += chunk;
       const m = out.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?t=([a-f0-9]+)/);
       if (!m) return;
       clearTimeout(timer);
@@ -275,6 +279,11 @@ async function main() {
     );
     check('the manifest itself is not an asset', (await authed('/themes/oot/theme.json')).status, 404);
     check('an unknown pack is a 404', (await authed('/themes/nope/icons/x.svg')).status, 404);
+
+    console.log('\naudit log');
+    check('a successful action is logged with what it did', /status\s+t-nrwl-nx-1\s+queued\s+ok/.test(log()), true);
+    check('a refused one is logged with why', /status\s+t-nrwl-nx-1\s+nope\s+FAILED 400 — unknown status/.test(log()), true);
+    check('reads are not logged', /^\d\d:\d\d:\d\d\s+(board|themes)\b/m.test(log()), false);
 
     console.log('\nrefetch');
     check('refetching a task that does not exist is a 404', (await post('/api/refetch', { id: 't-no-such-task' })).status, 404);
