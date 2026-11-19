@@ -11,13 +11,15 @@ import {
   Reticle,
   Sound,
   Theme,
+  BackdropLayer,
   ThemeIcon,
   applyTheme,
+  pickBackdrop,
   assetUrl,
   createSounds,
   pickTheme,
 } from './themes';
-import { ReviewPr, reviewMessage, toHtml, toPlain } from './slack';
+import { ReviewPr, reviewHtml } from './slack';
 
 // ---------------------------------------------------------------------------
 // model
@@ -257,6 +259,8 @@ function useTheme() {
     localStorage.setItem('lastTheme', theme.id);
   }, [theme]);
 
+  // Chosen with the theme and held, so a refetch does not swap the picture.
+  const scene = useMemo(() => (theme ? pickBackdrop(theme) : null), [theme]);
   const sounds = useMemo(() => (theme ? createSounds(theme) : null), [theme]);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -292,8 +296,8 @@ function useTheme() {
   }, [theme, muted]);
 
   useLayoutEffect(() => {
-    document.body.dataset.backdrop = backdrop && theme?.backdrop ? 'on' : 'off';
-  }, [backdrop, theme]);
+    document.body.dataset.backdrop = backdrop && scene ? 'on' : 'off';
+  }, [backdrop, scene]);
 
   const toggleBackdrop = useCallback(() => {
     setBackdrop((on) => {
@@ -313,7 +317,7 @@ function useTheme() {
     });
   }, []);
 
-  return { theme, cycle, play, muted, toggleMute, backdrop, toggleBackdrop };
+  return { theme, cycle, play, muted, toggleMute, backdrop, toggleBackdrop, scene };
 }
 
 function useBoard() {
@@ -671,12 +675,25 @@ function ContextMenu({
   );
 }
 
+/** A draft as text, with each link's url kept beside its text. */
+function plainOf(root: HTMLElement) {
+  return [...root.childNodes]
+    .map((node) => {
+      const wrap = document.createElement('div');
+      wrap.append(node.cloneNode(true));
+      for (const a of wrap.querySelectorAll('a')) a.replaceWith(`${a.textContent} (${a.href})`);
+      return wrap.textContent ?? '';
+    })
+    .join('\n');
+}
+
 /**
  * A Slack message for the PRs in review, editable before it is copied.
  *
- * Like the menu, it owns the keyboard while open, so typing in it never
- * reaches the board's shortcuts. The draft is built once on open and only
- * rebuilt by `reset`, so a refetch does not throw away an edit.
+ * The box is contenteditable and holds real anchors, so a copy, by the button
+ * or by hand, pastes into Slack as links. It is left uncontrolled: React only
+ * fills it on open and on `reset`, so a refetch never throws away an edit.
+ * Like the menu, it owns the keyboard while open.
  */
 function SlackComposer({
   prs,
@@ -689,59 +706,87 @@ function SlackComposer({
   say(msg: string): void;
   onClose(): void;
 }) {
-  const [text, setText] = useState(() => reviewMessage(prs));
-  const area = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+
+  const reset = useCallback(() => {
+    if (box.current) box.current.innerHTML = reviewHtml(prs);
+  }, [prs]);
 
   const copy = useCallback(async () => {
+    const root = box.current;
+    if (!root) return;
+    const plain = plainOf(root);
     try {
       await navigator.clipboard.write([
         new ClipboardItem({
-          'text/html': new Blob([toHtml(text)], { type: 'text/html' }),
-          'text/plain': new Blob([toPlain(text)], { type: 'text/plain' }),
+          'text/html': new Blob([root.innerHTML], { type: 'text/html' }),
+          'text/plain': new Blob([plain], { type: 'text/plain' }),
         }),
       ]);
     } catch {
-      await navigator.clipboard.writeText(toPlain(text));
+      await navigator.clipboard.writeText(plain);
     }
     play('act');
     say('copied the Slack message');
-  }, [text, play, say]);
+  }, [play, say]);
+
+  const link = useCallback(() => {
+    const url = window.prompt('link to');
+    box.current?.focus();
+    if (url) document.execCommand('createLink', false, url);
+  }, []);
+
+  // Once, on open. A later `prs` must not clobber an edit.
+  useLayoutEffect(() => {
+    reset();
+    box.current?.focus();
+  }, []);
 
   useEffect(() => {
-    area.current?.focus();
     const key = (e: KeyboardEvent) => {
       e.stopPropagation();
+      const mod = e.metaKey || e.ctrlKey;
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
-      } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      } else if (e.key === 'Enter' && mod) {
         e.preventDefault();
         copy();
+      } else if (e.key === 'k' && mod) {
+        e.preventDefault();
+        link();
       }
     };
     // Capture, so the board's own handler never sees a key typed here.
     document.addEventListener('keydown', key, true);
     return () => document.removeEventListener('keydown', key, true);
-  }, [copy, onClose]);
+  }, [copy, link, onClose]);
 
   return (
     <div className="help" onMouseDown={onClose}>
       <div className="box slack" onMouseDown={(e) => e.stopPropagation()}>
         <h3 className="n64">ask for review</h3>
         <p className="blurb">
-          {prs.length} PR{prs.length === 1 ? '' : 's'} in review. <code>[text](url)</code> becomes a
-          link when pasted into Slack.
+          {prs.length} PR{prs.length === 1 ? '' : 's'} in review. Edit freely; the links paste into
+          Slack as links. Cmd+K links the selection, cmd+click opens a link.
         </p>
-        <textarea
-          ref={area}
-          value={text}
+        <div
+          ref={box}
+          className="draft"
+          contentEditable
+          suppressContentEditableWarning
           spellCheck
-          rows={Math.min(18, text.split('\n').length + 2)}
-          onChange={(e) => setText(e.target.value)}
+          onClick={(e) => {
+            const a = (e.target as HTMLElement).closest('a');
+            if (a && (e.metaKey || e.ctrlKey)) window.open(a.href, '_blank', 'noreferrer');
+          }}
         />
         <div className="sbar">
-          <button onClick={() => setText(reviewMessage(prs))} title="rebuild the draft from the board">
+          <button onClick={reset} title="rebuild the draft from the board">
             reset
+          </button>
+          <button onClick={link} title="link the selected text — cmd+k">
+            link
           </button>
           <span className="grow" />
           <button onClick={onClose}>close</button>
@@ -759,17 +804,25 @@ function Column({
   tasks,
   focused,
   theme,
+  onEnter,
   children,
 }: {
   lane: Lane;
   tasks: Task[];
   focused: boolean;
   theme: Theme;
+  onEnter(lane: Lane): void;
   children: React.ReactNode;
 }) {
   const motion = theme.motion?.[lane];
   return (
-    <section className={`col${focused ? ' focused' : ''}`} data-lane={lane}>
+    <section
+      className={`col${focused ? ' focused' : ''}`}
+      data-lane={lane}
+      // mouseenter does not fire for moves between a column's own children,
+      // so this plays once per arrival and not on every card crossed.
+      onMouseEnter={() => onEnter(lane)}
+    >
       <div className="chead">
         <ThemeIcon theme={theme} slot={lane} size={20} className={motion ? `motion-${motion}` : ''} />
         <h2 className="n64">{theme.headings?.[lane] ?? HEADING[lane]}</h2>
@@ -830,7 +883,7 @@ const KEYS: [string, string][] = [
 // ---------------------------------------------------------------------------
 
 function App() {
-  const { theme, cycle, play, muted, toggleMute, backdrop, toggleBackdrop } = useTheme();
+  const { theme, cycle, play, muted, toggleMute, backdrop, toggleBackdrop, scene } = useTheme();
   // Fixed, never themed. Where a column sits is muscle memory.
   const columns: readonly Lane[] = COLUMNS;
   const { data, live, load } = useBoard();
@@ -1102,6 +1155,19 @@ function App() {
     lastBlocked.current = blocked.length;
   }, [blocked.length, play]);
 
+  // Sweeping the cursor across all five columns should not play five sounds on
+  // top of each other, so arrivals closer than this are dropped.
+  const lastEnter = useRef(0);
+  const enterColumn = useCallback(
+    (l: Lane) => {
+      const now = performance.now();
+      if (now - lastEnter.current < 220) return;
+      lastEnter.current = now;
+      play(`col:${l}`);
+    },
+    [play]
+  );
+
   const menuTask = menu
     ? (COLUMNS.flatMap((l) => shown[l]).find((t) => t.id === menu.id) ?? null)
     : null;
@@ -1198,15 +1264,7 @@ function App() {
 
   return (
     <>
-      {backdrop && theme.backdrop ? (
-        <div className="backdrop" style={{ ['--dim' as string]: theme.backdropDim ?? 0.55 }}>
-          {/\.(mp4|webm)$/i.test(theme.backdrop) ? (
-            <video src={assetUrl(theme, theme.backdrop)} autoPlay muted loop playsInline />
-          ) : (
-            <img src={assetUrl(theme, theme.backdrop)} alt="" />
-          )}
-        </div>
-      ) : null}
+      {backdrop && scene ? <BackdropLayer theme={theme} backdrop={scene} /> : null}
       <header>
         <ThemeIcon theme={theme} slot="logo" size={18} className="logo" />
         <h1 className="n64">work</h1>
@@ -1287,7 +1345,7 @@ function App() {
         <button onClick={toggleMute} title="sound and music — press m">
           {muted ? 'muted' : 'sound'}
         </button>
-        {theme.backdrop ? (
+        {scene ? (
           <button onClick={toggleBackdrop} title="backdrop — press v">
             {backdrop ? 'backdrop' : 'plain'}
           </button>
@@ -1304,7 +1362,14 @@ function App() {
 
       <div className="cols">
         {columns.map((l) => (
-          <Column key={l} lane={l} tasks={shown[l]} focused={l === lane} theme={theme}>
+          <Column
+            key={l}
+            lane={l}
+            tasks={shown[l]}
+            focused={l === lane}
+            theme={theme}
+            onEnter={enterColumn}
+          >
             {shown[l].map((t) => (
               <Card
                 key={t.id}

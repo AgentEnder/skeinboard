@@ -62,5 +62,12 @@
   },
   "volume": 0.35,
   "music": "music/loop.wav",
-  "musicVolume": 0.12
+  "musicVolume": 0.12,
+  "laneSfx": {
+    "todo": "sfx/col-todo.wav",
+    "community": "sfx/col-community.wav",
+    "active": "sfx/col-active.wav",
+    "mine": "sfx/col-mine.wav",
+    "review": "sfx/col-review.wav"
+  }
 }

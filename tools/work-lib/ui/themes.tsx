@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 /**
  * Theme packs, as the browser sees them.
  *
@@ -8,13 +10,31 @@
 
 export type Lane = 'todo' | 'active' | 'mine' | 'review' | 'community';
 export type IconSlot = Lane | 'done' | 'scan' | 'logo';
-export type Sound = 'move' | 'lane' | 'act' | 'alert' | 'scan' | 'error' | 'hover' | 'press';
+export type Sound =
+  | 'move'
+  | 'lane'
+  | 'act'
+  | 'alert'
+  | 'scan'
+  | 'error'
+  | 'hover'
+  | 'press'
+  | `col:${Lane}`;
 
 /** What plays when a pack predates a slot, so an older pack is not silent. */
 const FALLBACK: Partial<Record<Sound, Sound>> = { hover: 'move', press: 'lane' };
 
 /** Hovering happens constantly, so it sits well under everything else. */
 const GAIN: Partial<Record<Sound, number>> = { hover: 0.45, press: 0.8 };
+
+export type Backdrop = {
+  src: string;
+  /** Videos loop unless this is false. */
+  loop?: boolean;
+  /** The still a video that does not loop settles on when it ends. */
+  then?: string;
+  dim?: number;
+};
 
 export type Theme = {
   id: string;
@@ -33,11 +53,13 @@ export type Theme = {
     pixelArt?: boolean;
   };
   sfx?: Partial<Record<Sound, string>>;
+  /** The sound of each column's own collectible, played as the cursor enters it. */
+  laneSfx?: Partial<Record<Lane, string>>;
   volume?: number;
   music?: string;
   musicVolume?: number;
-  /** An image or a video behind the board. */
-  backdrop?: string;
+  /** Images and videos to sit behind the board. One is picked per load. */
+  backdrops?: (string | Backdrop)[];
   backdropDim?: number;
 };
 
@@ -83,6 +105,54 @@ export function pickTheme(themes: Theme[], search: string, lastId: string | null
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
+const isVideo = (src: string) => /\.(mp4|webm)$/i.test(src);
+
+/**
+ * One of the theme's backdrops, refusing an immediate repeat.
+ *
+ * A video that plays once needs somewhere to land. If it names no still of its
+ * own, it borrows the pack's first image, so it never ends on a frozen frame
+ * of whatever the last second happened to be.
+ */
+export function pickBackdrop(theme: Theme): Backdrop | null {
+  const all = (theme.backdrops ?? []).map((b) => (typeof b === 'string' ? { src: b } : b));
+  if (!all.length) return null;
+  const key = `backdrop:${theme.id}`;
+  const last = localStorage.getItem(key);
+  const pool = all.length > 1 ? all.filter((b) => b.src !== last) : all;
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  localStorage.setItem(key, chosen.src);
+  if (isVideo(chosen.src) && chosen.loop === false && !chosen.then) {
+    const still = all.find((b) => !isVideo(b.src));
+    if (still) return { ...chosen, then: still.src };
+  }
+  return chosen;
+}
+
+export function BackdropLayer({ theme, backdrop }: { theme: Theme; backdrop: Backdrop }) {
+  const [ended, setEnded] = useState(false);
+  useEffect(() => setEnded(false), [backdrop.src]);
+  const still = ended && backdrop.then ? backdrop.then : null;
+  const dim = backdrop.dim ?? theme.backdropDim ?? 0.55;
+  return (
+    <div className="backdrop" style={{ ['--dim' as string]: dim }}>
+      {still || !isVideo(backdrop.src) ? (
+        <img key={still ?? backdrop.src} src={assetUrl(theme, still ?? backdrop.src)} alt="" />
+      ) : (
+        <video
+          key={backdrop.src}
+          src={assetUrl(theme, backdrop.src)}
+          autoPlay
+          muted
+          playsInline
+          loop={backdrop.loop !== false}
+          onEnded={() => setEnded(true)}
+        />
+      )}
+    </div>
+  );
+}
+
 let applied: string[] = [];
 
 /** Tokens onto the root, layout choices onto the body, so CSS reaches both. */
@@ -107,11 +177,16 @@ export function createSounds(theme: Theme) {
     audio.preload = 'auto';
     loaded.set(name, audio);
   }
+  for (const [lane, rel] of Object.entries(theme.laneSfx ?? {})) {
+    const audio = new Audio(assetUrl(theme, rel));
+    audio.preload = 'auto';
+    loaded.set(`col:${lane}`, audio);
+  }
   return (name: Sound) => {
     const source = loaded.get(name) ?? loaded.get(FALLBACK[name] ?? '');
     if (!source) return;
     const voice = source.cloneNode() as HTMLAudioElement;
-    voice.volume = (theme.volume ?? 0.35) * (GAIN[name] ?? 1);
+    voice.volume = (theme.volume ?? 0.35) * (GAIN[name] ?? (name.startsWith('col:') ? 0.6 : 1));
     // Browsers refuse audio before the first key or click. That is expected.
     voice.play().catch(() => {});
   };

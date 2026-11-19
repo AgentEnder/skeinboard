@@ -179,8 +179,10 @@ work themes                     # packs found, and anything broken
 work theme install ./my-theme   # validate, then copy into ~/.nx-work/themes
 ```
 
-A pack may also carry a quiet music loop and a backdrop, an image or a video, shown behind
-translucent columns. A pack controls the palette, the icons, which icons move, the hint lines, the six sounds,
+A pack may also carry a quiet music loop and any number of backdrops, images or videos, shown
+behind translucent columns. One backdrop is picked at random with the theme. A video loops
+unless its entry says otherwise, and one that plays once settles on a still when it ends. Each
+column can have its own sound, played as the cursor enters it and meant to match its icon. A pack controls the palette, the icons, which icons move, the hint lines, the six sounds,
 and two layout choices: selection style and density. Column order is fixed in every theme,
 because where a column sits is muscle memory. Metroid runs compact; Mario 64 selects with an outline instead of Z-target brackets. The
 format is in `themes/README.md`.

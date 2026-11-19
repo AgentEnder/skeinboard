@@ -125,12 +125,27 @@ function wavAt(samples, rate) {
   return buf;
 }
 
+/**
+ * One short motif per column, so each has its own sound as the cursor enters.
+ * They climb left to right, which makes the column recognisable by ear.
+ */
+const COLUMN_MOTIFS = {
+  todo: [[0, 0, 0.07], [7, 0.06, 0.12]],
+  community: [[2, 0, 0.07], [5, 0.06, 0.12]],
+  active: [[4, 0, 0.05], [7, 0.045, 0.05], [11, 0.09, 0.1]],
+  mine: [[12, 0, 0.06], [12, 0.09, 0.12]],
+  review: [[9, 0, 0.07], [4, 0.06, 0.14]],
+};
+
 const root = path.join(__dirname, '..', 'themes');
 for (const [id, voice] of Object.entries(VOICES)) {
   const dir = path.join(root, id, 'sfx');
   fs.mkdirSync(dir, { recursive: true });
   for (const [name, notes] of Object.entries(GESTURES)) {
     fs.writeFileSync(path.join(dir, `${name}.wav`), wav(render(voice, notes)));
+  }
+  for (const [lane, notes] of Object.entries(COLUMN_MOTIFS)) {
+    fs.writeFileSync(path.join(dir, `col-${lane}.wav`), wav(render(voice, notes)));
   }
   fs.mkdirSync(path.join(root, id, 'music'), { recursive: true });
   const loop = renderLoop(MUSIC[id]);

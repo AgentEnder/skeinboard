@@ -93,6 +93,10 @@ function validate(manifest, dir) {
     if (!SFX_SLOTS.includes(slot)) bad(`sfx.${slot} is not a known sound`);
     else asset(`sfx.${slot}`, rel, AUDIO);
   }
+  for (const [lane, rel] of Object.entries(m.laneSfx ?? {})) {
+    if (!LANES.includes(lane)) bad(`laneSfx.${lane} is not a column`);
+    else asset(`laneSfx.${lane}`, rel, AUDIO);
+  }
   for (const lane of LANES) {
     if (typeof m.hints?.[lane] !== 'string') bad(`hints.${lane} is required`);
   }
@@ -115,7 +119,21 @@ function validate(manifest, dir) {
   }
   if (m.volume !== undefined && !(m.volume >= 0 && m.volume <= 1)) bad('volume must be 0 to 1');
   if (m.music !== undefined) asset('music', m.music, AUDIO);
-  if (m.backdrop !== undefined) asset('backdrop', m.backdrop, [...IMAGE, ...VIDEO]);
+  if (m.backdrop !== undefined) bad('backdrop is now a list: use backdrops');
+  if (m.backdrops !== undefined && !Array.isArray(m.backdrops)) bad('backdrops must be a list');
+  for (const [i, entry] of (Array.isArray(m.backdrops) ? m.backdrops : []).entries()) {
+    const b = typeof entry === 'string' ? { src: entry } : entry;
+    const at = `backdrops[${i}]`;
+    if (!b || typeof b !== 'object') {
+      bad(`${at} must be a path or an object with a src`);
+      continue;
+    }
+    asset(`${at}.src`, b.src, [...IMAGE, ...VIDEO]);
+    // What a video settles on has to be a still, or it would never settle.
+    if (b.then !== undefined) asset(`${at}.then`, b.then, IMAGE);
+    if (b.loop !== undefined && typeof b.loop !== 'boolean') bad(`${at}.loop must be true or false`);
+    if (b.dim !== undefined && !(b.dim >= 0 && b.dim <= 1)) bad(`${at}.dim must be 0 to 1`);
+  }
   if (m.backdropDim !== undefined && !(m.backdropDim >= 0 && m.backdropDim <= 1)) {
     bad('backdropDim must be 0 to 1');
   }

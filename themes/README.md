@@ -41,9 +41,10 @@ Install refuses a pack that does not validate and lists every problem at once.
 | `layout.density` | no | `cozy` or `compact` |
 | `layout.pixelArt` | no | `true` when the icons are small sprites that should scale without smoothing |
 | `sfx` | no | sounds for `move lane act alert scan error hover press` |
+| `laneSfx` | no | one sound per column (`todo community active mine review`), played as the cursor enters it; meant to match that column's icon |
 | `volume` | no | 0 to 1 |
 | `music`, `musicVolume` | no | a loop played quietly under the board; stops when the tab is hidden |
-| `backdrop`, `backdropDim` | no | an image or an `mp4`/`webm` video behind translucent columns, and how much to dim it |
+| `backdrops`, `backdropDim` | no | a list of images and `mp4`/`webm` videos; one is picked at random per load. An entry is a path, or `{ src, loop, then, dim }`: a video loops unless `loop` is `false`, and one that plays once settles on the still named by `then` (or the pack's first image) |
 
 Copy `oot/theme.json` for the full token list. A token left out falls back to the stylesheet's
 default.

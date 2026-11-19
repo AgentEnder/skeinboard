@@ -980,14 +980,27 @@ console.log('\ntheme packs');
     ['layout.columns is not supported: column order is fixed']
   );
   check(
-    'a pack may carry a video backdrop',
-    themes.validate({ ...good, backdrop: 'icons/x.mp4' }, null).filter((p: string) => p.startsWith('backdrop')),
+    'a pack may carry several backdrops, images and videos',
+    themes.validate(
+      { ...good, backdrops: ['icons/rupee.svg', { src: 'icons/x.mp4', loop: false, then: 'icons/rupee.svg' }] },
+      null
+    ),
     []
   );
   check(
-    'but a backdrop has to be an image or a video',
-    themes.validate({ ...good, backdrop: 'sfx/act.wav' }, oot),
-    ['backdrop: sfx/act.wav is not one of .svg .png .webp .gif .jpg .jpeg .mp4 .webm']
+    'a backdrop has to be an image or a video',
+    themes.validate({ ...good, backdrops: ['sfx/act.wav'] }, oot),
+    ['backdrops[0].src: sfx/act.wav is not one of .svg .png .webp .gif .jpg .jpeg .mp4 .webm']
+  );
+  check(
+    'what a video settles on has to be a still',
+    themes.validate({ ...good, backdrops: [{ src: 'icons/rupee.svg', then: 'icons/x.mp4' }] }, null),
+    ['backdrops[0].then: icons/x.mp4 is not one of .svg .png .webp .gif .jpg .jpeg']
+  );
+  check(
+    'the old single backdrop key is refused with a pointer to the new one',
+    themes.validate({ ...good, backdrop: 'icons/rupee.svg' }, oot),
+    ['backdrop is now a list: use backdrops']
   );
   check(
     'music has to be audio',
