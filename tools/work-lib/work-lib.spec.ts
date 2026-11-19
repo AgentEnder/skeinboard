@@ -884,6 +884,17 @@ console.log('\nprs linked from an assigned issue');
   );
 }
 
+console.log('\na draft that was closed');
+{
+  const one = (node: unknown) =>
+    scan.parseGithub({ viewer: { login: 'me' }, issues: { nodes: [] }, prs: { nodes: [node] } }).items[0];
+  const node = (state: string, isDraft: boolean) => ({ url: 'https://github.com/o/r/pull/3', state, isDraft, author: { login: 'me' } });
+  check('an open draft is a draft', one(node('OPEN', true)).state, 'draft');
+  check('a closed draft is closed, not still a draft', one(node('CLOSED', true)).state, 'closed');
+  check('a merged draft is merged', one(node('MERGED', true)).state, 'merged');
+  check('an open pr that is not a draft is open', one(node('OPEN', false)).state, 'open');
+}
+
 console.log('\nrefs that left the sweep');
 {
   const held = [

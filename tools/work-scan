@@ -148,10 +148,14 @@ function prItem(n, viewer) {
   if (!parsed) return null;
   const rollup = n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state;
   const author = n.author?.login ?? null;
+  const state = String(n.state ?? 'OPEN').toLowerCase();
   return {
     ...parsed,
     title: n.title,
-    state: n.isDraft ? 'draft' : String(n.state ?? 'OPEN').toLowerCase(),
+    // GitHub keeps `isDraft` true on a draft PR after it is closed or merged.
+    // Only an open one is still a draft; asking about the draft flag first
+    // made a closed draft read as open forever.
+    state: state === 'open' && n.isDraft ? 'draft' : state,
     updatedAt: n.updatedAt,
     mergeable: n.mergeable ?? null,
     // `BEHIND` is the whole rebase signal and it lives only here — `mergeable`
