@@ -93,11 +93,20 @@
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line); flex: none; }
   .dot.live { background: var(--good); box-shadow: 0 0 7px color-mix(in srgb, var(--good) 80%, transparent); }
   .grow { flex: 1; }
-  .themename {
-    font: 10px/1 var(--mono); color: var(--ink-faint); letter-spacing: .06em;
-    cursor: pointer; white-space: nowrap;
+  /* The theme lives in the bottom bar and opens the picker. */
+  .dbar .themename { padding: 4px 8px; font: 11px/1 var(--mono); }
+  .box.picker { min-width: 520px; max-width: 620px; }
+  .plist { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto; }
+  .pitem {
+    display: grid; grid-template-columns: 30px 1fr auto; column-gap: 10px; row-gap: 3px;
+    align-items: center; text-align: left; padding: 9px 11px; width: 100%;
   }
-  .themename:hover { color: var(--accent); }
+  .pitem .ticon { grid-row: 1 / span 2; }
+  .pitem .pname { grid-column: 2; font: 600 12px/1.2 var(--mono); color: var(--ink); }
+  .pitem .pblurb { grid-column: 2; font: 11px/1.3 -apple-system, sans-serif; color: var(--ink-faint); white-space: normal; }
+  .pitem .pnow { grid-column: 3; grid-row: 1 / span 2; font: 10px/1 var(--mono); color: var(--accent-lt); }
+  /* The pinned choice is marked by a bar and a border, not by colour alone. */
+  .pitem.on { border-color: var(--accent); border-left: 4px solid var(--accent); }
 
   .tally { display: flex; gap: 5px; margin-left: 6px; }
   .count {

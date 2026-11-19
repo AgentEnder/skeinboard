@@ -98,7 +98,8 @@ export function ThemeIcon({
  * pick at random while refusing an immediate repeat, so reloading changes it.
  */
 export function pickTheme(themes: Theme[], search: string, lastId: string | null): Theme {
-  const wanted = new URLSearchParams(search).get('theme');
+  // The URL wins, then the one chosen in the picker, then chance.
+  const wanted = new URLSearchParams(search).get('theme') ?? localStorage.getItem('pinnedTheme');
   const pinned = themes.find((t) => t.id === wanted);
   if (pinned) return pinned;
   const pool = themes.length > 1 ? themes.filter((t) => t.id !== lastId) : themes;

@@ -315,9 +315,28 @@ function useTheme() {
     });
   }, []);
 
+  const [pinned, setPinned] = useState(() => localStorage.getItem('pinnedTheme'));
+
   const cycle = useCallback(() => {
-    setTheme((now) => (themes.length ? pickTheme(themes, '', now?.id ?? null) : now));
+    // Asking for another one is asking for chance again, so it drops the pin.
+    localStorage.removeItem('pinnedTheme');
+    setPinned(null);
+    setTheme((now) =>
+      themes.length ? themes.filter((t) => t.id !== now?.id)[Math.floor(Math.random() * Math.max(1, themes.length - 1))] ?? now : now
+    );
   }, [themes]);
+
+  /** Choose a theme and keep it across reloads, or pass null to go back to chance. */
+  const choose = useCallback(
+    (id: string | null) => {
+      if (id) localStorage.setItem('pinnedTheme', id);
+      else localStorage.removeItem('pinnedTheme');
+      setPinned(id);
+      const next = themes.find((t) => t.id === id);
+      if (next) setTheme(next);
+    },
+    [themes]
+  );
 
   const toggleMute = useCallback(() => {
     setMuted((m) => {
@@ -326,7 +345,7 @@ function useTheme() {
     });
   }, []);
 
-  return { theme, cycle, play, muted, toggleMute, backdrop, toggleBackdrop, scene };
+  return { theme, themes, pinned, choose, cycle, play, muted, toggleMute, backdrop, toggleBackdrop, scene };
 }
 
 function useBoard() {
@@ -922,7 +941,9 @@ const KEYS: [string, string][] = [
 // ---------------------------------------------------------------------------
 
 function App() {
-  const { theme, cycle, play, muted, toggleMute, backdrop, toggleBackdrop, scene } = useTheme();
+  const { theme, themes, pinned, choose, cycle, play, muted, toggleMute, backdrop, toggleBackdrop, scene } =
+    useTheme();
+  const [picker, setPicker] = useState(false);
   // Fixed, never themed. Where a column sits is muscle memory.
   const columns: readonly Lane[] = COLUMNS;
   const { data, live, load } = useBoard();
@@ -1116,6 +1137,7 @@ function App() {
       const typing = /input|select|textarea/i.test(target.tagName);
       if (e.key === 'Escape') {
         setHelp(false);
+        setPicker(false);
         if (typing) {
           setFilter('');
           filterRef.current?.blur();
@@ -1373,9 +1395,6 @@ function App() {
         <ThemeIcon theme={theme} slot="logo" size={18} className="logo" />
         <h1 className="n64">work</h1>
         <span className={`dot${live ? ' live' : ''}`} title="live connection to the store" />
-        <span className="themename" onClick={cycle} title={`${theme.blurb} — press t for another`}>
-          {theme.name}
-        </span>
 
         <span className="tally">
           {columns.map((l) => {
@@ -1525,6 +1544,21 @@ function App() {
           <ThemeIcon theme={theme} slot="done" size={15} />
           <span>done {done.length}</span>
           <span className="caret">{drawer ? '▾' : '▸'}</span>
+          <span className="grow" />
+          <button
+            className="themename"
+            data-sound="own"
+            onClick={(e) => {
+              e.stopPropagation();
+              play('press');
+              setPicker(true);
+            }}
+            title="choose a theme"
+          >
+            <ThemeIcon theme={theme} slot="logo" size={14} />
+            {theme.name}
+            {pinned ? '' : ' \u00b7 random'}
+          </button>
         </div>
         {drawer ? (
           <div className="donelist">
@@ -1567,6 +1601,47 @@ function App() {
             {offer.label}
           </button>
           <button onClick={() => setOffer(null)}>dismiss</button>
+        </div>
+      ) : null}
+
+      {picker ? (
+        <div className="help" onMouseDown={() => setPicker(false)}>
+          <div className="box picker" onMouseDown={(e) => e.stopPropagation()}>
+            <h3 className="n64">themes</h3>
+            <p className="blurb">Pick one to keep it across reloads, or let chance choose each time.</p>
+            <div className="plist">
+              <button
+                className={`pitem${pinned ? '' : ' on'}`}
+                onMouseEnter={() => play('hover')}
+                data-sound="own"
+                onClick={() => {
+                  choose(null);
+                  play('act');
+                  setPicker(false);
+                }}
+              >
+                <span className="pname">a different one each time</span>
+                <span className="pblurb">{themes.length} packs installed</span>
+              </button>
+              {themes.map((t) => (
+                <button
+                  key={t.id}
+                  className={`pitem${pinned === t.id ? ' on' : ''}${t.id === theme.id ? ' now' : ''}`}
+                  data-sound="own"
+                  onMouseEnter={() => play('hover')}
+                  onClick={() => {
+                    choose(t.id);
+                    setPicker(false);
+                  }}
+                >
+                  <ThemeIcon theme={t} slot="logo" size={26} />
+                  <span className="pname">{t.name}</span>
+                  <span className="pblurb">{t.blurb}</span>
+                  {t.id === theme.id ? <span className="pnow">showing</span> : null}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       ) : null}
 

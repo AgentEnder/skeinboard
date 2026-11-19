@@ -203,7 +203,8 @@ and two layout choices: selection style and density. Column order is fixed in ev
 because where a column sits is muscle memory. Metroid runs compact; Mario 64 selects with an outline instead of Z-target brackets. The
 format is in `themes/README.md`.
 
-`t` picks another pack, `m` mutes sound and music, `v` toggles the backdrop, `?theme=<id>` pins one, which is what makes a visual bug
+The current theme's name sits in the bottom bar; clicking it opens a picker that pins a pack
+across reloads or goes back to a random one each time. `t` picks another pack (and unpins), `m` mutes sound and music, `v` toggles the backdrop, `?theme=<id>` pins one, which is what makes a visual bug
 reproducible. Sounds fire on moving, changing column, acting on a card, a sweep finishing, and
 an agent blocking — the last two are the ones worth hearing with the board in another window.
 
