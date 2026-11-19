@@ -795,6 +795,13 @@ check('an attached pr becomes an edge', lin.edges, [
   ['linear:NXC-4730', 'github:nrwl/nx#37730'],
 ]);
 check('a slack attachment is not an edge', lin.edges.length, 1);
+check(
+  'the query asks for every field the parser reads',
+  ['assignedIssues', 'identifier', 'title', 'url', 'updatedAt', 'state', 'attachments'].filter(
+    (f) => !scan.LINEAR_QUERY.includes(f)
+  ),
+  []
+);
 check('an empty response yields nothing', scan.parseLinear({}), {
   items: [],
   edges: [],

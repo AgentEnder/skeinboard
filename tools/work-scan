@@ -215,6 +215,32 @@ function parseGithub(data) {
   return { items, edges };
 }
 
+/**
+ * Open tickets assigned to me, with the links Linear itself recorded.
+ *
+ * Attachments are where a GitHub PR or issue linked to a ticket shows up, and
+ * they are the only source of Linear edges.
+ */
+const LINEAR_QUERY = `
+query ($n: Int!) {
+  viewer {
+    assignedIssues(
+      first: $n
+      orderBy: updatedAt
+      filter: { state: { type: { nin: ["completed", "canceled"] } } }
+    ) {
+      nodes {
+        identifier
+        title
+        url
+        updatedAt
+        state { name type }
+        attachments(first: 20) { nodes { url } }
+      }
+    }
+  }
+}`;
+
 /** Pure: turn a Linear GraphQL response into items and correlation edges. */
 function parseLinear(json) {
   const items = [];
@@ -374,7 +400,11 @@ async function scanGithub() {
 async function scanLinear(token) {
   const res = await fetch('https://api.linear.app/graphql', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: token },
+    // A personal API key goes in bare; an OAuth access token needs `Bearer`.
+    headers: {
+      'content-type': 'application/json',
+      authorization: token.startsWith('lin_api_') ? token : `Bearer ${token}`,
+    },
     body: JSON.stringify({ query: LINEAR_QUERY, variables: { n: LINEAR_LIMIT } }),
   });
   if (!res.ok) throw new Error(`linear HTTP ${res.status}`);
@@ -434,7 +464,13 @@ Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
   if (f['no-linear']) {
     notes.push('linear skipped (--no-linear)');
   } else if (tok.state === 'present') {
-    lin = await scanLinear(tok.token);
+    // A Linear outage or a rejected token should not cost the GitHub half of
+    // the sweep. It is reported on every run until it works.
+    try {
+      lin = await scanLinear(tok.token);
+    } catch (err) {
+      notes.push(`linear skipped: ${err.message}`);
+    }
   } else if (tok.state === 'unresolved') {
     // Never route around this. A broken wrap that silently degrades stays
     // broken for weeks, and the board looks complete the whole time.
@@ -621,7 +657,7 @@ function report(summary, actions, f) {
   if (summary.dryRun) console.log('(dry run, nothing written)');
 }
 
-module.exports = { strays, refetchQuery, foldRefetch, reviewTiming, parseGithub, parseLinear, linearToken, changedFront, impliedStatus, CI_STATE };
+module.exports = { LINEAR_QUERY, strays, refetchQuery, foldRefetch, reviewTiming, parseGithub, parseLinear, linearToken, changedFront, impliedStatus, CI_STATE };
 
 if (require.main === module) {
   main().catch((err) => {
