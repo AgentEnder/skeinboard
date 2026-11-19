@@ -139,8 +139,8 @@ work theme install ./my-theme   # validate, then copy into ~/.nx-work/themes
 ```
 
 A pack controls the palette, the seven icons, which icons move, the hint lines, the six sounds,
-and three layout choices: column order, selection style, and density. Metroid puts `your move`
-first and runs compact; Mario 64 selects with an outline instead of Z-target brackets. The
+and two layout choices: selection style and density. Column order is fixed in every theme,
+because where a column sits is muscle memory. Metroid runs compact; Mario 64 selects with an outline instead of Z-target brackets. The
 format is in `themes/README.md`.
 
 `t` picks another pack, `m` mutes, `?theme=<id>` pins one, which is what makes a visual bug

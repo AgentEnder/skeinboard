@@ -27,7 +27,6 @@ export type Theme = {
   hints: Record<Lane, string>;
   headings?: Partial<Record<Lane, string>>;
   layout?: {
-    columns?: Lane[];
     selection?: 'reticle' | 'outline' | 'glow';
     density?: 'cozy' | 'compact';
   };

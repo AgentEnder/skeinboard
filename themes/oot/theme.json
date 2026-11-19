@@ -43,12 +43,6 @@
     "review": "someone else is watching"
   },
   "layout": {
-    "columns": [
-      "todo",
-      "active",
-      "mine",
-      "review"
-    ],
     "selection": "reticle",
     "density": "cozy"
   },

@@ -44,12 +44,6 @@
     "review": "coins in the bank"
   },
   "layout": {
-    "columns": [
-      "todo",
-      "active",
-      "mine",
-      "review"
-    ],
     "selection": "outline",
     "density": "cozy"
   },

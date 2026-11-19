@@ -44,12 +44,6 @@
     "review": "logged, awaiting review"
   },
   "layout": {
-    "columns": [
-      "mine",
-      "active",
-      "review",
-      "todo"
-    ],
     "selection": "reticle",
     "density": "compact"
   },

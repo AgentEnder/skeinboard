@@ -37,7 +37,6 @@ Install refuses a pack that does not validate and lists every problem at once.
 | `motion` | no | per lane: `spin`, `pulse` or `bob` |
 | `hints` | yes | the line under each column heading |
 | `headings` | no | rename a column |
-| `layout.columns` | no | the four lanes in the order you want them |
 | `layout.selection` | no | `reticle`, `outline` or `glow` |
 | `layout.density` | no | `cozy` or `compact` |
 | `sfx` | no | sounds for `move lane act alert scan error hover press` |
@@ -48,6 +47,8 @@ default.
 
 ## What a pack cannot do
 
+- Reorder the columns. Where a column sits is muscle memory, and a theme picked at random must
+  not move it. A manifest that sets `layout.columns` is refused.
 - Name a file outside its own directory. Paths are resolved and confined before anything is read.
 - Serve anything but images and audio. Even its own `theme.json` is not reachable as an asset.
 - Inject CSS. Token values containing `; { } < >` are refused.

@@ -530,7 +530,8 @@ const KEYS: [string, string][] = [
 
 function App() {
   const { theme, cycle, play, muted, toggleMute } = useTheme();
-  const columns: readonly Lane[] = theme?.layout?.columns ?? COLUMNS;
+  // Fixed, never themed. Where a column sits is muscle memory.
+  const columns: readonly Lane[] = COLUMNS;
   const { data, live, load } = useBoard();
   const flash = useFlash(data);
 

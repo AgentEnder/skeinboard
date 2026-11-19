@@ -738,9 +738,9 @@ console.log('\ntheme packs');
     1
   );
   check(
-    'columns must be a permutation of the lanes',
-    themes.validate({ ...good, layout: { columns: ['todo', 'todo', 'mine', 'review'] } }, oot),
-    ['layout.columns must list each lane exactly once']
+    'a pack may not reorder the columns',
+    themes.validate({ ...good, layout: { columns: ['mine', 'active', 'review', 'todo'] } }, oot),
+    ['layout.columns is not supported: column order is fixed']
   );
   check(
     'an unknown sound slot is refused',

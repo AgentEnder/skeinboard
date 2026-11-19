@@ -98,10 +98,9 @@ function validate(manifest, dir) {
   }
 
   const layout = m.layout ?? {};
-  if (layout.columns) {
-    const sorted = [...layout.columns].sort().join();
-    if (sorted !== [...LANES].sort().join()) bad('layout.columns must list each lane exactly once');
-  }
+  // Column order is deliberately not a pack's to choose. Where a column sits is
+  // muscle memory, and a theme picked at random must not move it.
+  if (layout.columns) bad('layout.columns is not supported: column order is fixed');
   if (layout.selection && !SELECTIONS.includes(layout.selection)) {
     bad(`layout.selection must be one of ${SELECTIONS.join(', ')}`);
   }
