@@ -88,10 +88,39 @@ fragment Pr on PullRequest {
   mergeable mergeStateStatus reviewDecision headRefName baseRefName
   author { login }
   repository { nameWithOwner }
+  latestReviews(first: 20) {
+    nodes { state submittedAt author { login } }
+  }
   commits(last: 1) {
-    nodes { commit { statusCheckRollup { state } } }
+    nodes { commit { committedDate statusCheckRollup { state } } }
   }
 }`;
+
+/**
+ * Whether the branch moved after changes were requested.
+ *
+ * `CHANGES_REQUESTED` alone cannot say whose turn it is. Before a push it is
+ * the author's; after one it is the reviewer's, and GitHub keeps showing the
+ * same decision either way. The commit date is the committer's, so a rebase
+ * counts as a push, which is right: the reviewer has something new to look at.
+ */
+function reviewTiming(n, viewer) {
+  const none = { changesRequestedAt: null, changesRequestedByMe: false, lastCommitAt: null, pushedSinceReview: null };
+  if (n.reviewDecision !== 'CHANGES_REQUESTED') return none;
+  const asks = (n.latestReviews?.nodes ?? [])
+    .filter((r) => r?.state === 'CHANGES_REQUESTED' && r.submittedAt)
+    .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+  const lastCommitAt = n.commits?.nodes?.[0]?.commit?.committedDate ?? null;
+  if (!asks.length || !lastCommitAt) return { ...none, lastCommitAt };
+  return {
+    changesRequestedAt: asks[0].submittedAt,
+    changesRequestedByMe: asks.some(
+      (r) => viewer && r.author?.login?.toLowerCase() === viewer.toLowerCase()
+    ),
+    lastCommitAt,
+    pushedSinceReview: Date.parse(lastCommitAt) > Date.parse(asks[0].submittedAt),
+  };
+}
 
 /** One PR node as a ref. `theirs` marks a PR somebody else opened. */
 function prItem(n, viewer) {
@@ -112,6 +141,7 @@ function prItem(n, viewer) {
     headRefName: n.headRefName ?? null,
     baseRefName: n.baseRefName ?? null,
     ci: rollup ? (CI_STATE[rollup] ?? 'none') : 'none',
+    ...reviewTiming(n, viewer),
     author,
     theirs: Boolean(viewer && author && author.toLowerCase() !== viewer.toLowerCase()),
   };
@@ -385,6 +415,8 @@ function changedFront(before, after) {
         r.reviewDecision ?? null,
         r.title ?? null,
         r.author ?? null,
+        r.pushedSinceReview ?? null,
+        r.changesRequestedByMe ?? null,
       ])
     );
   return key(before) !== key(after);
@@ -416,7 +448,7 @@ function report(summary, actions, f) {
   if (summary.dryRun) console.log('(dry run, nothing written)');
 }
 
-module.exports = { parseGithub, parseLinear, linearToken, changedFront, impliedStatus, CI_STATE };
+module.exports = { reviewTiming, parseGithub, parseLinear, linearToken, changedFront, impliedStatus, CI_STATE };
 
 if (require.main === module) {
   main().catch((err) => {

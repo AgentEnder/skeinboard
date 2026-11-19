@@ -180,7 +180,7 @@ const OPEN_PR = (r) => r.state === 'open' || r.state === 'draft';
  * from one to another — the column is a readout of PR and agent state. Moving a
  * card means changing that state, which the per-card actions do.
  */
-const LANES = ['todo', 'active', 'mine', 'review', 'done', 'broken'];
+const LANES = ['todo', 'active', 'mine', 'review', 'community', 'done', 'broken'];
 
 /**
  * A problem on somebody else's PR is theirs to fix first. It is shown on the
@@ -194,7 +194,17 @@ const BLOCKED_PR = (r) =>
   r.mergeStateStatus === 'DIRTY' ||
   r.mergeStateStatus === 'BEHIND' ||
   r.ci === 'failing' ||
-  r.reviewDecision === 'CHANGES_REQUESTED');
+  (r.reviewDecision === 'CHANGES_REQUESTED' && !r.pushedSinceReview));
+
+/**
+ * Somebody else's PR that has come back to you: you asked for changes and
+ * they have pushed since. Their turn ended with that push.
+ */
+const REREVIEW_PR = (r) =>
+  r.theirs &&
+  r.reviewDecision === 'CHANGES_REQUESTED' &&
+  r.pushedSinceReview &&
+  r.changesRequestedByMe;
 
 /**
  * Which column a task belongs in.
@@ -265,7 +275,7 @@ function laneOf(front, stack = NO_STACK) {
   // because the PR is stale, so checking staleness first would pin the card in
   // `mine` for exactly as long as the work to fix it is running.
   if (front.status === 'running' || front.status === 'queued') return 'active';
-  if (open.some(BLOCKED_PR)) return 'mine';
+  if (open.some(BLOCKED_PR) || open.some(REREVIEW_PR)) return 'mine';
 
   if (open.some((r) => !r.theirs && r.ci === 'pending')) return 'active';
 
@@ -273,7 +283,9 @@ function laneOf(front, stack = NO_STACK) {
   // still waiting on a reviewer must not hide that from you. An approved PR
   // stacked on an unmerged one is not landable, so it does not count.
   if (open.some((r) => landable(r, stack))) return 'mine';
-  if (open.length) return 'review';
+  // Only other people's PRs, and none of them waiting on you: the work is in
+  // progress in somebody else's hands. One PR of your own makes it `review`.
+  if (open.length) return open.every((r) => r.theirs) ? 'community' : 'review';
 
   if (
     prs.length &&
@@ -298,7 +310,13 @@ function urgencyOf(front, stack = NO_STACK) {
   if (front.status === 'failed') return 1;
   const open = prRefs(front).filter(OPEN_PR);
   if (open.some((r) => landable(r, stack))) return 2;
-  if (open.some((r) => !r.theirs && r.reviewDecision === 'CHANGES_REQUESTED')) return 3;
+  if (open.some(REREVIEW_PR)) return 3;
+  if (
+    open.some(
+      (r) => !r.theirs && r.reviewDecision === 'CHANGES_REQUESTED' && !r.pushedSinceReview
+    )
+  )
+    return 3;
   if (open.some((r) => !r.theirs && r.ci === 'failing')) return 4;
   if (
     open.some(
@@ -332,7 +350,7 @@ function sortLane(lane, rows, stack = NO_STACK) {
         urgencyOf(a.front, stack) - urgencyOf(b.front, stack) ||
         stampOf(b) - stampOf(a)
     );
-  } else if (lane === 'review') {
+  } else if (lane === 'review' || lane === 'community') {
     out.sort((a, b) => stampOf(a) - stampOf(b));
   } else if (lane === 'todo') {
     out.sort(
@@ -399,8 +417,14 @@ function reasonsOf(front, stack = NO_STACK) {
       out.push(under ? `${at} needs restacking on ${under}` : `${at} is behind its base`);
     }
     if (r.ci === 'failing') out.push(`${at} CI is red`);
-    if (r.reviewDecision === 'CHANGES_REQUESTED')
-      out.push(`${at} has changes requested`);
+    if (r.reviewDecision === 'CHANGES_REQUESTED') {
+      // Before a push the request is the author's to answer. After one it is
+      // the reviewer's to look again, and the card should say which.
+      if (!r.pushedSinceReview) out.push(`${at} has changes requested`);
+      else if (!r.theirs) out.push(`${at} changes pushed, waiting on a re-review`);
+      else if (r.changesRequestedByMe) out.push(`${at} pushed since your review — look again`);
+      else out.push(`${at} pushed since review, waiting on the reviewer`);
+    }
     if (r.reviewDecision === 'APPROVED') {
       out.push(
         under

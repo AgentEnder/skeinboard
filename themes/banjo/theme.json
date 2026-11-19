@@ -22,7 +22,8 @@
     "--review": "#b08bff",
     "--bad": "#ff6a4a",
     "--good": "#8fd94f",
-    "--radius": "14px"
+    "--radius": "14px",
+    "--community": "#ff6a5a"
   },
   "icons": {
     "todo": "icons/jiggy.svg",
@@ -31,7 +32,8 @@
     "review": "icons/honeycomb.svg",
     "done": "icons/note-door.svg",
     "scan": "icons/music-note-scan.svg",
-    "logo": "icons/jiggy-logo.svg"
+    "logo": "icons/jiggy-logo.svg",
+    "community": "icons/feather.svg"
   },
   "motion": {
     "active": "bob",
@@ -41,7 +43,8 @@
     "todo": "jiggies still in the ground",
     "active": "notes are dropping",
     "mine": "mumbo wants a word",
-    "review": "waiting at the note door"
+    "review": "waiting at the note door",
+    "community": "kazooie has it"
   },
   "layout": {
     "selection": "glow",
@@ -57,5 +60,7 @@
     "hover": "sfx/hover.wav",
     "press": "sfx/press.wav"
   },
-  "volume": 0.35
+  "volume": 0.35,
+  "music": "music/loop.wav",
+  "musicVolume": 0.12
 }

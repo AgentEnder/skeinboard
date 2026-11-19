@@ -18,7 +18,7 @@ const USER =
   process.env.WORK_THEMES_DIR ??
   path.join(process.env.NX_WORK_DIR ?? path.join(os.homedir(), '.nx-work'), 'themes');
 
-const LANES = ['todo', 'active', 'mine', 'review'];
+const LANES = ['todo', 'active', 'mine', 'review', 'community'];
 const ICON_SLOTS = [...LANES, 'done', 'scan', 'logo'];
 const SFX_SLOTS = ['move', 'lane', 'act', 'alert', 'scan', 'error', 'hover', 'press'];
 const MOTIONS = ['spin', 'pulse', 'bob'];
@@ -35,9 +35,12 @@ const TYPES = {
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
   '.ogg': 'audio/ogg',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
 };
 const IMAGE = ['.svg', '.png', '.webp', '.gif', '.jpg', '.jpeg'];
 const AUDIO = ['.wav', '.mp3', '.ogg'];
+const VIDEO = ['.mp4', '.webm'];
 
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -108,6 +111,14 @@ function validate(manifest, dir) {
     bad(`layout.density must be one of ${DENSITIES.join(', ')}`);
   }
   if (m.volume !== undefined && !(m.volume >= 0 && m.volume <= 1)) bad('volume must be 0 to 1');
+  if (m.music !== undefined) asset('music', m.music, AUDIO);
+  if (m.backdrop !== undefined) asset('backdrop', m.backdrop, [...IMAGE, ...VIDEO]);
+  if (m.backdropDim !== undefined && !(m.backdropDim >= 0 && m.backdropDim <= 1)) {
+    bad('backdropDim must be 0 to 1');
+  }
+  if (m.musicVolume !== undefined && !(m.musicVolume >= 0 && m.musicVolume <= 1)) {
+    bad('musicVolume must be 0 to 1');
+  }
 
   return problems;
 }

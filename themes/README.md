@@ -33,7 +33,7 @@ Install refuses a pack that does not validate and lists every problem at once.
 | `id` | yes | lowercase, digits, dashes; must match the directory name |
 | `name`, `blurb` | name | shown in the header and the help overlay |
 | `tokens` | no | CSS custom properties, e.g. `--bg`, `--accent`, `--todo`, `--radius` |
-| `icons` | yes | one image each for `todo active mine review done scan logo` |
+| `icons` | yes | one image each for `todo active mine review community done scan logo` |
 | `motion` | no | per lane: `spin`, `pulse` or `bob` |
 | `hints` | yes | the line under each column heading |
 | `headings` | no | rename a column |
@@ -41,6 +41,8 @@ Install refuses a pack that does not validate and lists every problem at once.
 | `layout.density` | no | `cozy` or `compact` |
 | `sfx` | no | sounds for `move lane act alert scan error hover press` |
 | `volume` | no | 0 to 1 |
+| `music`, `musicVolume` | no | a loop played quietly under the board; stops when the tab is hidden |
+| `backdrop`, `backdropDim` | no | an image or an `mp4`/`webm` video behind translucent columns, and how much to dim it |
 
 Copy `oot/theme.json` for the full token list. A token left out falls back to the stylesheet's
 default.

@@ -80,14 +80,15 @@ the last real change was the last check.
 
 Do **not** poll it. The page subscribes to `/events` and refetches itself.
 
-## 3. Read the four columns
+## 3. Read the five columns
 
 | Column | What it means | What you do |
 | --- | --- | --- |
 | **todo** | triaged, nothing opened against it yet | pick one up, or press `w` to queue it |
 | **active** | CI running, or an agent still working | nothing |
 | **waiting on me** | conflicts, behind, red CI, changes requested, approved and landable, or an agent parked on a question | the only column that is a to-do list |
-| **in review** | green and open, waiting on a reviewer | nudge, or nothing |
+| **in review** | your PR, green and open, waiting on a reviewer | nudge, or nothing |
+| **with others** | only somebody else's PR is open against it, and it is not waiting on you | nothing, or step in |
 
 Done and unparseable records are not columns. Done sits in a drawer at the bottom; an
 unparseable record gets a red banner across the top, because it is rare and it means the board
@@ -110,6 +111,12 @@ CI, changes requested) are shown on the card but do not make it your move, since
 author's to fix first. The card's `rebase` button is still there when you choose to step in, and
 `work needs-rebase --all` includes their PRs. An approved community PR that is clean *is* your
 move, because landing it is yours to do.
+
+**Changes requested says whose turn it is.** GitHub shows `CHANGES_REQUESTED` both before and
+after the author pushes, so the scan compares the last commit's date with the newest request.
+On your PR, nothing pushed since means it is your move, and a push since means it is back with
+the reviewer. On somebody else's PR, a push after *your* review brings it back to you. A rebase
+counts as a push, which is right: there is something new to look at.
 
 **Stacked PRs are read as a stack.** A PR whose base branch is another open PR's head cannot
 land until the one under it does, whatever its own reviews say. So an approved PR in the middle
@@ -146,12 +153,13 @@ work themes                     # packs found, and anything broken
 work theme install ./my-theme   # validate, then copy into ~/.nx-work/themes
 ```
 
-A pack controls the palette, the seven icons, which icons move, the hint lines, the six sounds,
+A pack may also carry a quiet music loop and a backdrop, an image or a video, shown behind
+translucent columns. A pack controls the palette, the icons, which icons move, the hint lines, the six sounds,
 and two layout choices: selection style and density. Column order is fixed in every theme,
 because where a column sits is muscle memory. Metroid runs compact; Mario 64 selects with an outline instead of Z-target brackets. The
 format is in `themes/README.md`.
 
-`t` picks another pack, `m` mutes, `?theme=<id>` pins one, which is what makes a visual bug
+`t` picks another pack, `m` mutes sound and music, `v` toggles the backdrop, `?theme=<id>` pins one, which is what makes a visual bug
 reproducible. Sounds fire on moving, changing column, acting on a card, a sweep finishing, and
 an agent blocking — the last two are the ones worth hearing with the board in another window.
 

@@ -26,6 +26,7 @@ function refView(r) {
     reviewDecision: r.reviewDecision ?? null,
     headRefName: r.headRefName ?? null,
     baseRefName: r.baseRefName ?? null,
+    pushedSinceReview: r.pushedSinceReview ?? null,
     author: r.author ?? null,
     theirs: Boolean(r.theirs),
     unresolved: Boolean(r.unresolved),

@@ -6,7 +6,7 @@
  * tokens, image files, sound files and a few layout choices.
  */
 
-export type Lane = 'todo' | 'active' | 'mine' | 'review';
+export type Lane = 'todo' | 'active' | 'mine' | 'review' | 'community';
 export type IconSlot = Lane | 'done' | 'scan' | 'logo';
 export type Sound = 'move' | 'lane' | 'act' | 'alert' | 'scan' | 'error' | 'hover' | 'press';
 
@@ -32,6 +32,11 @@ export type Theme = {
   };
   sfx?: Partial<Record<Sound, string>>;
   volume?: number;
+  music?: string;
+  musicVolume?: number;
+  /** An image or a video behind the board. */
+  backdrop?: string;
+  backdropDim?: number;
 };
 
 const TOKEN = (window as any).__WORK_TOKEN__ as string;

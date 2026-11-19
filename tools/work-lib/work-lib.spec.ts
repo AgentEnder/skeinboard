@@ -403,17 +403,17 @@ console.log('\nsomebody else\'s pr');
   check(
     'an assigned issue with a community pr open is not a todo',
     store.laneOf(withIssue(theirs({ ci: 'passing' }))),
-    'review'
+    'community'
   );
   check(
     'their red ci is theirs to fix, so it is still not your move',
     store.laneOf(withIssue(theirs({ ci: 'failing' }))),
-    'review'
+    'community'
   );
   check(
     'nor are their conflicts',
     store.laneOf(withIssue(theirs({ mergeable: 'CONFLICTING' }))),
-    'review'
+    'community'
   );
   check(
     'but the card still says what is wrong, and whose it is',
@@ -428,7 +428,7 @@ console.log('\nsomebody else\'s pr');
   check(
     'an approved community pr that conflicts is not, since you cannot land it',
     store.laneOf(withIssue(theirs({ reviewDecision: 'APPROVED', mergeable: 'CONFLICTING' }))),
-    'review'
+    'community'
   );
   check(
     'and its badge does not claim it can land',
@@ -441,9 +441,82 @@ console.log('\nsomebody else\'s pr');
     'todo'
   );
   check(
+    'your own pr beside theirs keeps the task in review, not with the community',
+    store.laneOf(
+      front({ refs: [theirs({ ci: 'passing' }), pr('github:o/r#10', { ci: 'passing' })] })
+    ),
+    'review'
+  );
+  check(
     'your own red ci is still your move',
     store.laneOf(withIssue(pr('github:o/r#9', { ci: 'failing' }))),
     'mine'
+  );
+}
+
+console.log('\nchanges requested: whose turn');
+{
+  const scan = require('../work-scan');
+  const cr = (over = {}) => pr('github:o/r#4', { reviewDecision: 'CHANGES_REQUESTED', ...over });
+  check('on your pr with nothing pushed since, it is yours', store.laneOf(front({ refs: [cr({ pushedSinceReview: false })] })), 'mine');
+  check('once you have pushed, it is the reviewer\'s', store.laneOf(front({ refs: [cr({ pushedSinceReview: true })] })), 'review');
+  check(
+    'and the badge says so',
+    store.reasonsOf(front({ refs: [cr({ pushedSinceReview: true })] })),
+    ['o/r#4 changes pushed, waiting on a re-review']
+  );
+  const theirs = (over = {}) => cr({ theirs: true, author: 'c', ...over });
+  check('on their pr with nothing pushed, it is with them', store.laneOf(front({ refs: [theirs({ pushedSinceReview: false })] })), 'community');
+  check(
+    'they pushed after your review, so it is back with you',
+    store.laneOf(front({ refs: [theirs({ pushedSinceReview: true, changesRequestedByMe: true })] })),
+    'mine'
+  );
+  check(
+    'they pushed after somebody else\'s review, so it is not',
+    store.laneOf(front({ refs: [theirs({ pushedSinceReview: true, changesRequestedByMe: false })] })),
+    'community'
+  );
+  check(
+    'a scan that could not tell is treated as not pushed',
+    store.laneOf(front({ refs: [cr({ pushedSinceReview: null })] })),
+    'mine'
+  );
+
+  const timing = (reviewAt: string, commitAt: string, by = 'me') =>
+    scan.reviewTiming(
+      {
+        reviewDecision: 'CHANGES_REQUESTED',
+        latestReviews: { nodes: [{ state: 'CHANGES_REQUESTED', submittedAt: reviewAt, author: { login: by } }] },
+        commits: { nodes: [{ commit: { committedDate: commitAt } }] },
+      },
+      'me'
+    );
+  check('a commit after the review is a push since', timing('2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z').pushedSinceReview, true);
+  check('a commit before it is not', timing('2026-11-02T00:00:00Z', '2026-11-01T00:00:00Z').pushedSinceReview, false);
+  check('your own review is recognised', timing('2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z', 'Me').changesRequestedByMe, true);
+  check('somebody else\'s is not', timing('2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z', 'other').changesRequestedByMe, false);
+  check(
+    'a pr without changes requested carries no timing',
+    scan.reviewTiming({ reviewDecision: 'APPROVED' }, 'me').pushedSinceReview,
+    null
+  );
+  check(
+    'the newest request is the one that counts',
+    scan.reviewTiming(
+      {
+        reviewDecision: 'CHANGES_REQUESTED',
+        latestReviews: {
+          nodes: [
+            { state: 'CHANGES_REQUESTED', submittedAt: '2026-11-01T00:00:00Z', author: { login: 'a' } },
+            { state: 'CHANGES_REQUESTED', submittedAt: '2026-11-05T00:00:00Z', author: { login: 'b' } },
+          ],
+        },
+        commits: { nodes: [{ commit: { committedDate: '2026-11-03T00:00:00Z' } }] },
+      },
+      'me'
+    ).pushedSinceReview,
+    false
   );
 }
 
@@ -843,6 +916,21 @@ console.log('\ntheme packs');
     'a pack may not reorder the columns',
     themes.validate({ ...good, layout: { columns: ['mine', 'active', 'review', 'todo'] } }, oot),
     ['layout.columns is not supported: column order is fixed']
+  );
+  check(
+    'a pack may carry a video backdrop',
+    themes.validate({ ...good, backdrop: 'icons/x.mp4' }, null).filter((p: string) => p.startsWith('backdrop')),
+    []
+  );
+  check(
+    'but a backdrop has to be an image or a video',
+    themes.validate({ ...good, backdrop: 'sfx/act.wav' }, oot),
+    ['backdrop: sfx/act.wav is not one of .svg .png .webp .gif .jpg .jpeg .mp4 .webm']
+  );
+  check(
+    'music has to be audio',
+    themes.validate({ ...good, music: 'icons/rupee.svg' }, oot),
+    ['music: icons/rupee.svg is not one of .wav .mp3 .ogg']
   );
   check(
     'an unknown sound slot is refused',

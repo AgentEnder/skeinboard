@@ -24,6 +24,7 @@
     --active: #b06bf0;
     --mine: #ff8a4a;
     --review: #5ab0ff;
+    --community: #ff6b9a;
     --bad: #ff5f52;
     --good: #52e07a;
     --radius: 9px;
@@ -57,6 +58,27 @@
       inset 0 -2px 0 rgba(0,0,0,.45),
       0 2px 0 rgba(0,0,0,.35);
   }
+
+  /* A pack's backdrop sits behind everything. With it on, the chrome goes
+     translucent so the picture shows through the columns, and a dim layer
+     keeps the text readable over whatever the pack supplied. */
+  .backdrop { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+  .backdrop img, .backdrop video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .backdrop::after {
+    content: ''; position: absolute; inset: 0;
+    background: color-mix(in srgb, var(--bg) calc(var(--dim, .55) * 100%), transparent);
+  }
+  header, .cols, footer, .broken { position: relative; z-index: 1; }
+  body[data-backdrop=on] header {
+    background: color-mix(in srgb, var(--panel) 72%, transparent); backdrop-filter: blur(8px);
+  }
+  body[data-backdrop=on] .col {
+    background: color-mix(in srgb, var(--panel) 46%, transparent); backdrop-filter: blur(3px);
+  }
+  body[data-backdrop=on] .card {
+    background: color-mix(in srgb, var(--card) 80%, transparent);
+  }
+  body[data-backdrop=on] footer { background: color-mix(in srgb, var(--panel) 70%, transparent); }
 
   /* header */
   header {
@@ -142,10 +164,10 @@
   /* columns */
   .cols {
     flex: 1; min-height: 0; display: grid; gap: 10px; padding: 11px;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
-  @media (max-width: 1140px) {
-    .cols { overflow-x: auto; grid-template-columns: repeat(4, 312px); }
+  @media (max-width: 1400px) {
+    .cols { overflow-x: auto; grid-template-columns: repeat(5, 300px); }
   }
   .col {
     display: flex; flex-direction: column; min-height: 0; min-width: 0;
@@ -191,6 +213,7 @@
   .col[data-lane=active] .rupee { background: var(--active); }
   .col[data-lane=mine]   .rupee { background: var(--mine); }
   .col[data-lane=review] .rupee { background: var(--review); }
+  .col[data-lane=community] .rupee { background: var(--community); }
 
   .stack {
     flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
@@ -217,6 +240,7 @@
   .col[data-lane=active] .card { border-left-color: var(--active); }
   .col[data-lane=mine]   .card { border-left-color: var(--mine); }
   .col[data-lane=review] .card { border-left-color: var(--review); }
+  .col[data-lane=community] .card { border-left-color: var(--community); }
 
   .reticle {
     position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px);

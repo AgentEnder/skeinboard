@@ -13,6 +13,7 @@ import {
   Theme,
   ThemeIcon,
   applyTheme,
+  assetUrl,
   createSounds,
   pickTheme,
 } from './themes';
@@ -21,7 +22,7 @@ import {
 // model
 // ---------------------------------------------------------------------------
 
-const COLUMNS = ['todo', 'active', 'mine', 'review'] as const;
+const COLUMNS = ['todo', 'active', 'mine', 'review', 'community'] as const;
 type Lane = (typeof COLUMNS)[number];
 
 const HEADING: Record<Lane, string> = {
@@ -29,6 +30,7 @@ const HEADING: Record<Lane, string> = {
   active: 'in motion',
   mine: 'your move',
   review: 'in review',
+  community: 'with others',
 };
 
 const EMPTY: Record<Lane, string> = {
@@ -36,6 +38,7 @@ const EMPTY: Record<Lane, string> = {
   active: 'nothing running',
   mine: 'nothing needs you',
   review: 'no PRs out for review',
+  community: 'nobody else is on anything',
 };
 
 type Ref = {
@@ -50,6 +53,7 @@ type Ref = {
   mergeable: string | null;
   mergeStateStatus: string | null;
   reviewDecision: string | null;
+  pushedSinceReview: boolean | null;
   author: string | null;
   theirs: boolean;
   unresolved: boolean;
@@ -147,7 +151,9 @@ function prState(r: Ref): [string, string] {
   if (r.state === 'closed') return ['closed', 'dim'];
   if (r.mergeable === 'CONFLICTING' || r.mergeStateStatus === 'DIRTY') return ['conflicts', 'bad'];
   if (r.mergeStateStatus === 'BEHIND') return ['behind', 'warn'];
-  if (r.reviewDecision === 'CHANGES_REQUESTED') return ['changes', 'bad'];
+  if (r.reviewDecision === 'CHANGES_REQUESTED') {
+    return r.pushedSinceReview ? ['changes \u00b7 pushed', 'warn'] : ['changes', 'bad'];
+  }
   if (r.ci === 'failing') return ['ci red', 'bad'];
   if (r.ci === 'pending') return ['ci ●', 'warn'];
   if (r.reviewDecision === 'APPROVED') return ['approved', 'good'];
@@ -191,6 +197,7 @@ function useTheme() {
   const [themes, setThemes] = useState<Theme[]>([]);
   const [theme, setTheme] = useState<Theme | null>(null);
   const [muted, setMuted] = useState(() => localStorage.getItem('muted') === '1');
+  const [backdrop, setBackdrop] = useState(() => localStorage.getItem('backdrop') !== 'off');
 
   useEffect(() => {
     api('/api/themes').then((packs: Theme[]) => {
@@ -217,6 +224,41 @@ function useTheme() {
     [sounds]
   );
 
+  // The loop under everything. Browsers refuse audio before the first key or
+  // click, so it waits for one; it also stops when the tab is hidden, because
+  // music from a tab you cannot see is a nuisance.
+  useEffect(() => {
+    if (!theme?.music || muted) return;
+    const audio = new Audio(assetUrl(theme, theme.music));
+    audio.loop = true;
+    audio.volume = theme.musicVolume ?? 0.12;
+    const start = () => {
+      if (!document.hidden) audio.play().catch(() => {});
+    };
+    const visibility = () => (document.hidden ? audio.pause() : start());
+    start();
+    document.addEventListener('keydown', start);
+    document.addEventListener('mousedown', start);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      audio.pause();
+      document.removeEventListener('keydown', start);
+      document.removeEventListener('mousedown', start);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [theme, muted]);
+
+  useLayoutEffect(() => {
+    document.body.dataset.backdrop = backdrop && theme?.backdrop ? 'on' : 'off';
+  }, [backdrop, theme]);
+
+  const toggleBackdrop = useCallback(() => {
+    setBackdrop((on) => {
+      localStorage.setItem('backdrop', on ? 'off' : 'on');
+      return !on;
+    });
+  }, []);
+
   const cycle = useCallback(() => {
     setTheme((now) => (themes.length ? pickTheme(themes, '', now?.id ?? null) : now));
   }, [themes]);
@@ -228,7 +270,7 @@ function useTheme() {
     });
   }, []);
 
-  return { theme, cycle, play, muted, toggleMute };
+  return { theme, cycle, play, muted, toggleMute, backdrop, toggleBackdrop };
 }
 
 function useBoard() {
@@ -512,7 +554,7 @@ function ScanState({ scan }: { scan: Scan }) {
 const KEYS: [string, string][] = [
   ['j k', 'move down / up the column'],
   ['h l', 'move between columns'],
-  ['1 – 4', 'jump to a column'],
+  ['1 – 5', 'jump to a column'],
   ['enter', 'open the PR, or the issue if there is none'],
   ['w', 'work it — opens a herdr tab, or queues it'],
   ['b', 'rebase it'],
@@ -523,7 +565,8 @@ const KEYS: [string, string][] = [
   ['r', 'reload from disk'],
   ['d', 'show what is done'],
   ['t', 'another game'],
-  ['m', 'sound on / off'],
+  ['m', 'sound and music on / off'],
+  ['v', 'backdrop on / off'],
   ['?', 'this'],
 ];
 
@@ -532,7 +575,7 @@ const KEYS: [string, string][] = [
 // ---------------------------------------------------------------------------
 
 function App() {
-  const { theme, cycle, play, muted, toggleMute } = useTheme();
+  const { theme, cycle, play, muted, toggleMute, backdrop, toggleBackdrop } = useTheme();
   // Fixed, never themed. Where a column sits is muscle memory.
   const columns: readonly Lane[] = COLUMNS;
   const { data, live, load } = useBoard();
@@ -696,6 +739,7 @@ function App() {
           }),
         t: () => cycle(),
         m: () => toggleMute(),
+        v: () => toggleBackdrop(),
         '?': () => setHelp((h) => !h),
       };
       if (actions[e.key]) {
@@ -705,7 +749,7 @@ function App() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [selected, moveSel, moveLane, act, canSpawn, columns, cycle, toggleMute, doScan, load, say]);
+  }, [selected, moveSel, moveLane, act, canSpawn, columns, cycle, toggleMute, toggleBackdrop, doScan, load, say]);
 
   // Ages are relative, so they go stale without any refetch.
   const [, tick] = useState(0);
@@ -784,6 +828,15 @@ function App() {
 
   return (
     <>
+      {backdrop && theme.backdrop ? (
+        <div className="backdrop" style={{ ['--dim' as string]: theme.backdropDim ?? 0.55 }}>
+          {/\.(mp4|webm)$/i.test(theme.backdrop) ? (
+            <video src={assetUrl(theme, theme.backdrop)} autoPlay muted loop playsInline />
+          ) : (
+            <img src={assetUrl(theme, theme.backdrop)} alt="" />
+          )}
+        </div>
+      ) : null}
       <header>
         <ThemeIcon theme={theme} slot="logo" size={18} className="logo" />
         <h1 className="n64">work</h1>
@@ -852,9 +905,14 @@ function App() {
           <ThemeIcon theme={theme} slot="scan" size={14} />
           scan
         </button>
-        <button onClick={toggleMute} title="sound — press m">
+        <button onClick={toggleMute} title="sound and music — press m">
           {muted ? 'muted' : 'sound'}
         </button>
+        {theme.backdrop ? (
+          <button onClick={toggleBackdrop} title="backdrop — press v">
+            {backdrop ? 'backdrop' : 'plain'}
+          </button>
+        ) : null}
         <button onClick={() => setHelp((h) => !h)}>?</button>
       </header>
 

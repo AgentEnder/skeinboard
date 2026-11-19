@@ -22,7 +22,8 @@
     "--review": "#3f8dff",
     "--bad": "#ff4438",
     "--good": "#3ecb63",
-    "--radius": "16px"
+    "--radius": "16px",
+    "--community": "#c98bff"
   },
   "icons": {
     "todo": "icons/star.svg",
@@ -31,7 +32,8 @@
     "review": "icons/coin.svg",
     "done": "icons/castle-door.svg",
     "scan": "icons/coin.svg",
-    "logo": "icons/cap.svg"
+    "logo": "icons/cap.svg",
+    "community": "icons/one-up.svg"
   },
   "motion": {
     "todo": "spin",
@@ -41,7 +43,8 @@
     "todo": "stars still in their courses",
     "active": "gone down the pipe",
     "mine": "hit the ! block",
-    "review": "coins in the bank"
+    "review": "coins in the bank",
+    "community": "a 1-up from a friend"
   },
   "layout": {
     "selection": "outline",
@@ -57,5 +60,7 @@
     "hover": "sfx/hover.wav",
     "press": "sfx/press.wav"
   },
-  "volume": 0.35
+  "volume": 0.35,
+  "music": "music/loop.wav",
+  "musicVolume": 0.12
 }

@@ -22,7 +22,8 @@
     "--review": "#5ab0ff",
     "--bad": "#ff5f52",
     "--good": "#52e07a",
-    "--radius": "9px"
+    "--radius": "9px",
+    "--community": "#ff6b9a"
   },
   "icons": {
     "todo": "icons/rupee.svg",
@@ -31,7 +32,8 @@
     "review": "icons/sheikah-eye.svg",
     "done": "icons/chest.svg",
     "scan": "icons/music-note.svg",
-    "logo": "icons/triforce.svg"
+    "logo": "icons/triforce.svg",
+    "community": "icons/heart.svg"
   },
   "motion": {
     "mine": "pulse"
@@ -40,7 +42,8 @@
     "todo": "rupees in the grass",
     "active": "a song is playing",
     "mine": "hey! listen!",
-    "review": "someone else is watching"
+    "review": "someone else is watching",
+    "community": "in other hands"
   },
   "layout": {
     "selection": "reticle",
@@ -56,5 +59,7 @@
     "hover": "sfx/hover.wav",
     "press": "sfx/press.wav"
   },
-  "volume": 0.35
+  "volume": 0.35,
+  "music": "music/loop.wav",
+  "musicVolume": 0.12
 }

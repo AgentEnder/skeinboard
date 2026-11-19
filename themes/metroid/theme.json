@@ -22,7 +22,8 @@
     "--review": "#5ee2a0",
     "--bad": "#ff3b30",
     "--good": "#5ee2a0",
-    "--radius": "3px"
+    "--radius": "3px",
+    "--community": "#c58bff"
   },
   "icons": {
     "todo": "icons/missile-tank.svg",
@@ -31,7 +32,8 @@
     "review": "icons/energy-tank.svg",
     "done": "icons/save-station.svg",
     "scan": "icons/visor.svg",
-    "logo": "icons/visor.svg"
+    "logo": "icons/visor.svg",
+    "community": "icons/ally.svg"
   },
   "motion": {
     "active": "spin",
@@ -41,7 +43,8 @@
     "todo": "expansions on the map",
     "active": "scanning",
     "mine": "hostile contact",
-    "review": "logged, awaiting review"
+    "review": "logged, awaiting review",
+    "community": "federation has it"
   },
   "layout": {
     "selection": "reticle",
@@ -57,5 +60,7 @@
     "hover": "sfx/hover.wav",
     "press": "sfx/press.wav"
   },
-  "volume": 0.35
+  "volume": 0.35,
+  "music": "music/loop.wav",
+  "musicVolume": 0.12
 }
