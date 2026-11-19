@@ -22,7 +22,7 @@ import {
 // model
 // ---------------------------------------------------------------------------
 
-const COLUMNS = ['todo', 'active', 'mine', 'review', 'community'] as const;
+const COLUMNS = ['todo', 'community', 'active', 'mine', 'review'] as const;
 type Lane = (typeof COLUMNS)[number];
 
 const HEADING: Record<Lane, string> = {

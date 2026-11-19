@@ -180,7 +180,7 @@ const OPEN_PR = (r) => r.state === 'open' || r.state === 'draft';
  * from one to another — the column is a readout of PR and agent state. Moving a
  * card means changing that state, which the per-card actions do.
  */
-const LANES = ['todo', 'active', 'mine', 'review', 'community', 'done', 'broken'];
+const LANES = ['todo', 'community', 'active', 'mine', 'review', 'done', 'broken'];
 
 /**
  * A problem on somebody else's PR is theirs to fix first. It is shown on the
