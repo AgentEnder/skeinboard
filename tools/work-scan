@@ -241,6 +241,23 @@ query ($n: Int!) {
   }
 }`;
 
+/**
+ * Move the working state of a task being folded away onto the one that stays.
+ *
+ * An agent, its worktree and a hold belong to the work, not to the record that
+ * happened to hold them. Without this, folding a task an agent is on leaves
+ * the agent running with no card pointing at it. The keeper's own values win.
+ */
+const CLAIM_FIELDS = ['herdr', 'agent', 'startedAt', 'worktree', 'branch', 'session', 'sessionUrl', 'hold'];
+const WORKING = ['running', 'queued', 'needs-input', 'failed'];
+function carryClaim(keep, loser) {
+  for (const k of CLAIM_FIELDS) {
+    if (keep[k] === undefined && loser[k] !== undefined) keep[k] = loser[k];
+  }
+  if (WORKING.includes(loser.status) && !WORKING.includes(keep.status)) keep.status = loser.status;
+  return keep;
+}
+
 /** Pure: turn a Linear GraphQL response into items and correlation edges. */
 function parseLinear(json) {
   const items = [];
@@ -560,6 +577,7 @@ Scope: org:${ORG} (WORK_SCAN_ORG). Linear needs LINEAR_TOKEN, which comes from
     const keep = store.read(m.into);
     if (!keep?.front) continue;
     keep.front.refs = mergeRefs(keep.front.refs ?? [], m.loser.front.refs ?? []);
+    carryClaim(keep.front, m.loser.front);
     keep.front.updated = store.now();
     const folded = `${keep.body.trimEnd()}\n\n## merged ${m.from}\n\n${(m.loser.body ?? '').trim()}\n`;
     store.write(m.into, keep.front, folded);
@@ -657,7 +675,7 @@ function report(summary, actions, f) {
   if (summary.dryRun) console.log('(dry run, nothing written)');
 }
 
-module.exports = { LINEAR_QUERY, strays, refetchQuery, foldRefetch, reviewTiming, parseGithub, parseLinear, linearToken, changedFront, impliedStatus, CI_STATE };
+module.exports = { carryClaim, LINEAR_QUERY, strays, refetchQuery, foldRefetch, reviewTiming, parseGithub, parseLinear, linearToken, changedFront, impliedStatus, CI_STATE };
 
 if (require.main === module) {
   main().catch((err) => {

@@ -815,6 +815,20 @@ check('an attached pr becomes an edge', lin.edges, [
   ['linear:NXC-4730', 'github:nrwl/nx#37730'],
 ]);
 check('a slack attachment is not an edge', lin.edges.length, 1);
+console.log('\nfolding two tasks together');
+{
+  const loser = { status: 'running', herdr: { paneId: 'p1' }, worktree: '/w', refs: [] };
+  const kept = scan.carryClaim({ status: 'pr-open', refs: [] }, loser);
+  check('the agent follows the work onto the task that stays', kept.herdr, { paneId: 'p1' });
+  check('and so does its worktree', kept.worktree, '/w');
+  check('a task being worked stays being worked', kept.status, 'running');
+  check(
+    'the keeper keeps its own agent',
+    scan.carryClaim({ status: 'running', herdr: { paneId: 'p2' }, refs: [] }, loser).herdr,
+    { paneId: 'p2' }
+  );
+}
+
 check(
   'the query asks for every field the parser reads',
   ['assignedIssues', 'identifier', 'title', 'url', 'updatedAt', 'state', 'attachments'].filter(
