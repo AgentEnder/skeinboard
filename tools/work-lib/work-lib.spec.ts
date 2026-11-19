@@ -530,6 +530,44 @@ console.log('\nchanges requested: whose turn');
   );
 }
 
+console.log('\nbadges the board shows');
+{
+  const brief = (f: unknown) => store.reasonsOf(f, undefined, { beyondRows: true });
+  check(
+    'a pr\'s ci and review state are left to its row',
+    brief(front({ refs: [pr('github:o/r#1', { ci: 'failing', reviewDecision: 'APPROVED' })] })),
+    []
+  );
+  check(
+    'so are conflicts',
+    brief(front({ refs: [pr('github:o/r#1', { mergeable: 'CONFLICTING' })] })),
+    []
+  );
+  check('an agent waiting on you still gets a badge', brief(front({ status: 'needs-input' })), ['agent is waiting on you']);
+  check(
+    'so does a pr that came back after your review',
+    brief(
+      front({
+        refs: [
+          pr('github:o/r#1', {
+            theirs: true,
+            author: 'c',
+            reviewDecision: 'CHANGES_REQUESTED',
+            pushedSinceReview: true,
+            changesRequestedByMe: true,
+          }),
+        ],
+      })
+    ),
+    ['o/r#1 (@c) pushed since your review — look again']
+  );
+  check(
+    'the terminal still gets every line',
+    store.reasonsOf(front({ refs: [pr('github:o/r#1', { ci: 'failing' })] })),
+    ['o/r#1 CI failed']
+  );
+}
+
 console.log('\na manual hold');
 {
   const mine = front({ refs: [pr('github:o/r#1', { ci: 'failing', lastCommitAt: '2026-11-01T00:00:00Z' })] });

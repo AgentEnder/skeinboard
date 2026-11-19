@@ -433,7 +433,14 @@ function nestStacks(rows, stack) {
 }
 
 /** Every reason this task is in the `mine` column, for the card's badges. */
-function reasonsOf(front, stack = NO_STACK) {
+/**
+ * Why a task is where it is, as short lines.
+ *
+ * The terminal wants all of them. The board does not: each PR row there already
+ * shows that PR's CI, review and merge state as chips, so repeating them as
+ * badges says everything twice. `beyondRows` keeps only what a row cannot show.
+ */
+function reasonsOf(front, stack = NO_STACK, { beyondRows = false } = {}) {
   const out = [];
   if (!front) return ['unparseable record'];
   const hold = holdOf(front);
@@ -444,6 +451,12 @@ function reasonsOf(front, stack = NO_STACK) {
     out.push(`agent failed${front.note ? ` — ${front.note}` : ''}`);
   for (const r of prRefs(front).filter(OPEN_PR)) {
     const at = r.ref.replace(/^github:/, '') + (r.theirs && r.author ? ` (@${r.author})` : '');
+    if (beyondRows) {
+      // A row shows "changes · pushed" but not whose review it was. That it was
+      // yours is the whole reason the card came back to you.
+      if (REREVIEW_PR(r)) out.push(`${at} pushed since your review — look again`);
+      continue;
+    }
     const under = stack.baseOf.get(r.ref)?.replace(/^github:/, '');
     if (r.mergeable === 'CONFLICTING' || r.mergeStateStatus === 'DIRTY') {
       out.push(`${at} conflicts with ${under ?? 'its base'}`);

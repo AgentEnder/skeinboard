@@ -63,7 +63,7 @@ function taskView(rec, live, stack) {
     urgency: store.urgencyOf(rec.front, stack),
     reasons: [
       ...(rec.staleClaim ? ["its agent's tab is gone"] : []),
-      ...store.reasonsOf(rec.front, stack),
+      ...store.reasonsOf(rec.front, stack, { beyondRows: true }),
     ],
     stack: stackView(rec, stack),
     confidence: front.confidence ?? null,
