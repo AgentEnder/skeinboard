@@ -684,6 +684,13 @@ function changedFront(before, after) {
         r.pushedSinceReview ?? null,
         r.lastCommitAt ?? null,
         r.changesRequestedByMe ?? null,
+        r.stateType ?? null,
+        r.priority ?? null,
+        r.project ?? null,
+        (r.labels ?? []).join('|'),
+        r.url ?? null,
+        Boolean(r.beyond),
+        Boolean(r.unresolved),
       ])
     );
   return key(before) !== key(after);

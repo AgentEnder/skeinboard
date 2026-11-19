@@ -951,6 +951,16 @@ check('an attached pr becomes an edge', lin.edges, [
   ['linear:NXC-4730', 'github:nrwl/nx#37730'],
 ]);
 check('a slack attachment is not an edge', lin.edges.length, 1);
+console.log('\nwhat counts as a change');
+{
+  const base = { title: 't', status: 'triaged', refs: [{ ref: 'linear:A-1', kind: 'issue', state: 'Todo' }] };
+  const withField = (over: object) => ({ ...base, refs: [{ ...base.refs[0], ...over }] });
+  check('nothing new is no change', scan.changedFront(base, withField({})), false);
+  check('a new priority is written', scan.changedFront(base, withField({ priority: 2 })), true);
+  check('a new project is written', scan.changedFront(base, withField({ project: 'P' })), true);
+  check('new labels are written', scan.changedFront(base, withField({ labels: ['x'] })), true);
+}
+
 console.log('\nfolding two tasks together');
 {
   const loser = { status: 'running', herdr: { paneId: 'p1' }, worktree: '/w', refs: [] };
