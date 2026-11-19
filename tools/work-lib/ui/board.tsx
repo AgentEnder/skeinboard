@@ -112,6 +112,7 @@ type Scan = {
   ok: boolean | null;
   error: string | null;
   summary: string | null;
+  linear?: string | null;
   running: boolean;
 } | null;
 
@@ -964,8 +965,9 @@ function ScanState({ scan }: { scan: Scan }) {
   }
   if (scan.at) {
     return (
-      <span className="scanstate" title={scan.summary ?? ''}>
+      <span className="scanstate" title={scan.linear ?? scan.summary ?? ''}>
         scanned {rel(scan.at)}
+        {scan.linear ? <b className="nolinear"> {'\u26a0'} no Linear</b> : null}
       </span>
     );
   }

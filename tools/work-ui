@@ -368,7 +368,7 @@ const server = http.createServer(async (req, res) => {
         execFile(
           path.join(__dirname, 'work-scan'),
           ['--task', id],
-          { maxBuffer: 16 * 1024 * 1024 },
+          { maxBuffer: 16 * 1024 * 1024, env: scanEnv() },
           (err, stdout, stderr) =>
             err ? reject(new Error(stderr?.trim() || err.message)) : resolve(stdout.trim())
         )
@@ -403,7 +403,18 @@ function runWork(args) {
 
 // --- scan ------------------------------------------------------------------
 
-const scan = { at: null, ok: null, error: null, summary: null, running: false };
+const scan = { at: null, ok: null, error: null, summary: null, running: false, linear: null };
+
+/**
+ * The Linear token is for the scan and nothing else.
+ *
+ * It arrives in this process's environment (from a secreq wrap), and every
+ * child would inherit it: `work spawn`, `gh`, the agents they start. It is
+ * taken out of the environment here and handed back only to `work-scan`.
+ */
+const LINEAR_TOKEN = process.env.LINEAR_TOKEN;
+delete process.env.LINEAR_TOKEN;
+const scanEnv = () => (LINEAR_TOKEN ? { ...process.env, LINEAR_TOKEN } : process.env);
 
 const scanState = () => ({ ...scan });
 
@@ -412,7 +423,7 @@ function execScan() {
     execFile(
       path.join(__dirname, 'work-scan'),
       [],
-      { maxBuffer: 16 * 1024 * 1024 },
+      { maxBuffer: 16 * 1024 * 1024, env: scanEnv() },
       (err, stdout, stderr) =>
         err ? reject(new Error(stderr?.trim() || err.message)) : resolve(stdout.trim())
     );
@@ -442,8 +453,7 @@ function logScan(trigger, out, error) {
   );
   for (const line of out.split('\n')) {
     const note = /^\s*! (.*)$/.exec(line);
-    // The Linear line is the same every sweep; it is on the board already.
-    if (note && !note[1].startsWith('linear skipped')) console.log(`${' '.repeat(head.length)} ${note[1]}`);
+    if (note) console.log(`${' '.repeat(head.length)} ${note[1]}`);
   }
 }
 
@@ -458,6 +468,8 @@ async function runScan(trigger) {
       ok: true,
       error: null,
       summary: out.split('\n').filter(Boolean).pop() ?? '',
+      // Why Linear was left out, or null when it was read.
+      linear: /^\s*! (linear skipped[^\n]*|LINEAR_TOKEN[^\n]*)$/m.exec(out)?.[1] ?? null,
     });
     logScan(trigger, out, null);
     return { output: out };

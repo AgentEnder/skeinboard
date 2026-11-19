@@ -169,6 +169,12 @@ told to record it, so the board can remove it when the task is done.
 While a tab is opening the button shows a spinner and reads `starting`, and cannot be pressed
 again. Opening one takes several seconds.
 
+**Linear needs a token.** `work-ui` is wrapped with secreq (`secreq wrap work-ui --secret
+LINEAR_TOKEN`), so starting it asks for approval once and the scan then reads Linear. The server
+keeps the token out of every child except `work-scan`. Without it the scan still runs, GitHub
+only: the log says `linear skipped` on every sweep and the header shows `⚠ no Linear`. A bare
+`work-scan` in a terminal is not wrapped and is always GitHub only.
+
 Each sweep also prints a line there (how many tasks are new, changed or folded together, and
 anything it flagged), whether it was started by the timer or the button.
 
