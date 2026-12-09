@@ -104,7 +104,7 @@ and a `fixLocation` guess. The rubric it should apply:
 Then file one task per scored candidate:
 
 ```bash
-work new https://github.com/nrwl/nx/issues/36629 \
+skbd new https://github.com/nrwl/nx/issues/36629 \
   --title "selectivelyHashTsConfig drops all tsconfig paths when values start with './'" \
   --confidence 0.82 \
   --fixLocation "packages/nx/src/hasher" \
@@ -112,7 +112,7 @@ work new https://github.com/nrwl/nx/issues/36629 \
 ```
 
 `new` refuses a ref another task already holds, so re-running a sweep leaves work in flight
-alone. If `work-scan` already filed the issue, use `work field <n> --confidence …` instead —
+alone. If `skbd scan` already filed the issue, use `skbd field <n> --confidence …` instead —
 the task exists and only the score is new.
 
 ## 3. Show the user the queue, then launch
@@ -121,7 +121,7 @@ Print the staged list and let them cut it before anything spends tokens. A worke
 roughly 250k tokens and 25 minutes, so a batch of ten is a real sum of money.
 
 ```bash
-work board
+skbd board
 npx tsx ~/.claude/skills/work-assigned-issues/scripts/work-many-issues.ts --dry-run
 ```
 
@@ -139,7 +139,7 @@ then get out of the way. **Do not poll it.** The records are the thing worth wat
 one watcher covers every batch:
 
 ```bash
-work watch
+skbd watch
 ```
 
 Start exactly one and leave it running for the session. It snapshots existing records at
@@ -208,7 +208,7 @@ scripts, so it goes through `tools/review-sandbox/sandbox` via `/reproduce-issue
 ## Afterwards
 
 ```bash
-work board
+skbd board
 herdr agent focus issue-36629      # jump into one worker's tab
 polygraph session show -s <id>     # its session, PR and CI state
 ```
@@ -225,14 +225,14 @@ Nothing is forced. A worktree with uncommitted or untracked work in it is kept a
 sweep's output, since that would be the only copy.
 
 ```bash
-work cleanup --dry-run     # what would go, and what is being kept and why
-work cleanup               # do it now instead of waiting for the next sweep
+skbd cleanup --dry-run     # what would go, and what is being kept and why
+skbd cleanup               # do it now instead of waiting for the next sweep
 ```
 
 ## Configuration
 
 Environment, all optional: `CONCURRENCY` (3), `BATCH_LIMIT` (10), `MIN_CONFIDENCE` (0.6),
-`ISSUE_WORKTREE_ROOT` (`~/repos/worktrees/nx`), `NX_WORK_DIR` (`~/.nx-work`),
+`ISSUE_WORKTREE_ROOT` (`~/repos/worktrees/nx`), `SKBD_DIR` (`~/.nx-work`),
 `NX_REPO_PATH` (`~/repos/nx`), `ISSUE_BASE_REF` (`origin/master`), `TICK_SECS` (30),
 `SETTLE_TIMEOUT_MS` (90 min), `RESUME_TIMEOUT_MS` (24 h), `MIN_RUN_SECS` (90),
 `BODY_BUDGET` (1200), `ISSUE_ASSIGNEE` (`@me`).

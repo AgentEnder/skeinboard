@@ -17,11 +17,11 @@ branch    {{BRANCH}}   (already created from {{BASE_REF}})
 Report every transition through the record store, from the repo root:
 
 ```bash
-work set {{ISSUE}} <status> --note "…"
+skbd set {{ISSUE}} <status> --note "…"
 ```
 
 The issue number resolves to the task holding it, so you never need the task id.
-`work start` and `work finish` cover the two ends; `set` covers everything between.
+`skbd start` and `skbd finish` cover the two ends; `set` covers everything between.
 The driver reads that record to decide whether you are still working, so a status
 you never set reads as a death and your slot is reclaimed. Statuses you may set:
 `running`, `reproduced`, `not-reproducible`, `pr-open`, `failed`.
@@ -47,7 +47,7 @@ it destroyed 12 commits' reachability. It is not recoverable from in here.
 Claim the task and record where the work is happening, in one call:
 
 ```bash
-work start {{ISSUE}} \
+skbd start {{ISSUE}} \
   --session <id> --sessionUrl <url> --branch {{BRANCH}} --worktree {{WORKTREE}}
 ```
 
@@ -68,7 +68,7 @@ run on this host, so do not clone or `install` it in your worktree.
 **If it does not reproduce**, you are done and there is no PR:
 
 ```bash
-work set {{ISSUE}} not-reproducible \
+skbd set {{ISSUE}} not-reproducible \
   --note "clean on <version>; <what you ran>"
 ```
 
@@ -137,7 +137,7 @@ Expected Behavior, and `Fixes #{{ISSUE}}`. Do not leave a template section empty
 Then:
 
 ```bash
-work finish {{ISSUE}} --pr <pr-url>
+skbd finish {{ISSUE}} --pr <pr-url>
 ```
 
 `finish` attaches the PR and moves the task to `pr-open` in one write. It refuses

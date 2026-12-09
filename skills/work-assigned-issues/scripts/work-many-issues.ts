@@ -7,7 +7,7 @@
  * a startup floor before any terminal-looking status is believed, and a DURABLE
  * record as the authoritative completion signal instead of multiplexer state.
  * What differs is the signal itself. A worker reports its own outcome through
- * `work set`, because only the worker knows whether the bug reproduced.
+ * `skbd set`, because only the worker knows whether the bug reproduced.
  */
 import { execFile, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -32,9 +32,9 @@ const RESUME_TIMEOUT_MS = int(
 const MIN_RUN_SECS = int(process.env.MIN_RUN_SECS, 90);
 const BASE_REF = process.env.ISSUE_BASE_REF ?? 'origin/master';
 
-// `work` lives in its own repo, symlinked into ~/.local/bin. WORK_CLI overrides
+// `skbd` lives in its own repo, symlinked into ~/.local/bin. SKBD_CLI overrides
 // it for a checkout that is not installed.
-const WORK_CLI = process.env.WORK_CLI ?? 'work';
+const SKBD_CLI = process.env.SKBD_CLI ?? 'work';
 // Beside this script, wherever the skill is installed.
 const PROMPT_TEMPLATE = path.join(__dirname, '..', 'references', 'worker-prompt.md');
 
@@ -122,7 +122,7 @@ async function herdr(args: string[]) {
 }
 
 function cli(args: string[]): Ran {
-  const r = spawnSync(WORK_CLI, args, { encoding: 'utf-8' });
+  const r = spawnSync(SKBD_CLI, args, { encoding: 'utf-8' });
   return {
     code: r.status ?? 1,
     stdout: r.stdout ?? '',
@@ -133,7 +133,7 @@ function cli(args: string[]): Ran {
 /** Fire-and-forget: a record write must never fail a batch that is otherwise fine. */
 function record(args: string[]) {
   const r = cli(args);
-  if (r.code !== 0 && r.stderr) log(`work: ${r.stderr.trim()}`);
+  if (r.code !== 0 && r.stderr) log(`skbd: ${r.stderr.trim()}`);
 }
 
 function recordStatus(n: number): string | null {
@@ -218,11 +218,11 @@ async function preflight(): Promise<string[]> {
   if (!process.env.HERDR_WORKSPACE_ID) {
     problems.push('HERDR_WORKSPACE_ID is unset — cannot place child tabs');
   }
-  // WORK_CLI is a bare command resolved from PATH, so asking the filesystem
+  // SKBD_CLI is a bare command resolved from PATH, so asking the filesystem
   // about it would always say missing. Ask it whether it runs instead.
-  if (spawnSync(WORK_CLI, ['--help'], { encoding: 'utf-8' }).status !== 0) {
+  if (spawnSync(SKBD_CLI, ['--help'], { encoding: 'utf-8' }).status !== 0) {
     problems.push(
-      `${WORK_CLI} does not run — install work-board, or set WORK_CLI to its path`
+      `${SKBD_CLI} does not run — install skeinboard, or set SKBD_CLI to its path`
     );
   }
   if (!fs.existsSync(PROMPT_TEMPLATE)) {
@@ -538,7 +538,7 @@ interface StagedRow {
  * capped. Only `triaged` rows are eligible: anything further along either ran
  * already or is running now.
  *
- * Named tasks skip both filters. `work spawn` sets the task `running` before the
+ * Named tasks skip both filters. `skbd spawn` sets the task `running` before the
  * agent it starts gets here, so a status filter would hand that agent an empty
  * queue, and an explicit id is the gate the confidence floor stands in for.
  */
@@ -593,7 +593,7 @@ async function main() {
 
   const listed = cli(['list', '--json']);
   if (listed.code !== 0) {
-    throw new Error(`work list failed: ${listed.stderr.trim()}`);
+    throw new Error(`skbd list failed: ${listed.stderr.trim()}`);
   }
   const rows = toStagedRows(JSON.parse(listed.stdout || '[]') as StoreRow[]);
   const queue = pickQueue(rows, flags.minConfidence, flags.limit, flags.tasks);
