@@ -1,0 +1,43 @@
+name: Deploy Docs
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  deploy-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Setup Git User
+        run: |
+          git config --global user.name "${GITHUB_ACTOR}"
+          git config --global user.email "${GITHUB_ACTOR}@users.noreply.github.com"
+
+      - run: pnpm install --frozen-lockfile
+
+      # GitHub serves a project's Pages under /<repo>/, so every absolute
+      # asset and link has to carry that prefix. Vite reads this into `base`,
+      # and `applyBaseUrl` puts it on the URLs built outside the bundler.
+      #
+      # The site never builds the app, so this job needs no Rust toolchain.
+      - run: npx nx deploy docs-site
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_URL: /skeinboard/
