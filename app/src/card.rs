@@ -1,0 +1,543 @@
+//! One task's card.
+
+use gpui::{AnyElement, FontWeight, Rgba, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
+
+use crate::derive::{self, CiShape, Tone};
+use crate::model::{Herdr, Ref, Task};
+use crate::overlay::tip;
+use crate::theme::{BLACK, CLEAR, Palette, WHITE, alpha, mix};
+
+pub const MONO: &str = "Menlo";
+
+/// Go to another task's card. Stack chips use it.
+pub type Jump = std::rc::Rc<dyn Fn(&str, &mut gpui::App)>;
+
+fn text(s: impl Into<String>) -> SharedString {
+    SharedString::from(s.into())
+}
+
+/// The lit top edge and shadowed bottom edge the web board drew with inset
+/// shadows, which gpui does not have. `inset` keeps the lines inside the
+/// corners. The element they go in has to be `relative`.
+pub fn bevel(inset: f32, light: f32, dark: f32) -> [gpui::Div; 2] {
+    let line = || div().absolute().left(px(inset)).right(px(inset));
+    [line().top_0().h(px(1.)).bg(alpha(WHITE, light)), line().bottom_0().h(px(2.)).bg(alpha(BLACK, dark))]
+}
+
+/// Beveled cartridge-era lettering: the text over a darker copy of itself a
+/// pixel down, and a black one under that.
+pub fn lettering(text: impl Into<SharedString>, size: f32, p: &Palette) -> gpui::Div {
+    let text = text.into();
+    let layer =
+        |dy: f32, color: gpui::Hsla| div().absolute().left_0().top(px(dy)).text_color(color).child(text.clone());
+    div()
+        .relative()
+        .flex_none()
+        .text_size(px(size))
+        .line_height(px(size * 1.15))
+        .font_weight(FontWeight::EXTRA_BOLD)
+        .whitespace_nowrap()
+        .child(layer(2., alpha(BLACK, 0.65)))
+        .child(layer(1., p.accent_dk.into()))
+        .child(div().relative().text_color(p.accent_lt).child(text.clone()))
+}
+
+/// The small mono chip most of a card is built from.
+fn chip(p: &Palette) -> gpui::Div {
+    div()
+        .flex_none()
+        .px(px(6.))
+        .py(px(3.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(p.line)
+        .bg(alpha(BLACK, 0.3))
+        .font_family(MONO)
+        .text_size(px(10.))
+        .text_color(p.ink_dim)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn card(
+    t: &Task,
+    lane: &str,
+    p: &Palette,
+    now: i64,
+    lit: bool,
+    compact: bool,
+    see_through: bool,
+    jump: &Jump,
+    title: AnyElement,
+    buttons: Vec<AnyElement>,
+) -> AnyElement {
+    let (clock, stale) = derive::clock_of(t, lane, now);
+    let stacked = t.stack.as_ref().is_some_and(|s| !s.on.is_empty());
+    let refs = t.issues.iter().chain(&t.prs);
+
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .px(px(if compact { 8. } else { 10. }))
+        .py(px(if compact { 6. } else { 9. }))
+        .bg(if see_through {
+            gpui::Background::from(mix(p.card, CLEAR, 0.8))
+        } else {
+            linear_gradient(180., linear_color_stop(p.card, 0.), linear_color_stop(mix(p.card, p.bg, 0.72), 1.))
+        })
+        .border_1()
+        .border_color(if lit { p.accent } else { p.bg })
+        .rounded(px(p.radius))
+        // The coloured border sits to the left, so the corners on that side
+        // are the inside of its curve.
+        .rounded_l(px((p.radius - 3.).max(0.)))
+        .border_l_0()
+        .when(stacked, |card| card.border_dashed())
+        .relative()
+        .children(bevel(p.radius, 0.08, 0.4))
+        .hover(|card| {
+            // Lit, and lifted a pixel.
+            card.top(px(-1.)).bg(linear_gradient(
+                180.,
+                linear_color_stop(p.card_hi, 0.),
+                linear_color_stop(mix(p.card_hi, p.bg, 0.8), 1.),
+            ))
+        })
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap(px(7.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .text_size(px(if compact { 12. } else { 13. }))
+                        .line_height(px(17.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(if stacked { p.ink_dim } else { p.ink })
+                        .line_clamp(if compact { 1 } else { 2 })
+                        .text_ellipsis()
+                        .child(title),
+                )
+                .when(!clock.is_empty(), |top| {
+                    top.child(
+                        div()
+                            .flex_none()
+                            .font_family(MONO)
+                            .text_size(px(10.))
+                            .text_color(if stale { p.mine } else { p.ink_faint })
+                            .child(text(clock)),
+                    )
+                }),
+        )
+        .children(tags(t, p))
+        .children(reasons(t, p))
+        .children(stack_row(t, p, jump))
+        .child(div().flex().flex_col().gap(px(3.)).mt(px(7.)).children(refs.map(|r| ref_row(r, lane, p))))
+        .children(foot(t, lane, p, buttons))
+        .into_any_element()
+}
+
+fn tags(t: &Task, p: &Palette) -> Option<impl IntoElement> {
+    if t.priority.is_none() && t.projects.is_empty() && t.labels.is_empty() {
+        return None;
+    }
+    let tag = |name: String, about: String| {
+        div()
+            .id(SharedString::from(name))
+            .tooltip(tip(about, p))
+            .flex_none()
+            .max_w(px(130.))
+            // One line of text. A measuring pass that wraps the name cannot grow the tag.
+            .max_h(px(23.))
+            .px(px(5.))
+            .py(px(2.))
+            .rounded(px(999.))
+            .border_1()
+            .border_color(p.line)
+            .font_family(MONO)
+            .text_size(px(10.))
+            .text_color(p.ink_faint)
+            .overflow_hidden()
+            .line_clamp(1)
+            .text_ellipsis()
+    };
+    let priority = t.priority.as_ref().map(|pri| {
+        let label = text(format!("{} {}", derive::priority_glyph(pri.rank), pri.name));
+        let base = tag("tag-priority".into(), format!("priority: {}", pri.name))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.ink);
+        match pri.rank {
+            1 => base.bg(p.accent_lt).border_color(p.accent_lt).text_color(gpui::rgb(0x111111)),
+            2 => base.border_color(p.accent_lt).text_color(p.accent_lt),
+            4 => base.font_weight(FontWeight::NORMAL).text_color(p.ink_faint),
+            _ => base,
+        }
+        .child(label)
+    });
+    let more = t.labels.len().saturating_sub(3);
+    Some(
+        div()
+            .flex()
+            .flex_wrap()
+            .items_start()
+            .gap(px(4.))
+            .mt(px(6.))
+            .children(priority)
+            .children(t.projects.iter().map(|name| {
+                tag(format!("tag-project-{name}"), format!("Linear project: {name}"))
+                    .border_dashed()
+                    .text_color(p.ink_dim)
+                    .child(text(format!("\u{25a3} {name}")))
+            }))
+            .children(
+                t.labels.iter().take(3).map(|l| tag(format!("tag-{l}"), l.clone()).child(text(derive::bare_label(l)))),
+            )
+            .when(more > 0, |row| {
+                let rest = t.labels.iter().skip(3).cloned().collect::<Vec<_>>().join(", ");
+                row.child(tag("tag-more".into(), rest).child(text(format!("+{more}"))))
+            }),
+    )
+}
+
+fn reasons(t: &Task, p: &Palette) -> Option<impl IntoElement> {
+    if t.reasons.is_empty() {
+        return None;
+    }
+    // One line each, cut with an ellipsis. The details view has the whole text.
+    Some(div().flex().flex_col().gap(px(4.)).mt(px(7.)).children(t.reasons.iter().map(|reason| {
+        // The row is what lets a chip shrink to the card instead of running past it.
+        div().flex().child(
+            div()
+                .min_w(px(0.))
+                .overflow_hidden()
+                .line_clamp(1)
+                .text_ellipsis()
+                .px(px(6.))
+                .py(px(3.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(mix(p.mine, CLEAR, 0.34))
+                .bg(mix(p.mine, CLEAR, 0.14))
+                .font_family(MONO)
+                .text_size(px(10.))
+                .text_color(mix(p.mine, WHITE, 0.42))
+                // gpui 0.2.2 can lay a cut line out with the uncut text, and
+                // panics when the cut lands inside a multi-byte character. A
+                // line that is cut is kept to single-byte characters.
+                .child(text(plain_ascii(&derive::shorten(reason, t)))),
+        )
+    })))
+}
+
+/// The text with every character outside ASCII swapped for a plain stand-in.
+fn plain_ascii(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            c if c.is_ascii() => out.push(c),
+            '\u{2014}' | '\u{2013}' => out.push('-'),
+            '\u{2026}' => out.push_str("..."),
+            '\u{2018}' | '\u{2019}' => out.push('\''),
+            '\u{201c}' | '\u{201d}' => out.push('"'),
+            '\u{2192}' => out.push_str("->"),
+            _ => out.push('?'),
+        }
+    }
+    out
+}
+
+fn stack_row(t: &Task, p: &Palette, jump: &Jump) -> Option<impl IntoElement> {
+    let stack = t.stack.as_ref()?;
+    let link = |label: String, to: &str, about: String| {
+        let (jump, to) = (jump.clone(), to.to_string());
+        chip(p)
+            .id(SharedString::from(format!("stack-{to}")))
+            .tooltip(tip(about, p))
+            .border_dashed()
+            .cursor_pointer()
+            .child(text(label))
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                jump(&to, cx);
+            })
+    };
+    Some(
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(px(4.))
+            .mt(px(6.))
+            .children(stack.on.iter().map(|l| {
+                let number = l.label.rsplit('#').next().unwrap_or_default();
+                link(format!("\u{2193} on #{number}"), &l.id, format!("sits on: {}", l.title))
+                    .text_color(p.accent_lt)
+                    .border_color(mix(p.accent, CLEAR, 0.45))
+            }))
+            .children(stack.under.iter().map(|l| {
+                let number = l.label.rsplit('#').next().unwrap_or_default();
+                link(format!("\u{2191} #{number}"), &l.id, format!("on top of this: {}", l.title))
+            })),
+    )
+}
+
+fn tone(t: Tone, p: &Palette) -> Rgba {
+    match t {
+        Tone::Good => p.good,
+        Tone::Bad => p.bad,
+        Tone::Warn => p.mine,
+        Tone::Dim => p.ink_faint,
+        Tone::Draft => p.ink,
+    }
+}
+
+fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
+    let is_pr = r.kind == "pr";
+    let (kind, kind_color) = match (r.provider.as_str(), is_pr) {
+        ("linear", _) => ("LINEAR", p.ink_dim),
+        (_, true) => ("PR", p.active),
+        _ => ("ISSUE", p.review),
+    };
+    let kind_share = if r.provider == "linear" || is_pr { 0.20 } else { 0.18 };
+    let (state, state_tone) = if is_pr {
+        let (word, t) = derive::pr_state(r);
+        (word.to_string(), t)
+    } else {
+        (r.state.clone().unwrap_or_default(), Tone::Dim)
+    };
+    let title = match (lane, r.unresolved) {
+        ("todo", _) => String::new(),
+        (_, true) => "not in the last scan".into(),
+        _ => r.title.clone().unwrap_or_default(),
+    };
+    let ci = if is_pr { derive::ci_badge(r) } else { None };
+
+    let url = r.url.clone();
+    div()
+        .id(SharedString::from(format!("ref-{}", r.label)))
+        .when_some(r.title.clone().filter(|t| !t.is_empty()), |row, title| row.tooltip(tip(title, p)))
+        .when_some(url, |row, url| {
+            row.cursor_pointer().on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                cx.open_url(&url);
+            })
+        })
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(6.))
+        .gap_y(px(4.))
+        .px(px(6.))
+        .py(px(4.))
+        .rounded(px(5.))
+        .bg(alpha(BLACK, 0.26))
+        .text_color(p.ink_dim)
+        .child(
+            div()
+                .flex_none()
+                .min_w(px(36.))
+                .px(px(4.))
+                .py(px(2.))
+                .rounded(px(3.))
+                .bg(mix(kind_color, CLEAR, kind_share))
+                .font_family(MONO)
+                .text_size(px(9.))
+                .text_center()
+                .text_color(kind_color)
+                .child(kind),
+        )
+        .child(div().flex_none().font_family(MONO).text_size(px(10.)).text_color(p.ink).child(text(&r.label)))
+        .children(r.author.as_ref().filter(|_| r.theirs).map(|author| {
+            div()
+                .min_w(px(0.))
+                .font_family(MONO)
+                .text_size(px(10.))
+                .text_color(p.accent_lt)
+                .overflow_hidden()
+                .line_clamp(1)
+                .text_ellipsis()
+                .child(text(format!("@{author}")))
+        }))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .text_size(px(11.))
+                .overflow_hidden()
+                .line_clamp(1)
+                .text_ellipsis()
+                .child(text(title)),
+        )
+        .children(derive::read_only_badge(r).map(|word| {
+            div()
+                .id(SharedString::from(format!("read-only-{}", r.label)))
+                .tooltip(tip("its author did not allow maintainer edits, so you cannot push to its branch", p))
+                .flex_none()
+                .px(px(5.))
+                .py(px(2.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(p.ink_faint)
+                .font_family(MONO)
+                .text_size(px(10.))
+                .text_color(p.ink_dim)
+                .child(word)
+        }))
+        .children(ci.map(|(word, shape)| {
+            let base = div()
+                .flex_none()
+                .px(px(5.))
+                .py(px(2.))
+                .rounded(px(4.))
+                .font_family(MONO)
+                .text_size(px(10.))
+                .font_weight(FontWeight::SEMIBOLD);
+            match shape {
+                CiShape::Fail => base.bg(p.bad).text_color(gpui::rgb(0x14060a)),
+                CiShape::Run => base.border_1().border_dashed().border_color(p.ink_dim).text_color(p.ink_dim),
+                CiShape::Pass => {
+                    base.border_1().border_color(p.ink_faint).text_color(p.ink_dim).font_weight(FontWeight::NORMAL)
+                }
+            }
+            .child(word)
+        }))
+        .child({
+            let st = div().flex_none().font_family(MONO).text_size(px(10.)).text_color(tone(state_tone, p));
+            if state_tone == Tone::Draft {
+                st.px(px(5.))
+                    .py(px(2.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_dashed()
+                    .border_color(p.ink_dim)
+                    .font_weight(FontWeight::SEMIBOLD)
+            } else {
+                st
+            }
+            .child(text(state))
+        })
+}
+
+fn agent_pip(h: &Herdr, p: &Palette) -> impl IntoElement {
+    let state = h.status.as_deref().unwrap_or("gone");
+    let glyph = match state {
+        "working" => "\u{25b6}",
+        "blocked" => "\u{25a0}",
+        "idle" => "\u{2016}",
+        _ => "\u{2205}",
+    };
+    let what = h.action.as_deref().map_or("agent".to_string(), |a| format!("{a} agent"));
+    let label = match state {
+        "blocked" => format!("{what} is blocked"),
+        "working" => format!("{what} is working"),
+        "idle" => format!("{what} went quiet \u{2014} look at it, herdr cannot tell done from asking"),
+        _ => format!("{what}'s pane is gone"),
+    };
+    let pip = chip(p).id("pip").flex().items_center().gap(px(5.)).tooltip(tip(label, p));
+    match state {
+        "working" => pip.text_color(p.accent).border_color(mix(p.accent, CLEAR, 0.45)),
+        "blocked" => pip.text_color(p.bad).border_color(mix(p.bad, CLEAR, 0.5)).bg(mix(p.bad, CLEAR, 0.13)),
+        "idle" => pip.text_color(p.review).border_color(mix(p.review, CLEAR, 0.4)),
+        _ => pip.text_color(p.ink_faint),
+    }
+    .child(div().text_size(px(9.)).child(glyph))
+    .child(text(state))
+}
+
+fn foot(t: &Task, lane: &str, p: &Palette, buttons: Vec<AnyElement>) -> Option<impl IntoElement> {
+    let asking = match t.status.as_deref() {
+        Some("failed") if t.herdr().is_some_and(|m| m.action.as_deref() == Some("review")) => {
+            Some("\u{2715} review could not finish")
+        }
+        Some("failed") => Some("\u{2715} agent failed"),
+        Some("needs-input") if t.agents.iter().any(|a| a.status.as_deref() == Some("blocked")) => {
+            Some("? agent is asking")
+        }
+        Some("needs-input") => Some("? your move"),
+        _ => None,
+    };
+    let confidence = t.confidence.as_ref().filter(|_| lane == "todo");
+    let any = asking.is_some()
+        || confidence.is_some()
+        || t.branch.is_some()
+        || t.review.is_some()
+        || t.request.is_some()
+        || t.herdr().is_some()
+        || t.session_url.is_some()
+        || !buttons.is_empty();
+    if !any {
+        return None;
+    }
+    Some(
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(5.))
+            .mt(px(8.))
+            .children(asking.map(|word| {
+                let why = t
+                    .note
+                    .clone()
+                    .or_else(|| t.reasons.first().cloned())
+                    .unwrap_or_else(|| "its agent stopped without saying why".into());
+                chip(p).id("asking").debug_selector(|| "asking".to_string()).tooltip(tip(why, p)).child(word)
+            }))
+            .children(confidence.map(|c| chip(p).child(text(c))))
+            // A loop still running will replace this verdict, so its own chip stands in.
+            .children(t.review.as_ref().filter(|_| t.review_loop.is_none()).map(|r| {
+                let color = if r.passed() { p.good } else { p.bad };
+                let about = r.note.clone().unwrap_or_else(|| "what the review of its PR found".into());
+                chip(p)
+                    .id("verdict")
+                    .debug_selector(|| "verdict".to_string())
+                    .tooltip(tip(about, p))
+                    .text_color(color)
+                    .border_color(mix(color, CLEAR, 0.45))
+                    .bg(mix(color, CLEAR, 0.14))
+                    .opacity(if r.stale { 0.6 } else { 1. })
+                    .child(r.label())
+            }))
+            .children(t.review_loop.as_ref().map(|l| {
+                chip(p)
+                    .debug_selector(|| "review-loop".to_string())
+                    .text_color(p.active)
+                    .border_color(mix(p.active, CLEAR, 0.45))
+                    .child(text(match &l.second {
+                        Some(agent) => format!("{agent} review {}/{}", l.round.max(1), l.max),
+                        None => format!("review loop {}/{}", l.round, l.max),
+                    }))
+            }))
+            .children(t.branch.as_ref().map(|b| {
+                chip(p).max_w(px(150.)).max_h(px(25.)).overflow_hidden().line_clamp(1).text_ellipsis().child(text(b))
+            }))
+            .children(t.request.as_ref().map(|r| {
+                chip(p)
+                    .text_color(p.active)
+                    .border_color(mix(p.active, CLEAR, 0.45))
+                    .bg(mix(p.active, CLEAR, 0.14))
+                    .child(text(format!("queued: {}", r.action)))
+            }))
+            .children(t.herdr().map(|h| agent_pip(h, p)))
+            .children(t.extras().map(|h| agent_pip(h, p)))
+            .children(t.session_url.clone().map(|url| {
+                chip(p).id("session").cursor_pointer().child("session").on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    cx.open_url(&url);
+                })
+            }))
+            // The buttons wrap onto another row when the card is too narrow for them.
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_end()
+                    .max_w_full()
+                    .min_w(px(0.))
+                    .gap(px(5.))
+                    .ml_auto()
+                    .children(buttons),
+            ),
+    )
+}

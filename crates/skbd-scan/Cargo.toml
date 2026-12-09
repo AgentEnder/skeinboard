@@ -1,0 +1,18 @@
+[package]
+name = "skbd-scan"
+version.workspace = true
+edition.workspace = true
+description = "Skeinboard's sweep of GitHub and Linear."
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+skbd-config.workspace = true
+skbd-store.workspace = true
+skbd-worktrees.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

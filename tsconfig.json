@@ -3,7 +3,6 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "jsx": "react-jsx",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
@@ -13,18 +12,14 @@
       "node"
     ],
     "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable"
+      "ES2022"
     ]
   },
   "include": [
-    "tools/**/*.ts",
-    "tools/**/*.tsx",
     "skills/**/*.ts"
   ],
   "exclude": [
-    "node_modules",
-    "tools/work-lib/generated"
-  ]
+    "node_modules"
+  ],
+  "references": []
 }

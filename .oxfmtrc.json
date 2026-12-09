@@ -1,0 +1,15 @@
+{
+  "singleQuote": true,
+  "printWidth": 100,
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/.generated/**",
+    "app/**",
+    "themes/**",
+    "crates/**",
+    "skills/**",
+    "docs/cli-reference.md",
+    "docs/settings.md",
+    "pnpm-lock.yaml"
+  ]
+}

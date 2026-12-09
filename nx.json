@@ -1,0 +1,82 @@
+{
+  "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "namedInputs": {
+    "default": [
+      "{projectRoot}/**/*",
+      "sharedGlobals"
+    ],
+    "sharedGlobals": [
+      "{workspaceRoot}/mise.toml"
+    ],
+    "rust": [
+      "default",
+      "!{projectRoot}/target/**/*"
+    ],
+    "js": [
+      "default",
+      "{workspaceRoot}/tsconfig.base.json",
+      "{workspaceRoot}/.oxlintrc.json",
+      "{workspaceRoot}/.oxfmtrc.json"
+    ],
+    "prose": [
+      "default",
+      "{workspaceRoot}/.vale.ini",
+      "{workspaceRoot}/.vale/styles/**/*"
+    ],
+    "skills": [
+      "sharedGlobals",
+      "{workspaceRoot}/skills/**/*",
+      "{workspaceRoot}/package.json",
+      "{workspaceRoot}/tsconfig.json",
+      "{workspaceRoot}/.oxlintrc.json"
+    ],
+    "crates": [
+      "sharedGlobals",
+      "{workspaceRoot}/crates/**/*",
+      "{workspaceRoot}/Cargo.toml",
+      "{workspaceRoot}/Cargo.lock",
+      "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/themes/**/*",
+      "{workspaceRoot}/skills/**/*"
+    ]
+  },
+  "targetDefaults": {
+    "build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "cache": true
+    },
+    "typecheck": {
+      "cache": true
+    },
+    "check": {
+      "cache": true,
+      "outputs": []
+    },
+    "test": {
+      "cache": true,
+      "outputs": []
+    },
+    "lint": {
+      "cache": true,
+      "outputs": []
+    },
+    "format:check": {
+      "cache": true,
+      "outputs": []
+    }
+  },
+  "plugins": [
+    {
+      "plugin": "@nx/js/typescript",
+      "options": {
+        "typecheck": {
+          "targetName": "typecheck"
+        }
+      }
+    }
+  ],
+  "analytics": false
+}

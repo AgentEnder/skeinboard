@@ -1,0 +1,816 @@
+//! Everything a task holds, in full: the reasons a card cuts short, every
+//! ref with its whole title, and the notes written on the record.
+//!
+//! Each action sits beside the thing it acts on: copying the id by the id,
+//! marking a status in the status row, the agent's controls in the agent row,
+//! a PR's own actions on its row. The foot keeps only what moves the task on.
+//!
+//! A task whose agents run in built-in terminals has a strip of tabs: the
+//! details first, then one terminal for each of those agents.
+
+use gpui::{
+    AnyElement, App, Context, Keystroke, SharedString, Window, div, linear_color_stop, linear_gradient, prelude::*, px,
+};
+use skbd_agents::mux;
+
+use crate::BoardView;
+use crate::card::MONO;
+use crate::derive;
+use crate::menu::{self, Action, Item};
+use crate::model::{COLUMNS, Herdr, Ref, Task};
+use crate::term;
+use crate::theme::{CLEAR, Palette, WHITE, mix};
+use crate::throb;
+
+/// A key that changes the tab of the details.
+pub enum TabKey {
+    /// The tab at this place, counted from 0.
+    At(usize),
+    Step(i32),
+}
+
+impl TabKey {
+    /// `cmd-1` to `cmd-9` pick a tab, and `cmd-shift-[` and `cmd-shift-]`
+    /// step through them. No terminal program is sent a cmd-key.
+    pub fn of(stroke: &Keystroke) -> Option<Self> {
+        if !stroke.modifiers.platform {
+            return None;
+        }
+        match stroke.key.as_str() {
+            "[" if stroke.modifiers.shift => Some(Self::Step(-1)),
+            "]" if stroke.modifiers.shift => Some(Self::Step(1)),
+            "{" => Some(Self::Step(-1)),
+            "}" => Some(Self::Step(1)),
+            digit if digit.len() == 1 && (b'1'..=b'9').contains(&digit.as_bytes()[0]) => {
+                Some(Self::At((digit.as_bytes()[0] - b'1') as usize))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// One terminal tab of a task's details.
+pub struct TermTab {
+    pub term: String,
+    pub label: String,
+    pub state: &'static str,
+}
+
+fn heading(text: &'static str, p: &Palette) -> gpui::Div {
+    div().mt(px(6.)).font_family(MONO).text_size(px(10.)).text_color(p.ink_faint).child(text)
+}
+
+/// One `name value` line, with the actions that belong to it after the value.
+fn fact(name: &'static str, value: impl IntoElement, actions: Vec<AnyElement>, p: &Palette) -> gpui::Div {
+    // The row keeps its full height in the scrolling column, and the value
+    // takes the width that is left, so long text wraps inside its own row.
+    div()
+        .flex()
+        .flex_none()
+        .items_start()
+        .gap(px(10.))
+        .min_h(px(22.))
+        .py(px(3.))
+        .font_family(MONO)
+        .text_size(px(11.))
+        .child(div().flex_none().w(px(70.)).text_color(p.ink_faint).child(name))
+        .child(div().flex_1().min_w(px(0.)).text_color(p.ink_dim).child(value))
+        .children(actions)
+}
+
+impl BoardView {
+    pub fn open_detail(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.detail = Some(id.to_string());
+        self.detail_tab = None;
+        self.refocus = true;
+        self.marking = false;
+        cx.notify();
+    }
+
+    /// Close the details, whichever tab is showing. The board has the keyboard again.
+    pub fn close_detail(&mut self) {
+        self.detail = None;
+        self.detail_tab = None;
+        self.refocus = true;
+    }
+
+    /// Open a task's details on the tab of one of its terminals.
+    pub fn open_terminal(&mut self, id: &str, term: &str, cx: &mut Context<Self>) {
+        self.detail = Some(id.to_string());
+        self.marking = false;
+        self.show_tab(Some(term.to_string()), cx);
+    }
+
+    /// Show one tab of the open details, and give it the keyboard.
+    fn show_tab(&mut self, tab: Option<String>, cx: &mut Context<Self>) {
+        if let Some(term) = &tab {
+            let session = self.hub.update(cx, |hub, _| hub.session(term));
+            self.surface.update(cx, |surface, cx| surface.show(Some(session), cx));
+            self.terminals.update(cx, |pane, cx| pane.hide(cx));
+        }
+        self.detail_tab = tab;
+        self.refocus = true;
+        cx.notify();
+    }
+
+    /// Move between the tabs of the open details. Stepping wraps round.
+    pub fn go_tab(&mut self, to: TabKey, cx: &mut Context<Self>) {
+        let mut tabs = vec![None];
+        tabs.extend(self.detail_tabs(cx).into_iter().map(|tab| Some(tab.term)));
+        let at = tabs.iter().position(|tab| *tab == self.detail_tab).unwrap_or(0);
+        let to = match to {
+            TabKey::At(to) => to,
+            TabKey::Step(by) => (at as i32 + by).rem_euclid(tabs.len() as i32) as usize,
+        };
+        if let Some(tab) = tabs.get(to) {
+            self.show_tab(tab.clone(), cx);
+        }
+    }
+
+    /// What an agent is doing now. The daemon hears of a built-in terminal's
+    /// state before the board next loads.
+    fn status_now(&self, a: &Herdr, cx: &App) -> Option<String> {
+        match a.builtin_term().and_then(|term| self.hub.read(cx).info(term)) {
+            Some(info) if info.exited.is_some() => None,
+            Some(info) => info.state.clone().or_else(|| a.status.clone()),
+            None => a.status.clone(),
+        }
+    }
+
+    /// A line for each agent of a task with a terminal on record: its state,
+    /// its job and the multiplexer it runs in.
+    pub fn agent_rows(&self, t: &Task, cx: &App) -> Vec<String> {
+        let row = |a: &Herdr| {
+            let state = self.status_now(a, cx).unwrap_or_else(|| "its tab is gone".into());
+            let place = a.driver.as_ref().map(|driver| format!(" \u{b7} in {driver}")).unwrap_or_default();
+            format!("{state} \u{b7} {}{place}", a.label())
+        };
+        t.agents.iter().filter(|a| !a.bare).map(row).collect()
+    }
+
+    /// A task's agents that run in a terminal the daemon hosts, one tab each.
+    fn tabs_of(&self, t: &Task, cx: &App) -> Vec<TermTab> {
+        let hub = self.hub.read(cx);
+        let tab = |a: &Herdr| {
+            let info = hub.info(a.builtin_term()?)?;
+            let state = term::state_of(info, a.status.as_deref());
+            Some(TermTab { term: info.term.clone(), label: a.label(), state })
+        };
+        t.agents.iter().filter_map(tab).collect()
+    }
+
+    /// The terminal tabs of the task whose details are open.
+    pub fn detail_tabs(&self, cx: &App) -> Vec<TermTab> {
+        let task = self.detail.as_deref().and_then(|id| self.shown_task(id));
+        task.map(|t| self.tabs_of(t, cx)).unwrap_or_default()
+    }
+
+    /// The built-in terminal of the agent `skbd focus` would pick on a task:
+    /// a blocked one, then an idle one, then a working one. `None` when that
+    /// agent runs in another multiplexer, or no agent answers.
+    pub fn needing(&self, t: &Task, cx: &App) -> Option<String> {
+        let statuses: Vec<Option<String>> = t.agents.iter().map(|a| self.status_now(a, cx)).collect();
+        let term = t.agents[mux::needing(&statuses)?].builtin_term()?;
+        self.hub.read(cx).info(term).map(|info| info.term.clone())
+    }
+
+    /// The task and the built-in terminal that most need a look, in the same order.
+    fn neediest(&self, cx: &App) -> Option<(String, String)> {
+        let hub = self.hub.read(cx);
+        let tasks = COLUMNS.iter().chain(&["done"]).flat_map(|lane| self.board.lane(lane));
+        tasks
+            .flat_map(|t| t.agents.iter().map(move |a| (t, a)))
+            .filter_map(|(t, a)| {
+                let info = hub.info(a.builtin_term()?)?;
+                Some((mux::rank_status(self.status_now(a, cx).as_deref()), t.id.clone(), info.term.clone()))
+            })
+            .min_by_key(|(rank, ..)| *rank)
+            .map(|(_, id, term)| (id, term))
+    }
+
+    /// What `cmd-j` and the terminals chip do: open the details of the task
+    /// whose agent most needs a look, on that agent's tab. With no agent in a
+    /// built-in terminal, the pane of the other terminals opens or closes.
+    pub fn toggle_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The details would open under a dialog, with the keyboard out of sight.
+        let dialog = self.composing.is_some()
+            || self.reviewing.is_some()
+            || self.launching.is_some()
+            || self.creating.is_some()
+            || self.closing.is_some()
+            || self.choosing.is_some()
+            || self.configuring.is_some();
+        if dialog {
+            return;
+        }
+        match self.neediest(cx) {
+            Some((id, term)) => self.open_terminal(&id, &term, cx),
+            None => self.terminals.update(cx, |pane, cx| pane.toggle(window, cx)),
+        }
+    }
+
+    /// The task one of whose agents runs in a terminal.
+    fn owner_of(&self, term: &str) -> Option<String> {
+        let tasks = COLUMNS.iter().chain(&["done"]).flat_map(|lane| self.board.lane(lane));
+        tasks.into_iter().find(|t| t.agents.iter().any(|a| a.builtin_term() == Some(term))).map(|t| t.id.clone())
+    }
+
+    /// Show a terminal somebody asked the daemon to bring up: as a tab of its
+    /// task's details, or in the pane when no task owns it.
+    pub fn show_terminal(&mut self, term: &str, cx: &mut Context<Self>) {
+        if let Some(id) = self.owner_of(term) {
+            return self.open_terminal(&id, term, cx);
+        }
+        // An agent started a moment ago is on a record the board has yet to load.
+        let term = term.to_string();
+        cx.spawn(async move |this, cx| {
+            let loaded = cx.background_executor().spawn(async { crate::cli::board() }).await;
+            this.update(cx, |view, cx| {
+                view.take(loaded, cx);
+                match view.owner_of(&term) {
+                    Some(id) => view.open_terminal(&id, &term, cx),
+                    None => view.terminals.update(cx, |pane, cx| pane.show(&term, cx)),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Whether this action is the one under way on the task right now.
+    fn under_way(&self, id: &str, action: &Action) -> bool {
+        let Some(doing) = action.doing() else { return false };
+        self.doing.get(id) == Some(&doing) || self.starting.get(id).copied() == Some(doing.as_str())
+    }
+
+    /// A small button that runs one of the card menu's actions on the task.
+    fn detail_act(&self, label: &str, item: &Item, id: &str, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let busy = self.under_way(id, &item.action);
+        let done = item.action.doing().is_some_and(|doing| self.finished.get(id) == Some(&doing));
+        let armed = self.confirming.as_ref().is_some_and(|(task, asked)| task == id && *asked == item.action);
+        let label = if armed { "confirm?" } else { label };
+        let (id, action, name) = (id.to_string(), item.action.clone(), item.label.clone());
+        div()
+            .id(SharedString::from(format!("detail-{name}")))
+            .debug_selector(move || format!("detail-{name}"))
+            .flex_none()
+            .px(px(7.))
+            .py(px(2.))
+            .rounded(px(5.))
+            .border_1()
+            .border_color(mix(p.accent, CLEAR, 0.4))
+            .font_family(MONO)
+            .text_size(px(10.))
+            .text_color(p.accent_lt)
+            .cursor_pointer()
+            .hover(|b| b.bg(mix(p.accent, CLEAR, 0.18)))
+            .child(SharedString::from(label.to_string()))
+            .map(|button| match (busy, done) {
+                (true, _) => throb::busy(button, &format!("detail-{label}"), p.accent_lt),
+                (false, true) => throb::done(button, p.accent_lt),
+                _ => button,
+            })
+            .on_click(cx.listener(move |view, _, _, cx| {
+                cx.stop_propagation();
+                // The status row stays open while a mark runs, so its button can show it.
+                view.marking = matches!(action, Action::Mark(_));
+                // Only what takes you elsewhere closes the details. The rest
+                // shows its progress and its result here.
+                if matches!(action, Action::Launch | Action::Focus) {
+                    view.close_detail();
+                }
+                view.run_menu(&id, action.clone(), cx);
+            }))
+            .into_any_element()
+    }
+
+    fn detail_ref(&self, r: &Ref, actions: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let kind = match (r.provider.as_str(), r.kind.as_str()) {
+            ("linear", _) => "LINEAR",
+            (_, "pr") => "PR",
+            _ => "ISSUE",
+        };
+        let state =
+            if r.kind == "pr" { derive::pr_state(r).0.to_string() } else { r.state.clone().unwrap_or_default() };
+        let who = r.author.as_ref().filter(|_| r.theirs).map(|a| format!("@{a}"));
+        let copy = r.url.clone().map(|url| {
+            let item = Item { label: format!("copy link {}", r.label), hint: None, action: Action::CopyLink(url) };
+            self.detail_act("copy link", &item, "", cx)
+        });
+        div()
+            .id(SharedString::from(format!("detail-ref-{}", r.label)))
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .px(px(8.))
+            .py(px(6.))
+            .rounded(px(6.))
+            .bg(mix(p.ink, CLEAR, 0.05))
+            .when_some(r.url.clone(), |row, url| {
+                row.cursor_pointer().hover(|s| s.bg(mix(p.accent, CLEAR, 0.12))).on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    cx.open_url(&url);
+                })
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .font_family(MONO)
+                    .text_size(px(11.))
+                    .child(div().text_color(p.ink_faint).child(kind))
+                    .child(div().text_color(p.ink).child(self.selectable(
+                        format!("ref-{}", r.label),
+                        r.label.clone(),
+                        cx,
+                    )))
+                    .child(div().text_color(p.ink_dim).child(SharedString::from(state)))
+                    .children(derive::ci_badge(r).map(|(word, _)| div().text_color(p.ink_dim).child(word)))
+                    .children(derive::read_only_badge(r).map(|word| div().text_color(p.ink_dim).child(word)))
+                    .children(who.map(|who| div().text_color(p.ink_faint).child(SharedString::from(who))))
+                    .child(div().flex_1())
+                    .children(actions)
+                    .children(copy),
+            )
+            .children(r.title.clone().filter(|title| !title.is_empty()).map(|title| {
+                let title = self.selectable(format!("ref-title-{}", r.label), title, cx);
+                div().text_size(px(12.)).text_color(p.ink_dim).child(title)
+            }))
+            .into_any_element()
+    }
+
+    pub fn detail_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = self.shown_task(self.detail.as_deref()?)?;
+        let p = self.palette;
+        let id = t.id.as_str();
+        let tabs = self.tabs_of(t, cx);
+        let on_term = self.detail_tab.clone().filter(|term| tabs.iter().any(|tab| tab.term == *term));
+        // What can be done is the card menu's answer, so the two never disagree.
+        let items: Vec<Item> = menu::items(t, self.can_spawn).concat();
+        let find = |want: fn(&Action) -> bool| items.iter().find(|item| want(&item.action));
+        let act = |label: &str, item: Option<&Item>, cx: &mut Context<Self>| {
+            item.map(|item| self.detail_act(label, item, id, cx))
+        };
+
+        let reasons: Vec<gpui::Div> = (0..t.reasons.len())
+            .map(|n| {
+                let reason = &t.reasons[n];
+                div()
+                    .px(px(8.))
+                    .py(px(5.))
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(mix(p.mine, CLEAR, 0.34))
+                    .bg(mix(p.mine, CLEAR, 0.14))
+                    .text_size(px(12.))
+                    .text_color(mix(p.mine, WHITE, 0.42))
+                    .child(self.selectable(format!("reason-{n}"), reason.clone(), cx))
+            })
+            .collect();
+
+        // The last thing that failed on the task, in full.
+        let failure = self.failed.get(id).map(|failure| {
+            let text = &failure.text;
+            let (key, whole) = (id.to_string(), text.clone());
+            div()
+                .debug_selector(|| "detail-failed".to_string())
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .px(px(8.))
+                .py(px(6.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(p.bad)
+                .bg(mix(p.bad, CLEAR, 0.1))
+                .font_family(MONO)
+                .text_size(px(11.))
+                .text_color(p.bad)
+                .child(self.selectable(format!("failed-{id}"), text.clone(), cx))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(12.))
+                        .mt(px(4.))
+                        .children(self.checkout_button(id, failure, p.accent_lt, cx))
+                        .child(
+                            div()
+                                .id("detail-failed-copy")
+                                .debug_selector(|| "detail-failed-copy".to_string())
+                                .cursor_pointer()
+                                .text_color(p.accent_lt)
+                                .child("copy")
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(whole.clone()));
+                                    view.say("copied the error", cx);
+                                })),
+                        )
+                        .child(
+                            div()
+                                .id("detail-failed-dismiss")
+                                .debug_selector(|| "detail-failed-dismiss".to_string())
+                                .cursor_pointer()
+                                .text_color(p.ink_dim)
+                                .child("dismiss")
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    cx.stop_propagation();
+                                    view.failed.remove(&key);
+                                    view.remeasure = true;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+        });
+
+        let mut facts: Vec<gpui::Div> = Vec::new();
+        facts.push(fact(
+            "task",
+            self.selectable("fact-task", t.id.clone(), cx),
+            act("copy", find(|a| matches!(a, Action::CopyId)), cx).into_iter().collect(),
+            &p,
+        ));
+
+        // The status is a pill. Pressing it lays the other statuses out beside it.
+        let marks: Vec<AnyElement> = if self.marking {
+            items
+                .iter()
+                .filter_map(|item| match &item.action {
+                    Action::Mark(status) => Some(self.detail_act(status, item, id, cx)),
+                    _ => None,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let status = div()
+            .id("detail-status")
+            .debug_selector(|| "detail-status".to_string())
+            .px(px(7.))
+            .py(px(2.))
+            .rounded(px(5.))
+            .border_1()
+            .border_color(p.line)
+            .text_color(p.ink)
+            .cursor_pointer()
+            .hover(|b| b.border_color(p.accent))
+            .child(SharedString::from(format!(
+                "{} {}",
+                t.status.clone().unwrap_or_else(|| "unknown".into()),
+                if self.marking { "\u{25b8}" } else { "\u{25be}" }
+            )))
+            .on_click(cx.listener(|view, _, _, cx| {
+                cx.stop_propagation();
+                view.marking = !view.marking;
+                cx.notify();
+            }));
+        facts.push(fact("status", status, marks, &p));
+
+        // Every agent with a terminal on record has a row: its state, its job
+        // and where it runs. The first row holds what can be asked of them.
+        let mut agent_acts: Vec<AnyElement> = [
+            act("focus", find(|a| matches!(a, Action::Focus)), cx),
+            act("resume", find(|a| matches!(a, Action::Resume)), cx),
+            find(|a| matches!(a, Action::Launch)).and_then(|item| {
+                let label = if item.label.starts_with("tell") { "tell it\u{2026}" } else { "launch\u{2026}" };
+                act(label, Some(item), cx)
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let agents = self.agent_rows(t, cx);
+        if agents.is_empty() && !agent_acts.is_empty() {
+            facts.push(fact("agents", "none", std::mem::take(&mut agent_acts), &p));
+        }
+        for (n, agent) in agents.into_iter().enumerate() {
+            let name = if n == 0 { "agents" } else { "" };
+            let value = self.selectable(format!("fact-agent-{n}"), agent, cx);
+            facts.push(fact(name, value, std::mem::take(&mut agent_acts), &p));
+        }
+
+        if let Some(item) = find(|a| matches!(a, Action::Hold(_))) {
+            let held = matches!(item.action, Action::Hold(false));
+            let (value, label) = if held {
+                ("the community, until their branch moves", "take it back")
+            } else {
+                ("you", "hand to the community")
+            };
+            facts.push(fact("waiting on", value, act(label, Some(item), cx).into_iter().collect(), &p));
+        }
+
+        let mut add = |name: &'static str, value: Option<String>, cx: &Context<Self>| {
+            facts.extend(
+                value
+                    .filter(|v| !v.is_empty())
+                    .map(|v| fact(name, self.selectable(format!("fact-{name}"), v, cx), Vec::new(), &p)),
+            );
+        };
+        add("priority", t.priority.as_ref().map(|priority| priority.name.clone()), cx);
+        add("projects", Some(t.projects.join(", ")), cx);
+        add("labels", Some(t.labels.join(", ")), cx);
+        add("branch", t.branch.clone(), cx);
+        add("worktree", t.worktree.clone(), cx);
+        add(
+            "review",
+            t.review.as_ref().map(|r| {
+                [Some(r.label().to_string()), r.note.clone()]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" \u{2014} ")
+            }),
+            cx,
+        );
+        add("note", t.note.clone(), cx);
+
+        let refs: Vec<AnyElement> = t
+            .issues
+            .iter()
+            .chain(&t.prs)
+            .map(|r| {
+                // A PR's own actions sit on its row.
+                let own: Vec<AnyElement> = items
+                    .iter()
+                    .filter_map(|item| match &item.action {
+                        Action::AskReady(pr) if *pr == r.label => Some(self.detail_act("mark ready", item, id, cx)),
+                        Action::Merge(pr) if *pr == r.label => Some(self.detail_act("merge", item, id, cx)),
+                        Action::AskClose(issue) if *issue == r.label => {
+                            Some(self.detail_act("close\u{2026}", item, id, cx))
+                        }
+                        Action::AskApprove(pr) if *pr == r.label => Some(self.detail_act("approve CI", item, id, cx)),
+                        _ => None,
+                    })
+                    .collect();
+                self.detail_ref(r, own, cx)
+            })
+            .collect();
+
+        let notes = (!t.body.is_empty()).then(|| {
+            // One block, so a selection can run across lines. A heading is brighter.
+            let mut at = 0;
+            let headings: Vec<(std::ops::Range<usize>, gpui::Hsla)> = t
+                .body
+                .split('\n')
+                .filter_map(|line| {
+                    let span = at..at + line.len();
+                    at = span.end + 1;
+                    line.starts_with('#').then(|| (span, p.ink.into()))
+                })
+                .collect();
+            div().font_family(MONO).text_size(px(11.)).text_color(p.ink_dim).child(self.selectable_tinted(
+                "notes",
+                t.body.clone(),
+                &headings,
+                cx,
+            ))
+        });
+
+        // The foot: bring the task up to date, or move it on.
+        let run = |item: &Item| {
+            let (id, action) = (id.to_string(), item.action.clone());
+            cx.listener(move |view, _: &gpui::ClickEvent, _, cx| {
+                view.run_menu(&id, action.clone(), cx);
+            })
+        };
+        let foot = |button: gpui::Stateful<gpui::Div>, item: &Item, color: gpui::Rgba| {
+            let busy = self.under_way(id, &item.action);
+            button
+                .map(|b| if busy { throb::busy(b, &format!("foot-{}", item.label), color) } else { b })
+                .on_click(run(item))
+        };
+        let refetch = find(|a| matches!(a, Action::Refetch)).map(|item| {
+            foot(self.button("detail-refetch", "refetch").debug_selector(|| "detail-refetch".to_string()), item, p.ink)
+        });
+        let rebase = find(|a| matches!(a, Action::Rebase))
+            .map(|item| foot(self.button("detail-rebase", "rebase it"), item, p.ink));
+        let review = find(|a| matches!(a, Action::Review)).map(|item| {
+            let label = if t.review.is_some() { "review again" } else { "review pr" };
+            foot(self.button("detail-review", label).debug_selector(|| "detail-review".to_string()), item, p.ink)
+        });
+        let address = find(|a| matches!(a, Action::Address))
+            .map(|item| foot(self.button("detail-address", "address feedback"), item, p.ink));
+        let dismiss = find(|a| matches!(a, Action::DismissFeedback)).map(|item| {
+            let button = self.button("detail-dismiss", "not review feedback");
+            foot(button.debug_selector(|| "detail-dismiss".to_string()), item, p.ink)
+        });
+        let now = derive::now();
+        let title = self.selectable("detail-title", t.title.clone(), cx);
+        let said: Vec<AnyElement> = t
+            .feedback
+            .iter()
+            .enumerate()
+            .map(|(n, f)| {
+                let (lines, more) = derive::excerpt(&f.body, 12);
+                let open = f.url.clone().map(|url| {
+                    div()
+                        .id(SharedString::from(format!("detail-feedback-open-{n}")))
+                        .cursor_pointer()
+                        .text_color(p.accent_lt)
+                        .child("open")
+                        .on_click(cx.listener(move |_, _: &gpui::ClickEvent, _, cx| cx.open_url(&url)))
+                });
+                let on = f.on.trim_start_matches("github:").trim_start_matches("linear:").to_string();
+                let about = format!("{on} \u{b7} {} \u{b7} {}", f.kind, derive::rel(f.at.as_deref(), now));
+                div()
+                    .id(SharedString::from(format!("detail-feedback-{n}")))
+                    .debug_selector(move || format!("detail-feedback-{n}"))
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .px(px(8.))
+                    .py(px(6.))
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(mix(p.mine, CLEAR, 0.34))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .font_family(MONO)
+                            .text_size(px(10.))
+                            .child(div().text_color(p.ink).child(SharedString::from(f.author.clone())))
+                            .child(div().text_color(p.ink_faint).child(SharedString::from(about)))
+                            .children(open),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .text_size(px(12.))
+                            .text_color(p.ink_dim)
+                            .child(self.selectable(format!("feedback-{n}"), lines.join("\n"), cx))
+                            .when(more > 0, |body| {
+                                body.child(
+                                    div()
+                                        .text_size(px(10.))
+                                        .text_color(p.ink_faint)
+                                        .child(SharedString::from(format!("\u{2026} {more} more lines"))),
+                                )
+                            }),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        let feedback = (!said.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(5.))
+                .children(said)
+                .child(div().flex().gap(px(8.)).pt(px(2.)).children(address).children(dismiss))
+        });
+        let work = find(|a| matches!(a, Action::Work))
+            .map(|item| foot(self.gold("detail-work", item.label.clone()), item, p.accent_lt));
+
+        let on_details = on_term.is_none();
+        let strip = (!tabs.is_empty()).then(|| {
+            let details = term::tab_button("detail-tab-details", "details")
+                .bg(if on_details { p.card_hi } else { p.card })
+                .text_color(if on_details { p.ink } else { p.ink_dim })
+                .on_click(cx.listener(|view, _, _, cx| view.show_tab(None, cx)));
+            let terminals = tabs.iter().enumerate().map(|(n, tab)| {
+                let n = n + 1;
+                let (term, ending) = (tab.term.clone(), tab.term.clone());
+                let shown = on_term.as_ref() == Some(&tab.term);
+                term::term_tab(format!("detail-tab-{n}"), tab.label.clone(), tab.state, shown, &p)
+                    .on_click(cx.listener(move |view, _, _, cx| view.show_tab(Some(term.clone()), cx)))
+                    .when(tab.state == "ended", |tab| {
+                        tab.child(
+                            div()
+                                .id(SharedString::from(format!("detail-tab-end-{n}")))
+                                .debug_selector(move || format!("detail-tab-end-{n}"))
+                                .text_color(p.ink_dim)
+                                .child("\u{2715}")
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    cx.stop_propagation();
+                                    view.hub.update(cx, |hub, cx| hub.end(&ending, cx));
+                                })),
+                        )
+                    })
+            });
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .pb(px(6.))
+                .border_b_1()
+                .border_color(p.line)
+                .child(details)
+                .children(terminals)
+                .child(div().flex_1())
+                .when(!on_details, |strip| {
+                    strip.child(term::tab_button("detail-hide", "hide  \u{2318}J").text_color(p.ink_dim).on_click(
+                        cx.listener(|view, _, _, cx| {
+                            view.close_detail();
+                            cx.notify();
+                        }),
+                    ))
+                })
+        });
+
+        // A terminal tab fills the box, which is as big as the window allows.
+        let terminal = (!on_details).then(|| {
+            let trouble = self.hub.read(cx).trouble();
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.))
+                .children(trouble.map(|text| div().py(px(4.)).text_color(p.bad).child(text)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(p.line)
+                        .overflow_hidden()
+                        .child(self.surface.clone()),
+                )
+        });
+        let scroll = div()
+            .id("detail-scroll")
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
+            .children(failure)
+            .children(reasons)
+            .children(facts)
+            .when_some(feedback, |body, feedback| body.child(heading("SAID SINCE THE LAST PUSH", &p)).child(feedback))
+            .when(!refs.is_empty(), |body| body.child(heading("LINKED", &p)).children(refs))
+            .when_some(notes, |body, notes| body.child(heading("NOTES", &p)).child(notes));
+        let hint = if tabs.is_empty() {
+            "a key acts on the task \u{b7} esc closes"
+        } else {
+            "a key acts on the task \u{b7} esc closes \u{b7} \u{2318}\u{21e7}] next tab"
+        };
+        let foot = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .pt(px(6.))
+            .children(refetch)
+            .children(rebase)
+            .children(review)
+            .child(div().flex_1())
+            .child(div().text_size(px(11.)).text_color(p.ink_faint).child(hint))
+            .child(self.button("detail-close", "close").on_click(cx.listener(|view, _, _, cx| {
+                view.close_detail();
+                cx.notify();
+            })))
+            .children(work);
+
+        Some(
+            div()
+                .id("detail-shade")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(!on_details, |shade| shade.pt(px(54.)).pb(px(36.)).px(px(10.)))
+                .bg(gpui::rgba(0x04060cbd))
+                .occlude()
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.close_detail();
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .id("detail-box")
+                        .debug_selector(|| "detail-box".to_string())
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .map(|b| if on_details { b.w(px(720.)).max_h(gpui::relative(0.88)) } else { b.size_full() })
+                        .px(px(22.))
+                        .py(px(18.))
+                        .rounded(px(13.))
+                        .border_1()
+                        .border_color(p.accent_dk)
+                        .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
+                        .shadow_lg()
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(div().text_size(px(16.)).text_color(p.ink).child(title))
+                        .children(strip)
+                        .map(|b| match terminal {
+                            Some(terminal) => b.child(terminal),
+                            None => b.child(scroll).child(foot),
+                        }),
+                )
+                .into_any_element(),
+        )
+    }
+}

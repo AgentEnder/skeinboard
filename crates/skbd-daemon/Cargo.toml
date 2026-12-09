@@ -1,0 +1,21 @@
+[package]
+name = "skbd-daemon"
+version.workspace = true
+edition.workspace = true
+description = "Skeinboard's daemon: its server and terminal host."
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+skbd-agents.workspace = true
+skbd-config.workspace = true
+skbd-daemon-client.workspace = true
+skbd-store.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+portable-pty.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+skbd-pty-host.workspace = true

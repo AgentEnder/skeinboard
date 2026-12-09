@@ -1,0 +1,654 @@
+//! The board's view model.
+//!
+//! The app reads this as JSON, so the shape it renders can be built and
+//! tested without a window.
+
+use std::collections::{HashMap, HashSet};
+
+use serde_json::{Map, Value, json};
+
+use crate::jobs;
+use skbd_agents::mux::{self, Live, Registry};
+use skbd_config::config;
+use skbd_store::model::{Agent, Front, MuxBlock, Ref};
+use skbd_store::rate;
+use skbd_store::store::{self, Record, Stack, StackLink, Store};
+use skbd_store::usage;
+use skbd_worktrees::worktrees;
+
+/// Repos a new task can have a worktree in: each one named in `checkouts`, the
+/// default repo and every repo with work on the board, when its checkout is
+/// here. The default repo comes first.
+fn launchable(records: &[Record]) -> Vec<String> {
+    let usual = config::text("github.defaultRepo");
+    let named: Vec<String> = match config::get("checkouts") {
+        Some(Value::Object(map)) => map.keys().cloned().collect(),
+        _ => Vec::new(),
+    };
+    let mut held: Vec<String> = records
+        .iter()
+        .filter_map(|rec| rec.front.as_ref())
+        .flat_map(|front| front.refs.iter())
+        .filter_map(|r| r.r#ref.strip_prefix("github:"))
+        .map(|id| id.split('#').next().unwrap_or_default().to_string())
+        .collect();
+    held.sort();
+    let mut seen = HashSet::new();
+    usual
+        .into_iter()
+        .chain(named)
+        .chain(held)
+        .filter(|slug| !slug.is_empty())
+        .filter(|slug| seen.insert(slug.to_lowercase()) && worktrees::checkout_for(Some(slug)).dir.is_some())
+        .collect()
+}
+
+/// One ref as a card's row shows it.
+pub fn ref_view(r: &Ref) -> Value {
+    let bare = r.r#ref.strip_prefix("github:").or_else(|| r.r#ref.strip_prefix("linear:")).unwrap_or(&r.r#ref);
+    json!({
+        "ref": r.r#ref,
+        "kind": if r.kind.is_empty() { "issue" } else { r.kind.as_str() },
+        "provider": if r.is_linear() { "linear" } else { "github" },
+        "label": bare,
+        "url": r.url,
+        "title": r.title,
+        "state": r.state,
+        "ci": r.ci,
+        "mergeable": r.mergeable,
+        "mergeStateStatus": r.merge_state_status,
+        "reviewDecision": r.review_decision,
+        "headRefName": r.head_ref_name,
+        "baseRefName": r.base_ref_name,
+        "readOnly": r.read_only,
+        "pushedSinceReview": r.pushed_since_review.then_some(true),
+        "threadsResolved": r.threads_resolved,
+        "openThreads": r.open_threads,
+        "lastCommitAt": r.last_commit_at,
+        "updatedAt": r.updated_at,
+        "author": r.author,
+        "theirs": r.theirs,
+        "unresolved": r.unresolved,
+    })
+}
+
+/// The frontmatter the lanes should judge, and why a claim in it was not believed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Judged {
+    pub front: Option<Front>,
+    pub stale: Option<&'static str>,
+}
+
+fn open_own(r: &Ref) -> bool {
+    !r.theirs && r.is_open_pr()
+}
+
+/// The frontmatter the lanes should judge.
+///
+/// `running` is a claim an agent made, and a claim outlives a tab that was
+/// closed or crashed. When the multiplexer says every agent is gone or idle,
+/// the claim is stale, and honouring it would park the card in the active
+/// column forever with its real problems hidden.
+///
+/// One rule covers however many agents a task has. Any agent working means
+/// the task is running. Else any agent blocked makes the task yours. Else
+/// every agent has stopped, and the PR decides.
+pub fn effective_front(mux: &Registry, rec: &Record, live: Option<&Live>) -> Judged {
+    let Some(front) = rec.front.as_ref() else { return Judged { front: None, stale: None } };
+    let moved = |status: &str, stale: Option<&'static str>| Judged {
+        front: Some(Front { status: status.to_string(), ..front.clone() }),
+        stale,
+    };
+    let same = || Judged { front: Some(front.clone()), stale: None };
+    let terminal = store::is_terminal(&front.status);
+    let recorded = front.blocks().next().is_some();
+
+    // A running claim with no agent recorded cannot be checked against a pane.
+    // Once the task has an open PR of yours the work is on GitHub, so the PR
+    // decides the column. Unpushed work in its worktree still keeps it moving.
+    if front.status == "running" && !recorded && front.prs().any(open_own) {
+        return moved("pr-open", Some("marked running, but no agent is attached"));
+    }
+    let Some(live) = live.filter(|_| recorded) else { return same() };
+    let claimed = front.status == "running" || front.status == "queued";
+    let statuses = mux.statuses(front, live);
+    let agents = mux::overall(&statuses);
+    // An agent that is working is work in motion, whatever the record says.
+    // Somebody typed into its pane, and nothing told the store.
+    if agents == Some("working") && !claimed && !terminal {
+        return moved("running", None);
+    }
+    // A blocked agent has stopped to ask, so the next move is yours whatever the
+    // record claims. A failure already recorded says more and is left alone.
+    if agents == Some("blocked") && front.status != "failed" && !terminal {
+        return moved("needs-input", None);
+    }
+    // Idle agents have stopped, finished or not, so the claim to be running is
+    // over. A PR that is open or merged decides the column. With neither, the
+    // agents have nothing on GitHub to show, so the next move is yours.
+    if front.status == "running" && agents == Some("idle") {
+        let shown = front.prs().any(|r| r.is_open_pr() || r.state_is("merged"));
+        return if shown {
+            moved("pr-open", Some("its agent has stopped"))
+        } else {
+            moved("needs-input", Some("its agent has stopped with no PR open"))
+        };
+    }
+    if !claimed || agents.is_some() {
+        return same();
+    }
+    let status = if front.prs().next().is_some() { "pr-open" } else { "triaged" };
+    moved(status, Some(GONE))
+}
+
+/// Why a claim is not believed when nothing answers for its agent. A
+/// multiplexer that could not be asked reads the same way, so this one is
+/// shown and never written down.
+const GONE: &str = "its agent's tab is gone";
+
+/// One record whose status was brought in line with what the board shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settled {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    pub why: &'static str,
+}
+
+/// Write down each claim the board no longer believes, so the record on disk
+/// says what the card shows. A claim is dropped only on evidence: the record
+/// names no agent, or the agent itself reports that it has stopped.
+pub fn settle(store: &Store, mux: &Registry, live: Option<&Live>) -> Vec<Settled> {
+    let mut settled = Vec::new();
+    for rec in store.list(false) {
+        let judged = effective_front(mux, &rec, live);
+        let (Some(was), Some(front), Some(why)) = (rec.front.as_ref(), judged.front, judged.stale) else { continue };
+        if why == GONE || front.status == was.status {
+            continue;
+        }
+        // An extra agent still in its terminal on a review is the task's work in
+        // motion, however quiet it and the lead are. The claim stands until it is done.
+        let reviews = |block: &&MuxBlock| block.action.as_deref() == Some("review");
+        let mut reviewers = was.agents.iter().skip(1).filter_map(Agent::terminal).filter(reviews);
+        if live.is_some_and(|live| reviewers.any(|block| mux.status_of(Some(block), live).is_some())) {
+            continue;
+        }
+        let next = Front { updated: Some(store::now()), ..front };
+        if store.write(&rec.id, &next, &rec.body).is_err() {
+            continue;
+        }
+        store.journal(json!({ "task": rec.id, "status": next.status, "was": was.status, "why": why }));
+        settled.push(Settled { id: rec.id.clone(), from: was.status.clone(), to: next.status, why });
+    }
+    settled
+}
+
+/// The status unpushed work in a task's worktree moves it to, or `None` when
+/// the status stands.
+fn local_work_status(front: &Front, unpushed: Option<&str>, agent: Option<Option<&str>>) -> Option<&'static str> {
+    if unpushed.is_none_or(str::is_empty) || ["needs-input", "failed"].contains(&front.status.as_str()) {
+        return None;
+    }
+    let moving = matches!(agent, None | Some(Some("working")));
+    Some(if moving { "running" } else { "needs-input" })
+}
+
+/// What unpushed work in a task's worktree makes of its status. `agent` is
+/// what the task's agents amount to, as [`mux::overall`] says it. That is
+/// `Some(None)` when none is alive, and `None` when agents cannot be seen at all.
+///
+/// With an agent working the task is in motion. With none, the work is
+/// stranded on this machine and only you can move it. An agent that stopped
+/// to ask, or failed, already says so.
+pub fn with_local_work(front: &Front, unpushed: Option<&str>, agent: Option<Option<&str>>) -> Front {
+    match local_work_status(front, unpushed, agent) {
+        Some(status) => Front { status: status.to_string(), ..front.clone() },
+        None => front.clone(),
+    }
+}
+
+/// What the board worked out about a record beside its frontmatter.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Marks {
+    /// Why a claim to be running was not believed.
+    pub stale_claim: Option<String>,
+    /// The unpushed work in the task's worktree.
+    pub local_work: Option<String>,
+    /// The work is local and no agent is there to be waited on.
+    pub stranded: bool,
+}
+
+fn or_null(text: &str) -> Value {
+    if text.is_empty() { Value::Null } else { json!(text) }
+}
+
+/// One task as a card shows it.
+pub fn task_view(
+    store: &Store,
+    mux: &Registry,
+    rec: &Record,
+    marks: &Marks,
+    live: Option<&Live>,
+    stack: &Stack,
+) -> Value {
+    let front = rec.front_or_default();
+    // Approved, green and clean, with nothing under it: the board can offer the merge.
+    let to_close: HashSet<&str> = store::unclosed(&front).iter().map(|r| r.r#ref.as_str()).collect();
+    let refs: Vec<Value> = front
+        .refs
+        .iter()
+        .map(|r| {
+            let mut view = ref_view(r);
+            view["mergeReady"] = json!(r.is_pr() && store::merge_ready(r, stack));
+            // An issue the task's finding says to close, which the board can offer.
+            view["closable"] = json!(to_close.contains(r.r#ref.as_str()));
+            view
+        })
+        .collect();
+    let of_kind = |kind: &str| -> Vec<Value> { refs.iter().filter(|r| r["kind"] == kind).cloned().collect() };
+
+    let mut reasons: Vec<String> = Vec::new();
+    reasons.extend(marks.stale_claim.clone());
+    reasons.extend(marks.local_work.clone());
+    reasons.extend(
+        store::reasons_of(rec.front.as_ref(), stack, true)
+            .into_iter()
+            .filter(|why| !(marks.stranded && why == "agent is waiting on you")),
+    );
+
+    let statuses = live.map_or_else(|| vec![None; front.agents.len()], |live| mux.statuses(&front, live));
+
+    let mut out = Map::new();
+    let mut put = |key: &str, value: Value| {
+        out.insert(key.to_string(), value);
+    };
+    put("id", json!(rec.id));
+    put("title", json!(if front.title.is_empty() { &rec.id } else { &front.title }));
+    put("status", or_null(&front.status));
+    put("lane", json!(store::lane_of(rec.front.as_ref(), stack)));
+    put("urgency", json!(store::urgency_of(rec.front.as_ref(), stack)));
+    put("reasons", json!(reasons));
+    put("stack", stack_view(rec, stack));
+    if let Ok(Value::Object(rollup)) = serde_json::to_value(store::rollup(&front)) {
+        for (key, value) in rollup {
+            put(&key, value);
+        }
+    }
+    put("confidence", json!(front.confidence));
+    put("note", json!(front.note));
+    put("branch", json!(front.branch));
+    put("worktree", json!(front.worktree));
+    put("session", json!(front.session));
+    put("sessionUrl", json!(front.session_url));
+    put("request", json!(front.request));
+    put("held", json!(rec.front.as_ref().is_some_and(|f| store::hold_of(f).is_some())));
+    put("job", json!(jobs::job_for(&front)));
+    put("feedback", json!(store.feedback_of(&front)));
+    put("review", json!(jobs::verdict_of(&front)));
+    // The review loop "work it" started, and the step the board owes it.
+    put(
+        "loop",
+        front.r#loop.as_ref().map_or(Value::Null, |l| json!({ "round": l.round, "max": l.max, "second": l.second })),
+    );
+    let second = || marks.stranded.then(|| jobs::second_opinion_step(&front)).flatten();
+    put("next", json!(jobs::loop_step(&front).or_else(second).or_else(|| jobs::ci_step(&front))));
+    put("agents", agents_view(&front, &statuses));
+    put("startedAt", json!(front.started_at));
+    put("created", json!(front.created));
+    put("updated", json!(front.updated));
+    put("issues", json!(of_kind("issue")));
+    put("prs", json!(of_kind("pr")));
+    put("body", json!(rec.body.trim()));
+    put("broken", json!(rec.front.is_none()));
+    put("file", json!(rec.file));
+    Value::Object(out)
+}
+
+/// A task's agents in list order, each with its status read live and not
+/// from the record.
+///
+/// A stored status would be wrong within seconds, and `null` is meaningful on
+/// its own. The pane is gone, so whatever that agent was doing stopped. Such
+/// an agent is `resumable` when it has a session to come back in.
+fn agents_view(front: &Front, statuses: &[Option<String>]) -> Value {
+    let view = |(agent, status): (&Agent, &Option<String>)| {
+        let mut view = serde_json::to_value(agent).unwrap_or_else(|_| json!({}));
+        view["status"] = json!(status);
+        view["resumable"] = json!(agent.has_session() && status.is_none());
+        view
+    };
+    Value::Array(front.agents.iter().zip(statuses).map(view).collect())
+}
+
+/// What this task sits on, what sits on it, and how deep it is in its column.
+fn stack_view(rec: &Record, stack: &Stack) -> Value {
+    let links = |all: &HashMap<String, Vec<StackLink>>| -> Vec<Value> {
+        all.get(&rec.id)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .map(|l| json!({ "id": l.task, "title": l.title, "label": l.r#ref.strip_prefix("github:").unwrap_or(&l.r#ref) }))
+            .collect()
+    };
+    let (on, under) = (links(&stack.parents_of), links(&stack.children_of));
+    if on.is_empty() && under.is_empty() {
+        return Value::Null;
+    }
+    json!({ "on": on, "under": under, "depth": rec.stack_depth })
+}
+
+/// What the caller adds to the board's view.
+#[derive(Clone, Debug, Default)]
+pub struct Options<'a> {
+    /// The state of the sweep, when the caller runs one.
+    pub scan: Option<Value>,
+    /// The actions a card can start an agent on.
+    pub actions: &'a [&'a str],
+    /// Whether agents can be opened and seen.
+    pub agents_up: bool,
+    /// Write down the claims the board no longer believes before showing it.
+    pub settle: bool,
+}
+
+/// The whole board, as the app renders it.
+pub fn board(store: &Store, mux: &Registry, opts: &Options) -> Value {
+    // One listing per driver for the whole board, where one per task would be slow.
+    let seen = opts.agents_up.then(|| mux.live());
+    let live = seen.as_ref();
+    if opts.settle {
+        settle(store, mux, live);
+    }
+    // Every record is judged before grouping, so the column a card lands in
+    // and the lane its own view reports cannot disagree.
+    let listed = store.list(true);
+    let open =
+        |front: &Front| front.worktree.as_deref().is_some_and(|w| !w.is_empty()) && !store::is_terminal(&front.status);
+    // Work that exists only on this machine keeps its task in motion while an agent is on it.
+    let asks: Vec<worktrees::Ask> = listed
+        .iter()
+        .filter_map(|rec| rec.front.as_ref().filter(|f| open(f)))
+        .map(|front| {
+            let prs: Vec<&Ref> = front.prs().collect();
+            let on_pr = prs.iter().filter_map(|r| r.last_commit_at.clone()).filter(|at| !at.is_empty()).collect();
+            // A merged or closed PR leaves nothing to push. A squash merge puts the
+            // commits on no remote branch, so they would read as unpushed for good.
+            let pushes = prs.is_empty() || prs.iter().any(|r| open_own(r));
+            worktrees::Ask { dir: front.worktree.clone().unwrap_or_default(), pushes, on_pr }
+        })
+        .collect();
+    let local = worktrees::local_work_of(store, &asks);
+
+    let mut marks: HashMap<String, Marks> = HashMap::new();
+    let records: Vec<Record> = listed
+        .iter()
+        .map(|rec| {
+            let judged = effective_front(mux, rec, live);
+            let unpushed = rec
+                .front
+                .as_ref()
+                .filter(|f| open(f))
+                .and_then(|f| local.get(f.worktree.as_deref().unwrap_or_default()).cloned().flatten())
+                .filter(|why| !why.is_empty());
+            let statuses = live.zip(rec.front.as_ref()).map(|(live, front)| mux.statuses(front, live));
+            let agent = statuses.as_deref().map(mux::overall);
+            let moved = judged.front.as_ref().and_then(|f| local_work_status(f, unpushed.as_deref(), agent));
+            // Stranded: the work is local and no agent is there to be waited on.
+            let stranded = moved == Some("needs-input");
+            let local_work = match (&unpushed, stranded) {
+                (Some(why), true) if agent == Some(None) => Some(format!("{why}, with no agent on it")),
+                (Some(why), true) => Some(format!("{why}, and its agent has stopped")),
+                _ => unpushed.clone(),
+            };
+            let stale_claim = if unpushed.is_some() { None } else { judged.stale.map(str::to_string) };
+            marks.insert(rec.id.clone(), Marks { stale_claim, local_work, stranded });
+            let front = match (judged.front, moved) {
+                (Some(front), Some(status)) => Some(Front { status: status.to_string(), ..front }),
+                (front, _) => front,
+            };
+            Record { front, ..rec.clone() }
+        })
+        .collect();
+
+    let stack = store::stack_index(&records);
+    let grouped = store::lanes(records, &stack);
+    let none = Marks::default();
+    let mut groups = Map::new();
+    let mut counts = Map::new();
+    for lane in store::LANES {
+        let cards: Vec<Value> = grouped
+            .get(lane)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .map(|rec| task_view(store, mux, rec, marks.get(&rec.id).unwrap_or(&none), live, &stack))
+            .collect();
+        counts.insert(lane.to_string(), json!(cards.len()));
+        groups.insert(lane.to_string(), Value::Array(cards));
+    }
+    let now = chrono::Utc::now().timestamp_millis();
+    json!({
+        "generatedAt": store::now(),
+        // Repos a new task can be given a worktree in: the ones with a checkout here.
+        "repos": launchable(&listed),
+        "defaultRepo": config::get("github.defaultRepo"),
+        "dir": store.tasks(),
+        "lanes": store::LANES,
+        "statuses": store::statuses(),
+        "actions": opts.actions,
+        "scan": opts.scan,
+        "rate": rate::view(rate::read(store).as_ref(), now),
+        "usage": usage::view(store, now),
+        "mux": {
+            "available": opts.agents_up,
+            "driver": mux.chosen(),
+            "drivers": mux.names(),
+            "saved": mux::saved(),
+            "detected": mux::detected(),
+        },
+        "counts": counts,
+        "groups": groups,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn herdr_block() -> MuxBlock {
+        let mut block = MuxBlock { driver: Some("herdr".into()), agent: Some("t-a".into()), ..MuxBlock::default() };
+        block.set_field("tabId", "w1:t1");
+        block.set_field("paneId", "w1:p1");
+        block
+    }
+
+    fn seen(agent_status: &str) -> Live<'static> {
+        let row = json!({ "pane_id": "w1:p1", "tab_id": "w1:t1", "name": "t-a", "agent_status": agent_status });
+        Live::known(HashMap::from([("herdr".to_string(), vec![row])]))
+    }
+
+    fn on(blocks: &[MuxBlock]) -> Vec<Agent> {
+        blocks.iter().cloned().map(Agent::in_terminal).collect()
+    }
+
+    fn registry() -> (tempfile::TempDir, Registry) {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = Registry::at(Store::at(dir.path()));
+        (dir, registry)
+    }
+
+    fn record(status: &str, refs: Vec<Ref>) -> Record {
+        let front =
+            Front { id: "t-a".into(), status: status.into(), agents: on(&[herdr_block()]), refs, ..Front::default() };
+        Record { id: "t-a".into(), front: Some(front), ..Record::default() }
+    }
+
+    fn judge(status: &str, agent_status: &str) -> String {
+        let (_dir, mux) = registry();
+        effective_front(&mux, &record(status, Vec::new()), Some(&seen(agent_status))).front.unwrap().status
+    }
+
+    fn idle(refs: Vec<Ref>) -> Front {
+        let (_dir, mux) = registry();
+        effective_front(&mux, &record("running", refs), Some(&seen("idle"))).front.unwrap()
+    }
+
+    fn pr_of(state: &str) -> Ref {
+        Ref { state: Some(state.into()), ..Ref::new("github:nrwl/nx#1", "pr", None) }
+    }
+
+    #[test]
+    fn a_claim_the_board_does_not_believe_is_written_down() {
+        let (dir, mux) = registry();
+        let store = Store::at(dir.path());
+        let save = |id: &str, status: &str, refs: Vec<Ref>, block: Option<MuxBlock>| {
+            let agents = block.map(Agent::in_terminal).into_iter().collect();
+            let front = Front { id: id.into(), status: status.into(), agents, refs, ..Front::default() };
+            store.write(id, &front, "notes\n").unwrap();
+        };
+        let elsewhere = || {
+            let mut block = herdr_block();
+            block.set_field("paneId", "w9:p9");
+            block
+        };
+        save("t-stopped", "running", vec![pr_of("open")], Some(herdr_block()));
+        save("t-gone", "running", vec![pr_of("open")], Some(elsewhere()));
+        save("t-bare", "running", vec![pr_of("open")], None);
+        save("t-fine", "pr-open", vec![pr_of("open")], Some(herdr_block()));
+        // Its own agent waits while a second reviewer, quiet just now, reads the PR.
+        let reviewed = Front {
+            id: "t-reviewed".into(),
+            status: "running".into(),
+            agents: on(&[herdr_block(), MuxBlock { action: Some("review".into()), ..herdr_block() }]),
+            refs: vec![pr_of("open")],
+            ..Front::default()
+        };
+        store.write("t-reviewed", &reviewed, "").unwrap();
+
+        let settled = settle(&store, &mux, Some(&seen("idle")));
+        let mut moved: Vec<(&str, &str, &str)> =
+            settled.iter().map(|s| (s.id.as_str(), s.to.as_str(), s.why)).collect();
+        moved.sort();
+        assert_eq!(
+            moved,
+            [
+                ("t-bare", "pr-open", "marked running, but no agent is attached"),
+                ("t-stopped", "pr-open", "its agent has stopped"),
+            ]
+        );
+        let on_disk = |id: &str| store.read(id).unwrap();
+        assert_eq!(on_disk("t-stopped").front.unwrap().status, "pr-open");
+        assert_eq!(on_disk("t-stopped").body.trim(), "notes", "the notes are kept");
+        // A tab that cannot be found may only be a multiplexer that did not answer.
+        assert_eq!(on_disk("t-gone").front.unwrap().status, "running");
+        assert_eq!(on_disk("t-reviewed").front.unwrap().status, "running", "a review in progress keeps the claim");
+        // Once written down there is nothing left to disbelieve.
+        assert!(settle(&store, &mux, Some(&seen("idle"))).is_empty());
+        assert_eq!(effective_front(&mux, &on_disk("t-stopped"), Some(&seen("idle"))).stale, None);
+    }
+
+    #[test]
+    fn a_task_with_several_agents_is_judged_by_the_busiest_of_them() {
+        let (_dir, mux) = registry();
+        let pane = |n: u8| {
+            let mut block = herdr_block();
+            block.set_field("paneId", format!("w1:p{n}"));
+            block
+        };
+        let row = |n: u8, state: &str| json!({ "pane_id": format!("w1:p{n}"), "tab_id": "w1:t1", "name": "t-a", "agent_status": state });
+        let judge = |status: &str, states: [&str; 3]| {
+            let agents = on(&[pane(1), pane(2), pane(3)]);
+            let front = Front { id: "t-a".into(), status: status.into(), agents, ..Front::default() };
+            let rec = Record { id: "t-a".into(), front: Some(front), ..Record::default() };
+            let rows = states.iter().zip(1..).filter(|(s, _)| !s.is_empty()).map(|(s, n)| row(n, s)).collect();
+            let live = Live::known(HashMap::from([("herdr".to_string(), rows)]));
+            effective_front(&mux, &rec, Some(&live)).front.unwrap().status
+        };
+        // the lead idle, one working and one blocked is a task in motion
+        assert_eq!(judge("pr-open", ["idle", "working", "blocked"]), "running");
+        assert_eq!(judge("running", ["idle", "working", "blocked"]), "running");
+        // once nothing is working, the blocked one makes it yours
+        assert_eq!(judge("pr-open", ["idle", "idle", "blocked"]), "needs-input");
+        assert_eq!(judge("running", ["idle", "", "blocked"]), "needs-input");
+        // with every agent stopped the claim is over
+        assert_eq!(judge("running", ["idle", "idle", "idle"]), "needs-input");
+        assert_eq!(judge("pr-open", ["idle", "idle", "idle"]), "pr-open");
+        // an extra agent still alive answers for a lead whose terminal is gone
+        assert_eq!(judge("pr-open", ["", "working", ""]), "running");
+    }
+
+    #[test]
+    fn a_card_lists_each_agent_with_its_live_status() {
+        let session = skbd_store::model::AgentSession { id: Some("s-1".into()), ..Default::default() };
+        let lead = Agent { name: Some("t-a".into()), session: Some(session), ..Agent::in_terminal(herdr_block()) };
+        let front = Front { agents: vec![lead.clone(), Agent { mux: None, ..lead }], ..Front::default() };
+        let view = agents_view(&front, &[Some("idle".into()), None]);
+        assert_eq!(view[0]["status"], "idle");
+        assert_eq!((&view[0]["name"], &view[0]["mux"]["paneId"]), (&json!("t-a"), &json!("w1:p1")));
+        assert_eq!(view[0]["resumable"], false, "a live agent has nothing to resume");
+        assert_eq!(
+            (&view[1]["status"], &view[1]["resumable"], &view[1]["mux"]),
+            (&Value::Null, &json!(true), &Value::Null)
+        );
+    }
+
+    #[test]
+    fn unpushed_work_moves_a_task_by_what_its_agent_is_doing() {
+        let open = Front { status: "pr-open".into(), ..Front::default() };
+        let why = Some("2 unpushed commit(s) in its worktree");
+        // unpushed work with an agent working is in motion
+        assert_eq!(with_local_work(&open, why, Some(Some("working"))).status, "running");
+        // with no agent alive it is yours to move
+        assert_eq!(with_local_work(&open, why, Some(None)).status, "needs-input");
+        // and with an agent that has stopped
+        assert_eq!(with_local_work(&open, why, Some(Some("idle"))).status, "needs-input");
+        // when agents cannot be seen it stays in motion
+        assert_eq!(with_local_work(&open, why, None).status, "running");
+        // a failure already recorded is left alone
+        let failed = Front { status: "failed".into(), ..Front::default() };
+        assert_eq!(with_local_work(&failed, why, Some(Some("working"))).status, "failed");
+        // with nothing unpushed the status stands
+        assert_eq!(with_local_work(&open, None, Some(None)).status, "pr-open");
+    }
+
+    #[test]
+    fn a_blocked_agent_makes_a_live_task_wait_on_you() {
+        assert_eq!(judge("running", "blocked"), "needs-input");
+        assert_eq!(judge("pr-open", "blocked"), "needs-input");
+        // a blocked agent leaves a recorded failure alone
+        assert_eq!(judge("failed", "blocked"), "failed");
+        // a blocked agent leaves a finished task alone
+        assert_eq!(judge("done", "blocked"), "done");
+        // a blocked task lands in your move
+        let blocked = Front { status: judge("running", "blocked"), ..Front::default() };
+        assert_eq!(store::lane_of(Some(&blocked), &Stack::default()), "mine");
+    }
+
+    #[test]
+    fn an_idle_agent_hands_a_running_task_to_its_pr_or_to_you() {
+        // an idle agent changes nothing
+        assert_eq!(judge("pr-open", "idle"), "pr-open");
+        // an idle agent with no PR leaves the task waiting on you
+        assert_eq!(judge("running", "idle"), "needs-input");
+        // which lands in your move
+        assert_eq!(store::lane_of(Some(&idle(Vec::new())), &Stack::default()), "mine");
+        // a closed PR is not one to show either
+        assert_eq!(idle(vec![pr_of("closed")]).status, "needs-input");
+        // an idle agent with an open PR hands the task to the PR
+        assert_eq!(idle(vec![pr_of("open")]).status, "pr-open");
+        // and with a merged one too
+        assert_eq!(idle(vec![pr_of("merged")]).status, "pr-open");
+        // a working agent still is
+        assert_eq!(judge("running", "working"), "running");
+    }
+
+    #[test]
+    fn a_ref_view_has_every_key_the_app_reads() {
+        let view = ref_view(&Ref::new("linear:NXC-1", "", None));
+        assert_eq!(view["kind"], "issue");
+        assert_eq!(view["provider"], "linear");
+        assert_eq!(view["label"], "NXC-1");
+        assert_eq!(view["pushedSinceReview"], Value::Null);
+        assert_eq!(view["openThreads"], 0);
+        assert_eq!(view.as_object().unwrap().len(), 22);
+    }
+}

@@ -1,0 +1,4 @@
+# Members are named one by one. A `*` glob would sweep in the theme packs and
+# the agent worktrees that sometimes sit inside this checkout.
+packages:
+  - docs-site

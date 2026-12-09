@@ -1,0 +1,357 @@
+//! The macOS menu bar: every command the board has, under the system's menus.
+//!
+//! Each item carries a [`Command`], and the board's keys run the same ones.
+
+use gpui::{Action, AnyWindowHandle, App, ClipboardItem, Context, Entity, KeyBinding, Menu, MenuItem, SystemMenuType};
+
+use crate::BoardView;
+use crate::state::{PriorityFilter, Sort};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    Scan,
+    Reload,
+    Find,
+    Priority(PriorityFilter),
+    /// Open the priority dropdown.
+    PickPriority,
+    Order(Sort),
+    NextOrder,
+    OwnPrs,
+    Slack,
+    Review,
+    /// Start a task with no issue or ticket behind it.
+    NewTask,
+    /// Open new agents in this multiplexer, or `None` to go by where the board was started.
+    Agents(Option<String>),
+    Open,
+    Work,
+    Rebase,
+    Focus,
+    CopyId,
+    /// A pack by id, or `None` to let chance choose at each launch.
+    Theme(Option<String>),
+    AnotherTheme,
+    Themes,
+    /// Open the settings in `config.json`.
+    Settings,
+    Mixer,
+    Backdrop,
+    Mute,
+    Drawer,
+    Help,
+    Minimize,
+    Zoom,
+    Close,
+    Hide,
+    HideOthers,
+    ShowAll,
+    Quit,
+}
+
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = board, no_json)]
+pub struct Run(pub Command);
+
+/// What the menus say that depends on the board.
+#[derive(Clone, PartialEq)]
+pub struct Shown {
+    priority: PriorityFilter,
+    sort: Sort,
+    own_prs: bool,
+    muted: bool,
+    backdrop: bool,
+    drawer: bool,
+    theme: String,
+    pinned: bool,
+    packs: Vec<(String, String)>,
+    driver: String,
+    drivers: Vec<String>,
+    driver_saved: bool,
+}
+
+impl Shown {
+    pub fn of(view: &BoardView) -> Self {
+        Self {
+            priority: view.filters.priority,
+            sort: view.filters.sort,
+            own_prs: view.filters.own_prs,
+            muted: view.audio.muted(),
+            backdrop: view.backdrop_on,
+            drawer: view.drawer,
+            theme: view.pack.as_ref().map(|p| p.manifest.name.clone()).unwrap_or_default(),
+            pinned: view.settings.get("pinnedTheme").is_some(),
+            packs: view.packs.iter().map(|p| (p.id.clone(), p.manifest.name.clone())).collect(),
+            driver: view.board.herdr.driver.clone(),
+            drivers: view.board.herdr.drivers.clone(),
+            driver_saved: view.board.herdr.saved.is_some(),
+        }
+    }
+}
+
+fn item(name: impl Into<gpui::SharedString>, command: Command) -> MenuItem {
+    MenuItem::action(name, Run(command))
+}
+
+pub fn menus(shown: &Shown) -> Vec<Menu> {
+    let either = |on: bool, when_on: &'static str, when_off: &'static str| if on { when_on } else { when_off };
+    let mut themes = vec![item("Choose at Random Each Launch", Command::Theme(None)), MenuItem::separator()];
+    themes.extend(shown.packs.iter().map(|(id, name)| item(name.clone(), Command::Theme(Some(id.clone())))));
+    themes.extend([
+        MenuItem::separator(),
+        item("Another at Random", Command::AnotherTheme),
+        item("Backdrops and Music\u{2026}", Command::Themes),
+    ]);
+    vec![
+        Menu {
+            name: "Skeinboard".into(),
+            items: vec![
+                item("Settings\u{2026}", Command::Settings),
+                item("Themes\u{2026}", Command::Themes),
+                MenuItem::separator(),
+                MenuItem::os_submenu("Services", SystemMenuType::Services),
+                MenuItem::separator(),
+                item("Hide Skeinboard", Command::Hide),
+                item("Hide Others", Command::HideOthers),
+                item("Show All", Command::ShowAll),
+                MenuItem::separator(),
+                item("Quit Skeinboard", Command::Quit),
+            ],
+        },
+        Menu {
+            name: "Board".into(),
+            items: vec![
+                item("Scan GitHub and Linear", Command::Scan),
+                item("Reload", Command::Reload),
+                MenuItem::separator(),
+                item("Find\u{2026}", Command::Find),
+                MenuItem::submenu(Menu {
+                    name: format!("Priority: {}", shown.priority.label()).into(),
+                    items: PriorityFilter::ALL.iter().map(|p| item(p.label(), Command::Priority(*p))).collect(),
+                }),
+                MenuItem::submenu(Menu {
+                    name: format!("Order: {}", shown.sort.label()).into(),
+                    items: Sort::ALL.iter().map(|s| item(s.label(), Command::Order(*s))).collect(),
+                }),
+                item(either(shown.own_prs, "Show Everyone's Tasks", "Show Only My PRs"), Command::OwnPrs),
+                MenuItem::separator(),
+                item("Draft a Slack Message for My Reviews\u{2026}", Command::Slack),
+                item("New Task\u{2026}", Command::NewTask),
+                item("Review a Pull Request\u{2026}", Command::Review),
+                MenuItem::separator(),
+                MenuItem::submenu(Menu {
+                    name: format!(
+                        "Agents Run In: {}{}",
+                        shown.driver,
+                        either(shown.driver_saved, "", " (where the board was started)")
+                    )
+                    .into(),
+                    items: std::iter::once(item("Wherever the Board Was Started", Command::Agents(None)))
+                        .chain([MenuItem::separator()])
+                        .chain(shown.drivers.iter().map(|d| item(d.clone(), Command::Agents(Some(d.clone())))))
+                        .collect(),
+                }),
+            ],
+        },
+        Menu {
+            name: "Task".into(),
+            items: vec![
+                item("Open in Browser", Command::Open),
+                item("Copy ID", Command::CopyId),
+                MenuItem::separator(),
+                item("Work It", Command::Work),
+                item("Rebase", Command::Rebase),
+                item("Go to Its Agent", Command::Focus),
+            ],
+        },
+        Menu {
+            name: "View".into(),
+            items: vec![
+                MenuItem::submenu(Menu {
+                    name: format!("Theme: {}{}", shown.theme, either(shown.pinned, "", " (random)")).into(),
+                    items: themes,
+                }),
+                item(either(shown.backdrop, "Hide Backdrop", "Show Backdrop"), Command::Backdrop),
+                item(either(shown.muted, "Unmute Sound", "Mute Sound"), Command::Mute),
+                item("Sound Mixer\u{2026}", Command::Mixer),
+                MenuItem::separator(),
+                item(either(shown.drawer, "Hide Done", "Show Done"), Command::Drawer),
+            ],
+        },
+        Menu {
+            name: "Window".into(),
+            items: vec![
+                item("Minimize", Command::Minimize),
+                item("Zoom", Command::Zoom),
+                MenuItem::separator(),
+                item("Close", Command::Close),
+            ],
+        },
+        Menu { name: "Help".into(), items: vec![item("Keyboard Shortcuts", Command::Help)] },
+    ]
+}
+
+/// Put the menus up, bind their keys and keep their wording in step with the board.
+pub fn install(cx: &mut App, view: &Entity<BoardView>, window: AnyWindowHandle) {
+    let key = |keys: &str, command: Command| KeyBinding::new(keys, Run(command), None);
+    cx.bind_keys([
+        key("cmd-q", Command::Quit),
+        key("cmd-h", Command::Hide),
+        key("alt-cmd-h", Command::HideOthers),
+        key("cmd-w", Command::Close),
+        key("cmd-m", Command::Minimize),
+        key("cmd-,", Command::Settings),
+        key("cmd-n", Command::NewTask),
+        key("cmd-f", Command::Find),
+        key("cmd-r", Command::Reload),
+        key("shift-cmd-r", Command::Scan),
+    ]);
+
+    let board = view.downgrade();
+    cx.on_action(move |Run(command): &Run, cx| match command {
+        Command::Quit => cx.quit(),
+        Command::Hide => cx.hide(),
+        Command::HideOthers => cx.hide_other_apps(),
+        Command::ShowAll => cx.unhide_other_apps(),
+        Command::Minimize => drop(window.update(cx, |_, window, _| window.minimize_window())),
+        Command::Zoom => drop(window.update(cx, |_, window, _| window.zoom_window())),
+        Command::Close => drop(window.update(cx, |_, window, _| window.remove_window())),
+        command => drop(board.update(cx, |view, cx| view.run(command.clone(), cx))),
+    });
+
+    let mut shown = Shown::of(view.read(cx));
+    cx.set_menus(menus(&shown));
+    cx.observe(view, move |view, cx| {
+        let now = Shown::of(view.read(cx));
+        if now != shown {
+            cx.set_menus(menus(&now));
+            shown = now;
+        }
+    })
+    .detach();
+}
+
+impl BoardView {
+    /// Run a command against the board. The window's and the app's own
+    /// commands are handled where the menus are installed.
+    pub fn run(&mut self, command: Command, cx: &mut Context<Self>) {
+        // An open composer or review prompt keeps the board behind it as it is.
+        let free = self.composing.is_none()
+            && self.reviewing.is_none()
+            && self.launching.is_none()
+            && self.creating.is_none()
+            && self.closing.is_none()
+            && self.configuring.is_none();
+        let task =
+            self.selected_task().map(|t| (t.id.clone(), t.prs.iter().chain(&t.issues).find_map(|r| r.url.clone())));
+        let on_task =
+            matches!(command, Command::Open | Command::Work | Command::Rebase | Command::Focus | Command::CopyId);
+        if on_task && task.is_none() {
+            return self.say("no task is selected", cx);
+        }
+        let (id, url) = task.unwrap_or_default();
+        match command {
+            Command::Scan => self.run_scan(false, cx),
+            Command::Reload => {
+                self.reload(cx);
+                self.say("reloaded", cx);
+            }
+            Command::Find if free => {
+                self.close_overlays();
+                self.filtering = true;
+            }
+            Command::Priority(priority) => {
+                self.filters.priority = priority;
+                self.settings.set("priorityFilter", Some(priority.label()));
+            }
+            Command::PickPriority => self.toggle_priority_menu(),
+            Command::Order(sort) => {
+                self.filters.sort = sort;
+                self.settings.set("sort", Some(sort.label()));
+            }
+            Command::NextOrder => self.next_sort(),
+            Command::OwnPrs => self.toggle_own_prs(),
+            Command::Slack if free => {
+                self.close_overlays();
+                self.open_composer(cx);
+            }
+            Command::Agents(driver) => return self.choose_agents(driver, cx),
+            Command::Review if free => {
+                self.close_overlays();
+                self.open_review(cx);
+            }
+            Command::NewTask if free => {
+                self.close_overlays();
+                self.open_new_task(cx);
+            }
+            Command::Open => match url {
+                Some(url) => cx.open_url(&url),
+                None => self.say(format!("{id} has no link"), cx),
+            },
+            Command::Work => self.spawn_agent(&id, "work", cx),
+            Command::Rebase => self.spawn_agent(&id, "rebase", cx),
+            Command::Focus => self.focus_agent(&id, cx),
+            Command::CopyId => {
+                cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
+                self.say(format!("copied {id}"), cx);
+            }
+            Command::Theme(id) => self.choose_theme(id.as_deref(), cx),
+            Command::AnotherTheme => self.cycle_theme(cx),
+            Command::Themes if free => {
+                self.close_overlays();
+                self.picking = true;
+            }
+            Command::Settings if free => {
+                self.close_overlays();
+                self.open_config(cx);
+            }
+            Command::Mixer if free => {
+                self.close_overlays();
+                self.mixing = true;
+            }
+            Command::Backdrop => self.toggle_backdrop(),
+            Command::Mute => self.toggle_mute(cx),
+            Command::Drawer => self.toggle_drawer(),
+            Command::Help if free => {
+                let open = !self.help;
+                self.close_overlays();
+                self.help = open;
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// Choose the multiplexer new agents open in. Agents already running stay where they are.
+    pub fn choose_agents(&mut self, driver: Option<String>, cx: &mut Context<Self>) {
+        let name = driver.unwrap_or_else(|| "auto".to_string());
+        let ok = if name == "auto" {
+            "new agents open wherever the board was started".to_string()
+        } else {
+            format!("new agents open in {name}")
+        };
+        self.act(ok, cx, move || {
+            crate::cli::run(|ops| skbd_ops::agents::choose_mux(ops, Some(name.as_str()).filter(|name| *name != "auto")))
+        });
+    }
+
+    /// The next multiplexer on offer after the current one.
+    pub fn next_agents(&mut self, cx: &mut Context<Self>) {
+        let state = &self.board.herdr;
+        let at = state.drivers.iter().position(|d| *d == state.driver).unwrap_or(0);
+        if let Some(next) = state.drivers.get((at + 1) % state.drivers.len().max(1)).cloned() {
+            self.choose_agents(Some(next), cx);
+        }
+    }
+
+    fn close_overlays(&mut self) {
+        self.menu = None;
+        self.picking = false;
+        self.mixing = false;
+        self.sliding = None;
+        self.help = false;
+        self.filtering = false;
+        self.close_detail();
+        self.choosing_priority = None;
+    }
+}

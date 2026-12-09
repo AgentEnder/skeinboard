@@ -1,0 +1,31 @@
+[package]
+name = "skeinboard"
+version = "0.1.0"
+edition = "2024"
+description = "Skeinboard as a native macOS app."
+
+[dependencies]
+alacritty_terminal = "0.26.0"
+anyhow.workspace = true
+core-foundation = "0.10"
+core-video = "0.4.3"
+futures = "0.3"
+gpui = { version = "0.2.2", features = ["runtime_shaders"] }
+image = "0.25"
+matroska-demuxer = "0.8"
+notify = "8"
+objc = "0.2"
+rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "vorbis", "wav"] }
+serde.workspace = true
+serde_json.workspace = true
+skbd-agents.workspace = true
+skbd-config.workspace = true
+skbd-daemon-client.workspace = true
+skbd-ops.workspace = true
+skbd-worktrees.workspace = true
+vp8-decoder = "0.1"
+vp9-mt = "0.1"
+
+[dev-dependencies]
+tempfile.workspace = true
+gpui = { version = "0.2.2", features = ["runtime_shaders", "test-support"] }

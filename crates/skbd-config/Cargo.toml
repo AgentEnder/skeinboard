@@ -1,0 +1,18 @@
+[package]
+name = "skbd-config"
+version.workspace = true
+edition.workspace = true
+description = "Skeinboard's settings and log format."
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+dunce.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,24 @@
+[package]
+name = "skbd-pty-host"
+version.workspace = true
+edition.workspace = true
+description = "The process that owns the consoles of Skeinboard's terminals on Windows."
+
+[dependencies]
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+skbd-daemon-client.workspace = true
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Console",
+  "Win32_System_JobObjects",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+tempfile.workspace = true

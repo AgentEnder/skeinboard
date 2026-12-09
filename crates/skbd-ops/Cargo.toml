@@ -1,0 +1,21 @@
+[package]
+name = "skbd-ops"
+version.workspace = true
+edition.workspace = true
+description = "Skeinboard's actions on tasks, agents and settings, as a library."
+
+[dependencies]
+anyhow.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+skbd-agents.workspace = true
+skbd-board.workspace = true
+skbd-config.workspace = true
+skbd-scan.workspace = true
+skbd-store.workspace = true
+skbd-worktrees.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

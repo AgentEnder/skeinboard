@@ -1,0 +1,17 @@
+[package]
+name = "skbd-store"
+version.workspace = true
+edition.workspace = true
+description = "Skeinboard's task model, store, correlation and usage readings."
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+skbd-config.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

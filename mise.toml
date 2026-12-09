@@ -1,0 +1,13 @@
+# Dev tool versions, shared by contributors and CI.
+#
+#   mise install     # once, and after any change here
+#
+[tools]
+# The app builds with gpui, which needs a recent stable toolchain.
+rust = { version = "1.97.0", components = ["rustfmt", "clippy"] }
+
+# pnpm comes from package.json's `packageManager` field through corepack.
+node = "26"
+
+# Prose linter. See .vale.ini and .vale/styles/Skeinboard/.
+vale = "3.13.1"

@@ -1,0 +1,30 @@
+{
+  "name": "cli",
+  "$schema": "../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "tags": [
+    "lang:rust"
+  ],
+  "targets": {
+    "check": {
+      "command": "cargo check --workspace --exclude skeinboard --all-targets",
+      "inputs": [
+        "crates"
+      ]
+    },
+    "lint": {
+      "command": "cargo clippy --workspace --exclude skeinboard --all-targets -- -D warnings",
+      "inputs": [
+        "crates"
+      ]
+    },
+    "test": {
+      "command": "cargo test --workspace --exclude skeinboard",
+      "inputs": [
+        "crates",
+        "{workspaceRoot}/docs/cli-reference.md",
+        "{workspaceRoot}/docs/settings.md"
+      ]
+    }
+  }
+}

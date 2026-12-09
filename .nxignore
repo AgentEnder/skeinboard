@@ -1,0 +1,4 @@
+# Agent worktrees are whole checkouts of this repo inside it. Nx would find
+# every project twice and stop on the duplicate names.
+.claude/worktrees
+app/target

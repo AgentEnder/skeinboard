@@ -1,0 +1,358 @@
+//! What a card shows that the record does not say outright: ages, and the
+//! words for a PR's state.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::model::{Ref, Task};
+
+/// How a piece of text is coloured. Each tone also has its own glyph or
+/// wording, so nothing rests on colour alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Good,
+    Bad,
+    Warn,
+    Dim,
+    Draft,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CiShape {
+    /// A filled block.
+    Fail,
+    /// A dashed outline.
+    Run,
+    /// A thin solid outline.
+    Pass,
+}
+
+/// Seconds since the epoch for `2026-11-20T18:12:22.197Z`. Only UTC stamps,
+/// which is all the store writes.
+pub fn epoch_of(iso: &str) -> Option<i64> {
+    let num = |from: usize, to: usize| iso.get(from..to)?.parse::<i64>().ok();
+    let (y, m, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+    let (hh, mm, ss) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
+    if !iso.ends_with('Z') || !(1..=12).contains(&m) {
+        return None;
+    }
+    // Days from the civil date, counting years from March.
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some((era * 146_097 + doe - 719_468) * 86_400 + hh * 3600 + mm * 60 + ss)
+}
+
+pub fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// A UTC stamp for the log: `2026-11-20 18:12:22Z`.
+pub fn clock(epoch: i64) -> String {
+    let (days, secs) = (epoch.div_euclid(86_400), epoch.rem_euclid(86_400));
+    // The civil date from a day count, the inverse of `epoch_of`.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}Z", secs / 3600, secs % 3600 / 60, secs % 60)
+}
+
+/// `now`, `12m`, `3h`, `5d`.
+pub fn rel(iso: Option<&str>, now: i64) -> String {
+    iso.and_then(epoch_of).map_or_else(String::new, |at| rel_secs(now - at))
+}
+
+pub fn rel_secs(secs: i64) -> String {
+    let secs = secs as f64;
+    if secs < 90.0 {
+        return "now".into();
+    }
+    let mins = secs / 60.0;
+    if mins < 60.0 {
+        format!("{}m", mins.round())
+    } else if mins < 1440.0 {
+        format!("{}h", (mins / 60.0).round())
+    } else {
+        format!("{}d", (mins / 1440.0).round())
+    }
+}
+
+/// The clock each column cares about, and whether it has gone stale.
+pub fn clock_of(t: &Task, lane: &str, now: i64) -> (String, bool) {
+    match lane {
+        "active" if t.started_at.is_some() => (format!("run {}", rel(t.started_at.as_deref(), now)), false),
+        "todo" => (String::new(), false),
+        "review" => {
+            let days = t.updated.as_deref().and_then(epoch_of).map_or(0.0, |at| (now - at) as f64 / 86_400.0);
+            (rel(t.updated.as_deref(), now), days >= 5.0)
+        }
+        _ => (rel(t.updated.as_deref(), now), false),
+    }
+}
+
+/// The badge for an open PR on a fork branch its author closed to maintainer edits.
+pub fn read_only_badge(r: &Ref) -> Option<&'static str> {
+    (r.read_only && r.is_open()).then_some("read-only")
+}
+
+/// A PR a rebase would help and whose branch takes one.
+pub fn is_stale(r: &Ref) -> bool {
+    r.is_open()
+        && !r.read_only
+        && (r.mergeable.as_deref() == Some("CONFLICTING")
+            || matches!(r.merge_state_status.as_deref(), Some("DIRTY" | "BEHIND")))
+}
+
+/// A PR's state as a glyph plus a word.
+pub fn pr_state(r: &Ref) -> (&'static str, Tone) {
+    let merge = r.merge_state_status.as_deref();
+    match r.state.as_deref() {
+        Some("merged") => return ("\u{2713} merged", Tone::Good),
+        Some("closed") => return ("\u{2715} closed", Tone::Dim),
+        _ => {}
+    }
+    if r.mergeable.as_deref() == Some("CONFLICTING") || merge == Some("DIRTY") {
+        return ("\u{26a0} conflicts", Tone::Bad);
+    }
+    if merge == Some("BEHIND") {
+        return ("\u{21a7} behind", Tone::Warn);
+    }
+    match r.review_decision.as_deref() {
+        Some("CHANGES_REQUESTED") if r.pushed_since_review == Some(true) && r.open_threads == 0 => {
+            return ("\u{270e} changes \u{b7} pushed", Tone::Warn);
+        }
+        Some("CHANGES_REQUESTED") if r.threads_resolved => {
+            return ("\u{270e} changes \u{b7} resolved", Tone::Warn);
+        }
+        Some("CHANGES_REQUESTED") => return ("\u{270e} changes", Tone::Bad),
+        Some("APPROVED") => return ("\u{2713} approved", Tone::Good),
+        _ => {}
+    }
+    if r.state.as_deref() == Some("draft") {
+        return ("\u{25c7} draft", Tone::Draft);
+    }
+    ("open", Tone::Dim)
+}
+
+pub fn ci_badge(r: &Ref) -> Option<(&'static str, CiShape)> {
+    if !r.is_open() {
+        return None;
+    }
+    match r.ci.as_deref()? {
+        "failing" => Some(("\u{2715} ci failed", CiShape::Fail)),
+        "approval" => Some(("\u{25b6} approve ci", CiShape::Fail)),
+        "pending" => Some(("\u{25cc} ci running", CiShape::Run)),
+        "passing" => Some(("\u{2713} ci passed", CiShape::Pass)),
+        _ => None,
+    }
+}
+
+/// Reasons name the full ref. The card's own rows already do, so it is cut to
+/// the number.
+pub fn shorten(text: &str, t: &Task) -> String {
+    let mut out = text.to_string();
+    for r in t.prs.iter().chain(&t.issues) {
+        if r.provider == "github" {
+            out = out.replace(&r.label, &format!("#{}", r.number()));
+        }
+    }
+    out
+}
+
+/// Tasks an agent has just let go of, which hold a PR the store may show as it
+/// was before the agent pushed. A task that now waits on you is left alone,
+/// because its agent stopped to ask and pushed nothing.
+pub fn handed_back<'a>(before: impl Iterator<Item = &'a Task>, after: impl Iterator<Item = &'a Task>) -> Vec<String> {
+    let moving = |t: &Task| matches!(t.status.as_deref(), Some("running" | "queued"));
+    let asking = |t: &Task| matches!(t.status.as_deref(), Some("needs-input" | "failed"));
+    let was: std::collections::HashSet<&str> = before.filter(|t| moving(t)).map(|t| t.id.as_str()).collect();
+    after
+        .filter(|t| was.contains(t.id.as_str()) && !moving(t) && !asking(t) && !t.prs.is_empty())
+        .map(|t| t.id.clone())
+        .collect()
+}
+
+/// Where a column's scroll position goes when its cards are replaced.
+///
+/// `top` is the index in `before` of the card at the top of the view. The
+/// answer is that card's index in `after` and whether it is the same card, in
+/// which case the offset into it still holds. A card that left the column gives
+/// way to the nearest one below it that stayed, then the nearest one above.
+pub fn scroll_anchor(before: &[String], top: usize, after: &[String]) -> Option<(usize, bool)> {
+    let at = |id: &String| after.iter().position(|other| other == id);
+    let below = before.iter().enumerate().skip(top).find_map(|(i, id)| at(id).map(|ix| (ix, i == top)));
+    below.or_else(|| before.iter().take(top).rev().find_map(|id| at(id).map(|ix| (ix + 1, false))))
+}
+
+/// The first `max` lines of a comment worth showing, and how many were left out.
+/// Blank lines and HTML comments, which a bot uses as markers, are skipped.
+pub fn excerpt(body: &str, max: usize) -> (Vec<String>, usize) {
+    let lines: Vec<&str> = body
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.trim().is_empty() && !(l.trim_start().starts_with("<!--") && l.ends_with("-->")))
+        .collect();
+    let shown = lines.iter().take(max).map(|l| l.chars().take(400).collect()).collect();
+    (shown, lines.len().saturating_sub(max))
+}
+
+/// A label without its `scope:` or `type:` prefix.
+pub fn bare_label(label: &str) -> &str {
+    for prefix in ["scope:", "type:"] {
+        if let Some(rest) = label.strip_prefix(prefix) {
+            return rest.trim_start();
+        }
+    }
+    label
+}
+
+pub fn priority_glyph(rank: u8) -> &'static str {
+    match rank {
+        1 => "\u{25b2}\u{25b2}",
+        2 => "\u{25b2}",
+        3 => "\u{25c6}",
+        _ => "\u{25bd}",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_column_keeps_its_place_when_its_cards_change() {
+        let ids = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let before = ids("a b c d");
+        // The card being read moved down a place, and is followed.
+        assert_eq!(scroll_anchor(&before, 2, &ids("x a b c d")), Some((3, true)));
+        // It left, so the next card that stayed takes the top.
+        assert_eq!(scroll_anchor(&before, 1, &ids("a c d")), Some((1, false)));
+        // Nothing below it stayed, so the view sits just under the nearest card above.
+        assert_eq!(scroll_anchor(&before, 2, &ids("a b")), Some((2, false)));
+        assert_eq!(scroll_anchor(&before, 0, &ids("x y")), None);
+    }
+
+    #[test]
+    fn a_task_its_agent_let_go_of_is_handed_back_once() {
+        let task = |id: &str, status: &str, prs: usize| Task {
+            id: id.into(),
+            status: Some(status.into()),
+            prs: vec![Ref::default(); prs],
+            ..Task::default()
+        };
+        let before = [
+            task("a", "running", 1),
+            task("b", "running", 1),
+            task("c", "running", 0),
+            task("d", "pr-open", 1),
+            task("e", "queued", 1),
+        ];
+        let after = [
+            task("a", "pr-open", 1),
+            task("b", "needs-input", 1),
+            task("c", "triaged", 0),
+            task("d", "pr-open", 1),
+            task("e", "running", 1),
+        ];
+        assert_eq!(handed_back(before.iter(), after.iter()), vec!["a".to_string()]);
+        assert!(handed_back(after.iter(), after.iter()).is_empty());
+    }
+
+    #[test]
+    fn an_excerpt_skips_blank_lines_and_markers_and_counts_what_it_left_out() {
+        let (lines, more) = excerpt("<!-- BOT_MARKER -->\nfirst\n\nsecond\nthird", 2);
+        assert_eq!(lines, vec!["first".to_string(), "second".to_string()]);
+        assert_eq!(more, 1);
+    }
+
+    fn pr(state: &str) -> Ref {
+        Ref {
+            kind: "pr".into(),
+            provider: "github".into(),
+            label: "o/r#7".into(),
+            state: Some(state.into()),
+            ..Ref::default()
+        }
+    }
+
+    #[test]
+    fn iso_stamps_become_epoch_seconds() {
+        assert_eq!(epoch_of("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(epoch_of("2026-11-20T18:12:22.197Z"), Some(1_795_198_342));
+        assert_eq!(epoch_of("2024-02-29T00:00:00Z"), Some(1_709_164_800));
+        assert_eq!(epoch_of("not a date"), None);
+        assert_eq!(epoch_of("2026-11-20T18:12:22+01:00"), None);
+    }
+
+    #[test]
+    fn a_log_stamp_round_trips_through_the_parser() {
+        for stamp in ["1970-01-01T00:00:00Z", "2024-02-29T23:59:59Z", "2026-11-20T18:12:22Z", "2000-03-01T00:00:00Z"] {
+            let shown = clock(epoch_of(stamp).unwrap());
+            assert_eq!(shown, stamp.replace('T', " "));
+        }
+    }
+
+    #[test]
+    fn ages_round_the_way_the_web_board_did() {
+        let at = epoch_of("2026-11-20T12:00:00Z").unwrap();
+        let ago = |secs: i64| rel(Some("2026-11-20T12:00:00Z"), at + secs);
+        assert_eq!(ago(60), "now");
+        assert_eq!(ago(90), "2m");
+        assert_eq!(ago(59 * 60), "59m");
+        assert_eq!(ago(3 * 3600), "3h");
+        assert_eq!(ago(5 * 86_400), "5d");
+        assert_eq!(rel(None, at), "");
+    }
+
+    #[test]
+    fn a_review_card_goes_stale_after_five_days() {
+        let t = Task { updated: Some("2026-11-10T00:00:00Z".into()), ..Task::default() };
+        let now = epoch_of("2026-11-20T00:00:00Z").unwrap();
+        assert_eq!(clock_of(&t, "review", now), ("10d".into(), true));
+        assert_eq!(clock_of(&t, "mine", now), ("10d".into(), false));
+        assert_eq!(clock_of(&t, "todo", now), (String::new(), false));
+    }
+
+    #[test]
+    fn a_pr_reads_by_its_most_pressing_state() {
+        assert_eq!(pr_state(&pr("merged")).1, Tone::Good);
+        assert_eq!(pr_state(&pr("draft")), ("\u{25c7} draft", Tone::Draft));
+        let behind = Ref { merge_state_status: Some("BEHIND".into()), ..pr("open") };
+        assert_eq!(pr_state(&behind).1, Tone::Warn);
+        let conflicted =
+            Ref { mergeable: Some("CONFLICTING".into()), review_decision: Some("APPROVED".into()), ..pr("open") };
+        assert_eq!(pr_state(&conflicted).0, "\u{26a0} conflicts");
+        let pushed =
+            Ref { review_decision: Some("CHANGES_REQUESTED".into()), pushed_since_review: Some(true), ..pr("open") };
+        assert_eq!(pr_state(&pushed).1, Tone::Warn);
+        assert!(is_stale(&behind) && !is_stale(&pr("open")));
+        assert!(!is_stale(&Ref { read_only: true, ..behind.clone() }));
+        assert_eq!(read_only_badge(&Ref { read_only: true, ..pr("open") }), Some("read-only"));
+        assert_eq!(read_only_badge(&Ref { read_only: true, ..pr("merged") }), None);
+        assert_eq!(read_only_badge(&pr("open")), None);
+    }
+
+    #[test]
+    fn ci_shows_only_on_an_open_pr() {
+        let held = Ref { ci: Some("approval".into()), ..pr("open") };
+        assert_eq!(ci_badge(&held), Some(("\u{25b6} approve ci", CiShape::Fail)));
+        assert_eq!(ci_badge(&Ref { ci: Some("passing".into()), ..pr("merged") }), None);
+    }
+
+    #[test]
+    fn a_reason_names_its_own_refs_by_number() {
+        let t = Task { prs: vec![pr("open")], ..Task::default() };
+        assert_eq!(
+            shorten("o/r#7 (@c) needs its workflow runs approved", &t),
+            "#7 (@c) needs its workflow runs approved"
+        );
+        assert_eq!(bare_label("scope: core"), "core");
+        assert_eq!(bare_label("priority: low"), "priority: low");
+    }
+}

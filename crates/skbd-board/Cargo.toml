@@ -1,0 +1,19 @@
+[package]
+name = "skbd-board"
+version.workspace = true
+edition.workspace = true
+description = "Skeinboard's board view, jobs and themes."
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+skbd-agents.workspace = true
+skbd-config.workspace = true
+skbd-store.workspace = true
+skbd-worktrees.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "deny"
+  },
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/.generated/**",
+    "app/target/**",
+    "themes/**"
+  ],
+  "rules": {
+    "no-unused-vars": [
+      "error",
+      {
+        "ignoreRestSiblings": true
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/*.spec.ts"
+      ],
+      "rules": {
+        "unicorn/no-thenable": "off",
+        "no-control-regex": "off",
+        "unicorn/prefer-string-starts-ends-with": "off"
+      }
+    }
+  ]
+}

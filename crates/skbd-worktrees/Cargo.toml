@@ -1,0 +1,20 @@
+[package]
+name = "skbd-worktrees"
+version.workspace = true
+edition.workspace = true
+description = "Skeinboard's worktree planning."
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+skbd-config.workspace = true
+skbd-store.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+junction.workspace = true

@@ -1,0 +1,19 @@
+[package]
+name = "skbd-agents"
+version.workspace = true
+edition.workspace = true
+description = "Skeinboard's agent adapters and multiplexer drivers."
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+skbd-config.workspace = true
+skbd-daemon-client.workspace = true
+skbd-store.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

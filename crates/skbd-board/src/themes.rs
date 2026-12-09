@@ -1,0 +1,608 @@
+//! Theme packs.
+//!
+//! A pack is a directory holding `theme.json` and the images and sounds it
+//! names. Packs are data, never code, so one can be installed from anywhere
+//! without trusting it. The manifest is validated, and every asset path is
+//! confined to the pack's own directory.
+
+use std::path::{Component, Path, PathBuf};
+use std::sync::LazyLock;
+
+use anyhow::Result;
+use regex::Regex;
+use serde::Serialize;
+use serde_json::Value;
+
+use skbd_config::config;
+
+/// The columns a pack has to dress.
+pub const LANES: &[&str] = &["todo", "active", "mine", "review", "community"];
+const OPTIONAL_LANES: &[&str] = &["todo", "active", "mine", "review", "community", "ready"];
+/// The icons a pack has to carry.
+pub const ICON_SLOTS: &[&str] = &["todo", "active", "mine", "review", "community", "done", "scan", "logo"];
+/// The sounds a pack may carry.
+pub const SFX_SLOTS: &[&str] = &["move", "lane", "act", "alert", "scan", "error", "hover", "press"];
+const MOTIONS: &[&str] = &["spin", "pulse", "bob"];
+const SELECTIONS: &[&str] = &["reticle", "outline", "glow"];
+const DENSITIES: &[&str] = &["cozy", "compact"];
+
+/// The file types a pack may serve, each with its media type.
+pub const TYPES: &[(&str, &str)] = &[
+    (".svg", "image/svg+xml"),
+    (".png", "image/png"),
+    (".webp", "image/webp"),
+    (".gif", "image/gif"),
+    (".jpg", "image/jpeg"),
+    (".jpeg", "image/jpeg"),
+    (".wav", "audio/wav"),
+    (".mp3", "audio/mpeg"),
+    (".ogg", "audio/ogg"),
+    (".mp4", "video/mp4"),
+    (".webm", "video/webm"),
+];
+const IMAGE: &[&str] = &[".svg", ".png", ".webp", ".gif", ".jpg", ".jpeg"];
+const AUDIO: &[&str] = &[".wav", ".mp3", ".ogg"];
+const BACKDROP: &[&str] = &[".svg", ".png", ".webp", ".gif", ".jpg", ".jpeg", ".mp4", ".webm"];
+
+static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]*$").expect("a valid pattern"));
+static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^--[a-z0-9-]+$").expect("a valid pattern"));
+
+/// The packs that ship with the board.
+pub fn builtin_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("themes")
+}
+
+/// Your own packs, where the `themesDir` setting says they are.
+pub fn user_dir() -> PathBuf {
+    config::path("themesDir").unwrap_or_else(|| config::store_dir().join("themes"))
+}
+
+/// An absolute path with its `.` and `..` parts worked out, without reading the disk.
+fn resolve(path: &Path) -> PathBuf {
+    let full =
+        if path.is_absolute() { path.to_path_buf() } else { std::env::current_dir().unwrap_or_default().join(path) };
+    let mut out = PathBuf::new();
+    for part in full.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// A path's extension with its dot, in lower case. Empty when it has none.
+fn extname(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    match name.rfind('.') {
+        Some(at) if at > 0 => name[at..].to_lowercase(),
+        _ => String::new(),
+    }
+}
+
+/// The absolute path of a pack's asset, or `None` when the path leaves the pack.
+///
+/// A pack comes from someone else, so `../../.ssh/id_rsa` in a manifest or a
+/// request has to resolve to nothing and never to the file.
+pub fn resolve_asset(dir: &Path, rel: &str) -> Option<PathBuf> {
+    if rel.is_empty() || Path::new(rel).is_absolute() {
+        return None;
+    }
+    let root = resolve(dir);
+    let full = resolve(&root.join(rel));
+    if full == root || !full.starts_with(&root) {
+        return None;
+    }
+    let ext = extname(&full.to_string_lossy());
+    TYPES.iter().any(|(known, _)| *known == ext).then_some(full)
+}
+
+/// A field of an object. Anything that is not an object has no fields.
+fn get<'a>(v: Option<&'a Value>, key: &str) -> Option<&'a Value> {
+    v?.as_object()?.get(key)
+}
+
+/// Whether a manifest value counts as given.
+fn truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(_) => true,
+    }
+}
+
+/// A manifest value as it reads inside a message.
+fn shown(v: Option<&Value>) -> String {
+    match v {
+        None => "undefined".to_string(),
+        Some(Value::Null) => "null".to_string(),
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(items)) => {
+            let parts: Vec<String> =
+                items.iter().map(|i| if i.is_null() { String::new() } else { shown(Some(i)) }).collect();
+            parts.join(",")
+        }
+        Some(Value::Object(_)) => "[object Object]".to_string(),
+        Some(Value::Number(n)) => n.as_f64().map_or_else(|| n.to_string(), |f| f.to_string()),
+        Some(other) => other.to_string(),
+    }
+}
+
+/// A manifest value as JSON.
+fn quoted(v: Option<&Value>) -> String {
+    v.map_or_else(|| "undefined".to_string(), Value::to_string)
+}
+
+/// The named values of a map, or the numbered ones of a list or a text.
+fn entries(v: Option<&Value>) -> Vec<(String, Value)> {
+    match v {
+        Some(Value::Object(map)) => map.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+        Some(Value::Array(items)) => items.iter().enumerate().map(|(i, v)| (i.to_string(), v.clone())).collect(),
+        Some(Value::String(s)) => {
+            s.chars().enumerate().map(|(i, c)| (i.to_string(), Value::String(c.to_string()))).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Whether a value that was given is a share between 0 and 1.
+fn unit(v: &Value) -> bool {
+    let n = match v {
+        Value::Null => Some(0.0),
+        Value::Bool(b) => Some(f64::from(u8::from(*b))),
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) if s.trim().is_empty() => Some(0.0),
+        Value::String(s) => s.trim().parse::<f64>().ok(),
+        Value::Array(items) if items.is_empty() => Some(0.0),
+        _ => None,
+    };
+    n.is_some_and(|n| (0.0..=1.0).contains(&n))
+}
+
+/// Check one asset a manifest names.
+fn asset(problems: &mut Vec<String>, dir: Option<&Path>, label: &str, rel: Option<&Value>, kinds: &[&str]) {
+    let full = match dir {
+        Some(dir) => rel.and_then(Value::as_str).and_then(|rel| resolve_asset(dir, rel)),
+        None => truthy(rel).then(|| PathBuf::from(shown(rel))),
+    };
+    let Some(full) = full else {
+        return problems.push(format!("{label}: {} is not a path inside the pack", quoted(rel)));
+    };
+    let rel = shown(rel);
+    if !kinds.contains(&extname(&rel).as_str()) {
+        return problems.push(format!("{label}: {rel} is not one of {}", kinds.join(" ")));
+    }
+    if dir.is_some() && !full.exists() {
+        problems.push(format!("{label}: {rel} does not exist"));
+    }
+}
+
+/// Every problem with a manifest, so a broken pack is fixed in one pass.
+///
+/// With a `dir` the pack's files are checked too. Without one only the
+/// manifest is.
+pub fn validate(manifest: &Value, dir: Option<&Path>) -> Vec<String> {
+    let mut problems: Vec<String> = Vec::new();
+    if !manifest.is_object() && !manifest.is_array() {
+        return vec!["theme.json is not an object".to_string()];
+    }
+    let m = Some(manifest);
+    let field = |key: &str| get(m, key);
+
+    if field("schema").and_then(Value::as_f64) != Some(1.0) {
+        problems.push(format!("schema must be 1, got {}", quoted(field("schema"))));
+    }
+    let id = field("id");
+    let id_text = if id.is_none_or(Value::is_null) { String::new() } else { shown(id) };
+    if !ID.is_match(&id_text) {
+        problems.push("id must be lowercase letters, digits and dashes".to_string());
+    }
+    if let Some(dir) = dir {
+        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if id.and_then(Value::as_str) != Some(name.as_str()) {
+            problems.push(format!("id \"{}\" does not match its directory", shown(id)));
+        }
+    }
+    if !field("name").and_then(Value::as_str).is_some_and(|name| !name.is_empty()) {
+        problems.push("name is required".to_string());
+    }
+
+    for (key, value) in entries(field("tokens")) {
+        if !TOKEN.is_match(&key) {
+            problems.push(format!("token {key} is not a custom property"));
+        }
+        if !value.as_str().is_some_and(|text| !text.contains([';', '{', '}', '<', '>'])) {
+            problems.push(format!("token {key} has an unsafe value"));
+        }
+    }
+
+    let icons = field("icons");
+    for slot in ICON_SLOTS {
+        if !truthy(get(icons, slot)) {
+            problems.push(format!("icons.{slot} is required"));
+        } else {
+            asset(&mut problems, dir, &format!("icons.{slot}"), get(icons, slot), IMAGE);
+        }
+    }
+    for (slot, rel) in entries(field("sfx")) {
+        if !SFX_SLOTS.contains(&slot.as_str()) {
+            problems.push(format!("sfx.{slot} is not a known sound"));
+        } else {
+            asset(&mut problems, dir, &format!("sfx.{slot}"), Some(&rel), AUDIO);
+        }
+    }
+    // `ready` is a column a pack may dress but does not have to. Without it the
+    // board borrows the pack's `done` icon.
+    if let Some(ready) = get(icons, "ready") {
+        asset(&mut problems, dir, "icons.ready", Some(ready), IMAGE);
+    }
+    let hints = field("hints");
+    if get(hints, "ready").is_some_and(|hint| !hint.is_string()) {
+        problems.push("hints.ready must be text".to_string());
+    }
+    for (lane, rel) in entries(field("laneSfx")) {
+        if !OPTIONAL_LANES.contains(&lane.as_str()) {
+            problems.push(format!("laneSfx.{lane} is not a column"));
+        } else {
+            asset(&mut problems, dir, &format!("laneSfx.{lane}"), Some(&rel), AUDIO);
+        }
+    }
+    for lane in LANES {
+        if !get(hints, lane).is_some_and(Value::is_string) {
+            problems.push(format!("hints.{lane} is required"));
+        }
+    }
+    for (lane, motion) in entries(field("motion")) {
+        if !OPTIONAL_LANES.contains(&lane.as_str()) || !motion.as_str().is_some_and(|m| MOTIONS.contains(&m)) {
+            problems.push(format!("motion.{lane}: {} is not valid", shown(Some(&motion))));
+        }
+    }
+
+    let layout = field("layout");
+    let one_of = |key: &str, known: &[&str]| {
+        let chosen = get(layout, key);
+        truthy(chosen) && !chosen.and_then(Value::as_str).is_some_and(|c| known.contains(&c))
+    };
+    // Column order is deliberately not a pack's to choose. Where a column sits is
+    // muscle memory, and a theme picked at random must not move it.
+    if truthy(get(layout, "columns")) {
+        problems.push("layout.columns is not supported: column order is fixed".to_string());
+    }
+    if one_of("selection", SELECTIONS) {
+        problems.push(format!("layout.selection must be one of {}", SELECTIONS.join(", ")));
+    }
+    if get(layout, "pixelArt").is_some_and(|p| !p.is_boolean()) {
+        problems.push("layout.pixelArt must be true or false".to_string());
+    }
+    if one_of("density", DENSITIES) {
+        problems.push(format!("layout.density must be one of {}", DENSITIES.join(", ")));
+    }
+    let off_unit = |v: Option<&Value>| v.is_some_and(|v| !unit(v));
+    if off_unit(field("volume")) {
+        problems.push("volume must be 0 to 1".to_string());
+    }
+    if field("music").is_some_and(|music| !music.is_array()) {
+        problems.push("music must be a list of tracks".to_string());
+    }
+    for (i, entry) in field("music").and_then(Value::as_array).into_iter().flatten().enumerate() {
+        if !entry.is_string() && !entry.is_object() && !entry.is_array() {
+            problems.push(format!("music[{i}] must be a path or an object with a src"));
+            continue;
+        }
+        let src = if entry.is_string() { Some(entry) } else { get(Some(entry), "src") };
+        asset(&mut problems, dir, &format!("music[{i}].src"), src, AUDIO);
+        if off_unit(get(Some(entry), "volume")) {
+            problems.push(format!("music[{i}].volume must be 0 to 1"));
+        }
+    }
+    if field("backdrop").is_some() {
+        problems.push("backdrop is now a list: use backdrops".to_string());
+    }
+    if field("backdrops").is_some_and(|backdrops| !backdrops.is_array()) {
+        problems.push("backdrops must be a list".to_string());
+    }
+    for (i, entry) in field("backdrops").and_then(Value::as_array).into_iter().flatten().enumerate() {
+        let at = format!("backdrops[{i}]");
+        if !entry.is_string() && !entry.is_object() && !entry.is_array() {
+            problems.push(format!("{at} must be a path or an object with a src"));
+            continue;
+        }
+        let b = Some(entry);
+        let src = if entry.is_string() { b } else { get(b, "src") };
+        asset(&mut problems, dir, &format!("{at}.src"), src, BACKDROP);
+        // What a video settles on has to be a still, or it would never settle.
+        if let Some(then) = get(b, "then") {
+            asset(&mut problems, dir, &format!("{at}.then"), Some(then), IMAGE);
+        }
+        if get(b, "loop").is_some_and(|l| !l.is_boolean()) {
+            problems.push(format!("{at}.loop must be true or false"));
+        }
+        if off_unit(get(b, "dim")) {
+            problems.push(format!("{at}.dim must be 0 to 1"));
+        }
+    }
+    if off_unit(field("backdropDim")) {
+        problems.push("backdropDim must be 0 to 1".to_string());
+    }
+    if off_unit(field("musicVolume")) {
+        problems.push("musicVolume must be 0 to 1".to_string());
+    }
+
+    problems
+}
+
+/// One pack on disk, with what is wrong with it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Pack {
+    pub dir: PathBuf,
+    pub id: String,
+    /// `None` when `theme.json` cannot be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<Value>,
+    pub problems: Vec<String>,
+    /// `builtin` or `user`, once the pack was found by `discover`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<&'static str>,
+}
+
+/// Read and check the pack in a directory.
+pub fn read_pack(dir: &Path) -> Pack {
+    let id = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let manifest = std::fs::read_to_string(dir.join("theme.json"))
+        .map_err(|err| err.to_string())
+        .and_then(|text| serde_json::from_str::<Value>(&text).map_err(|err| err.to_string()));
+    match manifest {
+        Ok(manifest) => {
+            let problems = validate(&manifest, Some(dir));
+            Pack { dir: dir.to_path_buf(), id, manifest: Some(manifest), problems, source: None }
+        }
+        Err(err) => Pack {
+            dir: dir.to_path_buf(),
+            id,
+            manifest: None,
+            problems: vec![format!("theme.json: {err}")],
+            source: None,
+        },
+    }
+}
+
+/// Every pack under these roots. A later root's pack replaces an earlier one
+/// with the same id, so a user pack replaces a built-in one.
+pub fn discover(roots: &[PathBuf]) -> Vec<Pack> {
+    let builtin = builtin_dir();
+    let mut packs: Vec<Pack> = Vec::new();
+    for root in roots {
+        let Ok(listed) = std::fs::read_dir(root) else { continue };
+        let mut names: Vec<String> = listed.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        for name in names {
+            let dir = root.join(&name);
+            if !dir.join("theme.json").exists() {
+                continue;
+            }
+            let source = if *root == builtin { "builtin" } else { "user" };
+            let pack = Pack { source: Some(source), ..read_pack(&dir) };
+            match packs.iter_mut().find(|p| p.id == name) {
+                Some(had) => *had = pack,
+                None => packs.push(pack),
+            }
+        }
+    }
+    packs
+}
+
+/// Every pack on disk, the built-in ones and then yours.
+pub fn discover_all() -> Vec<Pack> {
+    discover(&[builtin_dir(), user_dir()])
+}
+
+/// The packs under these roots that have no problems.
+pub fn usable(roots: &[PathBuf]) -> Vec<Pack> {
+    discover(roots).into_iter().filter(|p| p.problems.is_empty()).collect()
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Copy a pack into `root`, refusing one that does not validate. The pack that
+/// comes back says where it is now, or what is wrong with it.
+pub fn install(from: &Path, root: &Path) -> Result<Pack> {
+    let pack = read_pack(&resolve(from));
+    if !pack.problems.is_empty() {
+        return Ok(pack);
+    }
+    let to = root.join(&pack.id);
+    if to.exists() {
+        std::fs::remove_dir_all(&to)?;
+    }
+    copy_dir(&pack.dir, &to)?;
+    Ok(Pack { dir: to, ..pack })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn oot() -> PathBuf {
+        builtin_dir().join("oot")
+    }
+
+    fn good() -> Value {
+        serde_json::from_str(&std::fs::read_to_string(oot().join("theme.json")).unwrap()).unwrap()
+    }
+
+    /// The shipped manifest with some of its fields replaced.
+    fn with(over: Value) -> Value {
+        let mut manifest = good();
+        manifest.as_object_mut().unwrap().extend(over.as_object().unwrap().clone());
+        manifest
+    }
+
+    #[test]
+    fn four_packs_ship() {
+        let builtin = discover(&[builtin_dir()]);
+        let ids: Vec<&str> = builtin.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids.join(","), "banjo,mario64,metroid,oot");
+        // And every one validates.
+        let broken: Vec<(&str, &Vec<String>)> =
+            builtin.iter().filter(|p| !p.problems.is_empty()).map(|p| (p.id.as_str(), &p.problems)).collect();
+        assert!(broken.is_empty(), "{broken:?}");
+        assert!(builtin.iter().all(|p| p.source == Some("builtin")));
+    }
+
+    #[test]
+    fn an_asset_inside_the_pack_resolves() {
+        assert!(resolve_asset(&oot(), "icons/rupee.svg").is_some());
+        // A path that climbs out does not.
+        assert_eq!(resolve_asset(&oot(), "../../package.json"), None);
+        // Nor does an absolute one.
+        assert_eq!(resolve_asset(&oot(), "/etc/passwd"), None);
+        // Nor a sibling pack.
+        assert_eq!(resolve_asset(&oot(), "../banjo/icons/jiggy.svg"), None);
+        // Nor a file type a pack has no business serving.
+        assert_eq!(resolve_asset(&oot(), "theme.json"), None);
+    }
+
+    #[test]
+    fn the_shipped_manifest_has_no_problems() {
+        assert_eq!(validate(&good(), Some(&oot())), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_token_that_could_break_out_of_its_declaration_is_refused() {
+        let manifest = with(json!({ "tokens": { "--bg": "red; } body { display: none" } }));
+        assert_eq!(validate(&manifest, Some(&oot())), ["token --bg has an unsafe value"]);
+    }
+
+    #[test]
+    fn a_missing_icon_slot_is_named() {
+        let mut manifest = good();
+        manifest["icons"].as_object_mut().unwrap().remove("mine");
+        assert_eq!(validate(&manifest, Some(&oot())), ["icons.mine is required"]);
+    }
+
+    #[test]
+    fn an_icon_outside_the_pack_is_refused() {
+        let mut manifest = good();
+        manifest["icons"]["logo"] = json!("../../secret.png");
+        assert_eq!(
+            validate(&manifest, Some(&oot())),
+            ["icons.logo: \"../../secret.png\" is not a path inside the pack"]
+        );
+    }
+
+    #[test]
+    fn a_pack_may_not_reorder_the_columns() {
+        let manifest = with(json!({ "layout": { "columns": ["mine", "active", "review", "todo"] } }));
+        assert_eq!(validate(&manifest, Some(&oot())), ["layout.columns is not supported: column order is fixed"]);
+    }
+
+    #[test]
+    fn a_pack_may_carry_several_backdrops_images_and_videos() {
+        let backdrops = json!(["icons/rupee.svg", { "src": "icons/x.mp4", "loop": false, "then": "icons/rupee.svg" }]);
+        assert_eq!(validate(&with(json!({ "backdrops": backdrops })), None), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_backdrop_has_to_be_an_image_or_a_video() {
+        assert_eq!(
+            validate(&with(json!({ "backdrops": ["sfx/act.wav"] })), Some(&oot())),
+            ["backdrops[0].src: sfx/act.wav is not one of .svg .png .webp .gif .jpg .jpeg .mp4 .webm"]
+        );
+    }
+
+    #[test]
+    fn what_a_video_settles_on_has_to_be_a_still() {
+        let backdrops = json!([{ "src": "icons/rupee.svg", "then": "icons/x.mp4" }]);
+        assert_eq!(
+            validate(&with(json!({ "backdrops": backdrops })), None),
+            ["backdrops[0].then: icons/x.mp4 is not one of .svg .png .webp .gif .jpg .jpeg"]
+        );
+    }
+
+    #[test]
+    fn the_old_single_backdrop_key_is_refused_with_a_pointer_to_the_new_one() {
+        assert_eq!(
+            validate(&with(json!({ "backdrop": "icons/rupee.svg" })), Some(&oot())),
+            ["backdrop is now a list: use backdrops"]
+        );
+    }
+
+    #[test]
+    fn a_pack_may_carry_several_music_tracks_with_titles() {
+        let music = json!(["sfx/act.wav", { "src": "sfx/move.wav", "title": "Menu" }]);
+        assert_eq!(validate(&with(json!({ "music": music })), Some(&oot())), Vec::<String>::new());
+    }
+
+    #[test]
+    fn music_has_to_be_audio() {
+        assert_eq!(
+            validate(&with(json!({ "music": ["icons/rupee.svg"] })), Some(&oot())),
+            ["music[0].src: icons/rupee.svg is not one of .wav .mp3 .ogg"]
+        );
+        // And has to be a list.
+        assert_eq!(
+            validate(&with(json!({ "music": "sfx/act.wav" })), Some(&oot())),
+            ["music must be a list of tracks"]
+        );
+    }
+
+    #[test]
+    fn an_unknown_sound_slot_is_refused() {
+        assert_eq!(
+            validate(&with(json!({ "sfx": { "fanfare": "sfx/act.wav" } })), Some(&oot())),
+            ["sfx.fanfare is not a known sound"]
+        );
+    }
+
+    #[test]
+    fn a_manifest_that_is_not_an_object_says_so() {
+        assert_eq!(validate(&json!("oot"), None), ["theme.json is not an object"]);
+        let empty = validate(&json!({}), None);
+        assert_eq!(empty[0], "schema must be 1, got undefined");
+        assert!(empty.contains(&"hints.todo is required".to_string()));
+    }
+
+    #[test]
+    fn a_valid_pack_installs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src").join("oot");
+        copy_dir(&oot(), &src).unwrap();
+        std::fs::write(src.join("theme.json"), with(json!({ "name": "My Ocarina" })).to_string()).unwrap();
+        let user = tmp.path().join("user");
+        let installed = install(&src, &user).unwrap();
+        assert_eq!(installed.problems, Vec::<String>::new());
+        assert_eq!(installed.dir, user.join("oot"));
+
+        // And a user pack replaces the built-in one with its id.
+        let packs = discover(&[builtin_dir(), user.clone()]);
+        let ours = packs.iter().find(|p| p.id == "oot").unwrap();
+        assert_eq!(ours.manifest.as_ref().unwrap()["name"], "My Ocarina");
+        assert_eq!(ours.source, Some("user"));
+        assert_eq!(packs.len(), 4);
+
+        // A pack missing a file it names is not installed.
+        std::fs::remove_file(src.join("icons").join("rupee.svg")).unwrap();
+        let user2 = tmp.path().join("user2");
+        assert_eq!(install(&src, &user2).unwrap().problems, ["icons.todo: icons/rupee.svg does not exist"]);
+        // And nothing was copied.
+        assert!(!user2.join("oot").exists());
+    }
+}

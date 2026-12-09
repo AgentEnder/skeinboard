@@ -1,2 +1,10 @@
 node_modules/
 .DS_Store
+app/target/
+
+# Nx
+.nx/
+*.tsbuildinfo
+
+# Agent worktrees: whole checkouts of this repo inside it.
+.claude/worktrees/

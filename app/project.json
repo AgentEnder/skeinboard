@@ -1,0 +1,35 @@
+{
+  "name": "app",
+  "$schema": "../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "tags": [
+    "lang:rust"
+  ],
+  "targets": {
+    "bundle": {
+      "command": "app/bundle",
+      "inputs": [
+        "rust",
+        "crates"
+      ],
+      "outputs": [
+        "{projectRoot}/target/Skeinboard.app"
+      ],
+      "cache": false
+    },
+    "check": {
+      "command": "cargo check -p skeinboard --all-targets",
+      "inputs": [
+        "rust",
+        "crates"
+      ]
+    },
+    "test": {
+      "command": "cargo build -p skbd-cli && cargo test -p skeinboard",
+      "inputs": [
+        "rust",
+        "crates"
+      ]
+    }
+  }
+}

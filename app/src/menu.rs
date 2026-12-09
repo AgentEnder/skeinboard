@@ -1,0 +1,329 @@
+//! What can be done to one card, built from the state it is actually in.
+
+use crate::model::{Ref, Task};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    Open(String),
+    /// Mark a draft PR ready, by its `owner/repo#N` label. Takes a second press.
+    AskReady(String),
+    /// Approve the workflow runs held on somebody else's PR. Takes a second press.
+    AskApprove(String),
+    /// Squash-merge a PR that is ready, by its `owner/repo#N` label.
+    Merge(String),
+    /// Close an issue with a comment, by its `owner/repo#N` label. Shows the comment first.
+    AskClose(String),
+    Details,
+    Refetch,
+    Focus,
+    /// Reopen the task's agent in the Claude session it had.
+    Resume,
+    Work,
+    Rebase,
+    /// Start an agent on the review feedback, from GitHub and from Linear comments.
+    Address,
+    Review,
+    /// Stop the review loop "work it" started.
+    StopLoop,
+    /// Put an open PR you can push to through the review loop.
+    StartLoop,
+    /// Set the waiting comments aside as not being review feedback.
+    DismissFeedback,
+    /// Ask what to tell an agent, then start one or tell the live one.
+    Launch,
+    /// Start a new agent for the task and leave the old one's tab alone.
+    Fresh,
+    Detach,
+    Hold(bool),
+    CopyId,
+    CopyLink(String),
+    Mark(&'static str),
+}
+
+impl Action {
+    /// What `BoardView::doing` or `starting` holds while this action runs,
+    /// which is how its button knows to show as busy.
+    pub fn doing(&self) -> Option<String> {
+        Some(match self {
+            Self::Merge(pr) => format!("merge {pr}"),
+            Self::AskClose(issue) => format!("close {issue}"),
+            Self::AskReady(pr) => format!("ready {pr}"),
+            Self::AskApprove(pr) => format!("approve {pr}"),
+            Self::Mark(status) => format!("mark {status}"),
+            Self::Refetch => "refetch".into(),
+            Self::Work => "work".into(),
+            Self::Rebase => "rebase".into(),
+            Self::Address => "address".into(),
+            Self::Review => "review".into(),
+            Self::Resume => "resume".into(),
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub label: String,
+    pub hint: Option<&'static str>,
+    pub action: Action,
+}
+
+fn short(r: &Ref) -> String {
+    if r.provider == "linear" { r.label.clone() } else { format!("#{}", r.number()) }
+}
+
+/// An open PR whose workflow runs GitHub is holding for a maintainer.
+pub fn awaits_approval(r: &Ref) -> bool {
+    r.ci.as_deref() == Some("approval") && matches!(r.state.as_deref(), Some("open" | "draft"))
+}
+
+/// A task with somebody else's PR open, which is one to review.
+pub fn reviewable(t: &Task) -> bool {
+    t.prs.iter().any(|r| r.theirs && r.is_open())
+}
+
+/// What a review of the task's open PR is called, yours or theirs. None with no open PR.
+pub fn review_label(t: &Task) -> Option<&'static str> {
+    t.prs.iter().any(Ref::is_open).then_some(if t.review.is_some() { "review its PR again" } else { "review its PR" })
+}
+
+pub fn job_label(job: &str) -> &'static str {
+    match job {
+        "ci" => "fix CI",
+        "review" => "address review",
+        "pr" => "look at it",
+        _ => "work it",
+    }
+}
+
+/// A task whose agent is gone: its tab was closed, or the board closed it for sitting idle.
+pub fn resumable(t: &Task) -> bool {
+    let live = t.herdr().is_some_and(|h| h.status.is_some());
+    !live && (t.herdr().is_some() || t.resumable())
+}
+
+/// The menu's groups. A separator goes between each.
+pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
+    let item = |label: String, hint: Option<&'static str>, action: Action| Item { label, hint, action };
+    let live = t.herdr().is_some_and(|h| h.status.is_some());
+    let mut groups = Vec::new();
+
+    let mut links = Vec::new();
+    for r in t.prs.iter().filter(|r| r.url.is_some()).take(3) {
+        let hint = links.is_empty().then_some("enter");
+        links.push(item(format!("open PR {}", short(r)), hint, Action::Open(r.url.clone().unwrap_or_default())));
+    }
+    for r in t.issues.iter().filter(|r| r.url.is_some()).take(3) {
+        let kind = if r.provider == "linear" { "ticket" } else { "issue" };
+        links.push(item(format!("open {kind} {}", short(r)), None, Action::Open(r.url.clone().unwrap_or_default())));
+    }
+    for r in t.prs.iter().filter(|r| r.state.as_deref() == Some("draft") && !r.theirs) {
+        links.push(item(format!("mark {} ready for review", short(r)), None, Action::AskReady(r.label.clone())));
+    }
+    for r in t.issues.iter().filter(|r| r.closable) {
+        links.push(item(format!("close {}\u{2026}", short(r)), None, Action::AskClose(r.label.clone())));
+    }
+    for r in t.prs.iter().filter(|r| r.merge_ready) {
+        links.push(item(format!("merge {}", short(r)), None, Action::Merge(r.label.clone())));
+    }
+    for r in t.prs.iter().filter(|r| awaits_approval(r)) {
+        links.push(item(format!("approve CI on {}", short(r)), None, Action::AskApprove(r.label.clone())));
+    }
+    groups.push(links);
+
+    let mut work = vec![item("details".into(), None, Action::Details), item("refetch".into(), None, Action::Refetch)];
+    if live {
+        work.push(item("focus its agent".into(), Some("f"), Action::Focus));
+    }
+    if resumable(t) && can_spawn {
+        work.push(item("resume its agent".into(), None, Action::Resume));
+    }
+    if matches!(t.lane.as_str(), "todo" | "mine" | "community") {
+        work.push(item(job_label(&t.job).into(), Some("w"), Action::Work));
+    }
+    if can_spawn {
+        // A gone agent comes back to be told.
+        let label = if live || resumable(t) { "tell its agent\u{2026}" } else { "launch an agent\u{2026}" };
+        work.push(item(label.into(), None, Action::Launch));
+    }
+    if t.herdr().is_some() {
+        if can_spawn {
+            work.push(item("hand to a fresh agent\u{2026}".into(), None, Action::Fresh));
+        }
+        work.push(item("detach its agent".into(), None, Action::Detach));
+    }
+    if t.prs.iter().any(|r| r.is_open() && !r.read_only) {
+        work.push(item("rebase it".into(), Some("b"), Action::Rebase));
+    }
+    if let Some(label) = review_label(t) {
+        work.push(item(label.into(), None, Action::Review));
+    }
+    if t.review_loop.is_some() {
+        work.push(item("stop its review loop".into(), None, Action::StopLoop));
+    } else if matches!(t.status.as_deref(), Some("pr-open" | "triaged"))
+        && t.prs.iter().any(|r| r.is_open() && (!r.theirs || !r.read_only))
+    {
+        work.push(item("review and fix until it passes".into(), None, Action::StartLoop));
+    }
+    if !t.feedback.is_empty() {
+        work.push(item("address review feedback".into(), None, Action::Address));
+        work.push(item("not review feedback".into(), None, Action::DismissFeedback));
+    }
+    if t.held {
+        work.push(item("take it back".into(), None, Action::Hold(false)));
+    } else if matches!(t.lane.as_str(), "mine" | "review" | "todo") {
+        work.push(item("waiting on the community".into(), None, Action::Hold(true)));
+    }
+    groups.push(work);
+
+    let mut copy = vec![item("copy task id".into(), Some("c"), Action::CopyId)];
+    if let Some(url) = t.prs.iter().chain(&t.issues).find_map(|r| r.url.clone()) {
+        copy.push(item("copy link".into(), None, Action::CopyLink(url)));
+    }
+    groups.push(copy);
+
+    groups.push(
+        ["done", "dismissed", "triaged"]
+            .into_iter()
+            .filter(|status| t.status.as_deref() != Some(status))
+            .map(|status| item(format!("mark {status}"), None, Action::Mark(status)))
+            .collect(),
+    );
+    groups.retain(|g| !g.is_empty());
+    groups
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Feedback, Herdr};
+
+    fn pr(state: &str, theirs: bool) -> Ref {
+        Ref {
+            kind: "pr".into(),
+            provider: "github".into(),
+            label: "o/r#7".into(),
+            url: Some("https://github.com/o/r/pull/7".into()),
+            state: Some(state.into()),
+            theirs,
+            ..Ref::default()
+        }
+    }
+
+    #[test]
+    fn a_task_with_an_agent_can_be_detached_or_handed_to_a_fresh_one() {
+        let with = Task { agents: vec![Herdr { status: Some("idle".into()), ..Herdr::default() }], ..Task::default() };
+        let offered = |t: &Task, spawn: bool, label: &str| labels(t, spawn).contains(&label.to_string());
+        assert!(offered(&with, true, "detach its agent"));
+        assert!(offered(&with, true, "hand to a fresh agent\u{2026}"));
+        assert!(offered(&with, false, "detach its agent"), "detaching needs no multiplexer");
+        assert!(!offered(&with, false, "hand to a fresh agent\u{2026}"));
+        assert!(!offered(&Task::default(), true, "detach its agent"));
+    }
+
+    #[test]
+    fn review_feedback_is_addressed_only_when_some_is_waiting() {
+        let with = |feedback: Vec<Feedback>| Task { prs: vec![pr("open", false)], feedback, ..Task::default() };
+        let offered = |t: &Task, label: &str| labels(t, true).contains(&label.to_string());
+        let said = with(vec![Feedback::default()]);
+        assert!(offered(&said, "address review feedback"));
+        assert!(offered(&said, "not review feedback"));
+        assert!(!offered(&with(vec![]), "address review feedback"));
+        assert!(!offered(&with(vec![]), "not review feedback"));
+    }
+
+    #[test]
+    fn an_open_pr_can_be_reviewed_whoever_wrote_it() {
+        let with = |state: &str, theirs: bool| Task { prs: vec![pr(state, theirs)], ..Task::default() };
+        assert!(labels(&with("open", false), true).contains(&"review its PR".to_string()));
+        assert!(labels(&with("draft", false), true).contains(&"review its PR".to_string()));
+        assert!(labels(&with("open", true), true).contains(&"review its PR".to_string()));
+        assert!(!labels(&with("merged", false), true).iter().any(|l| l.starts_with("review its PR")));
+        assert!(!labels(&Task::default(), true).iter().any(|l| l.starts_with("review its PR")));
+    }
+
+    #[test]
+    fn a_review_loop_can_be_stopped_only_while_one_runs() {
+        let looping =
+            Task { review_loop: Some(crate::model::Loop { round: 1, max: 3, second: None }), ..Task::default() };
+        assert!(labels(&looping, true).contains(&"stop its review loop".to_string()));
+        assert!(!labels(&Task::default(), true).contains(&"stop its review loop".to_string()));
+        assert!(!labels(&looping, true).contains(&"review and fix until it passes".to_string()));
+        let mine = Task { status: Some("pr-open".into()), prs: vec![pr("open", false)], ..Task::default() };
+        assert!(labels(&mine, true).contains(&"review and fix until it passes".to_string()));
+        let theirs = Task { status: Some("triaged".into()), prs: vec![pr("open", true)], ..Task::default() };
+        assert!(
+            labels(&theirs, true).contains(&"review and fix until it passes".to_string()),
+            "their branch takes pushes"
+        );
+        let locked = Task { prs: vec![Ref { read_only: true, ..pr("open", true) }], ..theirs.clone() };
+        assert!(
+            !labels(&locked, true).contains(&"review and fix until it passes".to_string()),
+            "nothing can be pushed to it"
+        );
+        let busy = Task { status: Some("running".into()), ..mine.clone() };
+        assert!(
+            !labels(&busy, true).contains(&"review and fix until it passes".to_string()),
+            "its agent is still on it"
+        );
+    }
+
+    #[test]
+    fn held_workflow_runs_can_be_approved_only_while_the_pr_is_open() {
+        let held =
+            |state: &str| Task { prs: vec![Ref { ci: Some("approval".into()), ..pr(state, true) }], ..Task::default() };
+        assert!(labels(&held("open"), true).contains(&"approve CI on #7".to_string()));
+        assert!(!labels(&held("merged"), true).iter().any(|l| l.contains("approve CI")));
+        let failing = Task { prs: vec![Ref { ci: Some("failing".into()), ..pr("open", true) }], ..Task::default() };
+        assert!(!labels(&failing, true).iter().any(|l| l.contains("approve CI")));
+    }
+
+    fn labels(t: &Task, can_spawn: bool) -> Vec<String> {
+        items(t, can_spawn).into_iter().flatten().map(|i| i.label).collect()
+    }
+
+    #[test]
+    fn a_draft_of_yours_can_be_marked_ready_and_theirs_cannot() {
+        let mine = Task { prs: vec![pr("draft", false)], lane: "review".into(), ..Task::default() };
+        assert!(labels(&mine, true).contains(&"mark #7 ready for review".to_string()));
+        let theirs = Task { prs: vec![pr("draft", true)], ..Task::default() };
+        assert!(!labels(&theirs, true).iter().any(|l| l.contains("ready for review")));
+    }
+
+    #[test]
+    fn the_agent_rows_follow_the_tab() {
+        let live = Task { agents: vec![Herdr { status: Some("idle".into()), ..Herdr::default() }], ..Task::default() };
+        assert!(labels(&live, true).contains(&"focus its agent".to_string()));
+        let gone =
+            Task { agents: vec![Herdr { action: Some("rebase".into()), ..Herdr::default() }], ..Task::default() };
+        let rows = items(&gone, true).into_iter().flatten().collect::<Vec<_>>();
+        assert!(rows.iter().any(|i| i.action == Action::Resume));
+        assert!(labels(&gone, true).contains(&"tell its agent\u{2026}".to_string()));
+        assert!(labels(&Task::default(), true).contains(&"launch an agent\u{2026}".to_string()));
+        assert!(!labels(&gone, false).contains(&"resume its agent".to_string()));
+        let session = Herdr { resumable: true, bare: true, ..Herdr::default() };
+        let closed = Task { agents: vec![session.clone()], ..Task::default() };
+        assert!(labels(&closed, true).contains(&"resume its agent".to_string()));
+        let beside = Task { agents: vec![session, live.agents[0].clone()], ..Task::default() };
+        assert!(!labels(&beside, true).contains(&"resume its agent".to_string()));
+    }
+
+    #[test]
+    fn work_hold_and_status_rows_depend_on_the_column_and_status() {
+        let t = Task { lane: "mine".into(), job: "ci".into(), status: Some("triaged".into()), ..Task::default() };
+        let l = labels(&t, true);
+        assert!(l.contains(&"fix CI".to_string()) && l.contains(&"waiting on the community".to_string()));
+        assert!(l.contains(&"mark done".to_string()) && !l.contains(&"mark triaged".to_string()));
+        let held = Task { held: true, lane: "community".into(), ..Task::default() };
+        assert!(labels(&held, true).contains(&"take it back".to_string()));
+        let active = Task { lane: "active".into(), ..Task::default() };
+        assert!(!labels(&active, true).iter().any(|l| l == "work it" || l == "waiting on the community"));
+    }
+
+    #[test]
+    fn the_first_link_carries_the_enter_hint() {
+        let t = Task { prs: vec![pr("open", false)], ..Task::default() };
+        let first = &items(&t, true)[0][0];
+        assert_eq!((first.label.as_str(), first.hint), ("open PR #7", Some("enter")));
+    }
+}
