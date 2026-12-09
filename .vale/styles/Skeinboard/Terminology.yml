@@ -1,0 +1,11 @@
+# Names the project has left behind. A page still using one describes a
+# command or a place the reader cannot find.
+extends: substitution
+message: "Use '%s' instead of '%s'."
+level: error
+ignorecase: false
+swap:
+  'work-board': Skeinboard
+  'work ui': skbd ui
+  'work-scan': skbd scan
+  'skbd-scan': skbd scan

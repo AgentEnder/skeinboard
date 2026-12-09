@@ -1,4 +1,4 @@
-# work-board
+# Skeinboard
 
 One board over the three places a job lives. GitHub has issues and pull requests in one number
 space, Linear has tickets, and a single piece of work routinely spans several of each. This
@@ -6,34 +6,36 @@ collapses that into **one task per job** and answers the only question worth ask
 which is who it is waiting on.
 
 ```
-work-scan  ->  ~/.nx-work/tasks/*.md  ->  work-ui  ->  one page
- providers      the store, one file       watcher      four columns
- + their        per task                  + SSE        by who is blocked
+skbd scan  ->  <store>/tasks/*.md     ->  skbd ui  ->  one window
+ providers      the store, one file       a native     columns by
+ + their        per task                  macOS app    who is blocked
  own links
 ```
 
 ## Install
 
 ```bash
-npm install
-npm run build
+pnpm install
+pnpm nx run app:bundle   # builds the board and skbd; needs a Rust toolchain and Xcode
 
-ln -sfn "$PWD/tools/work"      ~/.local/bin/work
-ln -sfn "$PWD/tools/work-scan" ~/.local/bin/work-scan
-ln -sfn "$PWD/tools/work-ui"   ~/.local/bin/work-ui
-ln -sfn "$PWD/skills/work-board" ~/.claude/skills/work-board
+ln -sfn "$PWD/app/target/Skeinboard.app/Contents/MacOS/skbd" ~/.local/bin/skbd
+ln -sfn "$PWD/skills/skeinboard" ~/.claude/skills/skeinboard
 ln -sfn "$PWD/skills/work-assigned-issues" ~/.claude/skills/work-assigned-issues
 ```
 
-`generated/board.js` is committed, so a fresh clone runs without a build and without a network.
+The board is a native macOS app. The `app:bundle` target builds it into `app/target/Skeinboard.app`, and
+`skbd ui` opens it. The bundle holds both programs, `skeinboard` and `skbd`, in `Contents/MacOS/`.
+
+The product is Rust throughout. pnpm and Node run the docs site, the skill's spec and the Nx task
+runner, and nothing else.
 
 ## Use
 
 ```bash
-work-scan                        # one GraphQL round trip per provider
-work-ui --scan --rescan 5m --open
-work board                       # the same thing in a terminal
-work agents                      # tasks with a herdr tab, blocked first
+skbd scan                        # one GraphQL round trip per provider
+skbd ui --scan --rescan 5m       # the board, sweeping every five minutes
+skbd board                       # the same thing in a terminal
+skbd agents                      # tasks with an agent, blocked first
 ```
 
 ## Why it is built this way
@@ -54,17 +56,45 @@ work agents                      # tasks with a herdr tab, blocked first
 
 | Path | What |
 | --- | --- |
-| `tools/work` | the CLI every skill and agent writes through |
-| `tools/work-scan` | the provider sweep and the correlation |
-| `tools/work-ui` | a zero-dependency server over the store |
-| `tools/work-lib/` | store, refs, reconcile, herdr, board model |
-| `tools/work-lib/ui/` | the React board |
+| `crates/skbd-config` | settings and the log format |
+| `crates/skbd-store` | the task model, the store, correlation and usage |
+| `crates/skbd-daemon-client` | the daemon's protocol and its client |
+| `crates/skbd-agents` | agent adapters and multiplexer drivers |
+| `crates/skbd-worktrees` | worktree planning |
+| `crates/skbd-scan` | the sweep of GitHub and Linear |
+| `crates/skbd-board` | the board view, jobs and themes |
+| `crates/skbd-ops` | what each command does, as typed operations the CLI and the app both call |
+| `crates/skbd-daemon` | the daemon: its server and terminal host |
+| `crates/skbd-cli` | the `skbd` binary: arguments in, `skbd-ops` calls, text out |
+| `app/` | the board: a native macOS app in Rust, which reads and writes through `skbd-ops` |
 | `themes/` | theme packs: a manifest, images and sounds each (see `themes/README.md`) |
-| `skills/work-board/` | the board skill, symlinked into `~/.claude/skills` |
+| `skills/skeinboard/` | the board skill, symlinked into `~/.claude/skills` |
 | `skills/work-assigned-issues/` | the skill that puts agents on issues, symlinked the same way |
+| `docs/` | the guides, one flat markdown file each |
+| `docs-site/` | the site that publishes them, built with Vike |
 
-## Test
+## Workspace
+
+The repo is an Nx workspace with five projects: `cli` (the crates under `crates/`), `app`,
+`skeinboard` (the skills), `docs` and `docs-site`. A Cargo workspace at the repo root builds the
+crates and the app into `app/target/`.
 
 ```bash
-npm test
+pnpm nx run-many -t test             # the Rust tests of the CLI and the app, the skill's spec and the site's tests
+pnpm nx run cli:lint                 # clippy
+pnpm nx run-many -t lint,format:check,check
+pnpm nx run docs:vale                # prose lint; needs vale, pinned in mise.toml
+pnpm sfx                             # regenerate the theme sounds
 ```
+
+## Docs
+
+```bash
+pnpm nx run docs-site:dev            # the site at localhost:3000
+pnpm nx run docs-site:build          # static pages and the search index, in docs-site/dist/client
+pnpm nx run docs:generate            # rewrite the two reference pages from `skbd help` and the settings table
+```
+
+`docs/cli-reference.md` and `docs/settings.md` are generated by a Rust test,
+`crates/skbd-cli/tests/docs.rs`. `docs:check` fails when either is stale, and the site's build runs it
+first.

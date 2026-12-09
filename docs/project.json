@@ -1,0 +1,35 @@
+{
+  "name": "docs",
+  "$schema": "../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "targets": {
+    "generate": {
+      "command": "SKBD_WRITE_DOCS=1 cargo test -p skbd-cli --test docs",
+      "inputs": ["crates"],
+      "outputs": ["{projectRoot}/cli-reference.md", "{projectRoot}/settings.md"],
+      "cache": true
+    },
+    "check": {
+      "command": "cargo test -p skbd-cli --test docs",
+      "inputs": ["crates", "{projectRoot}/cli-reference.md", "{projectRoot}/settings.md"],
+      "cache": true,
+      "outputs": []
+    },
+    "format:check": {
+      "command": "oxfmt --check docs",
+      "inputs": ["js"],
+      "cache": true,
+      "outputs": []
+    },
+    "format": {
+      "command": "oxfmt docs",
+      "cache": false
+    },
+    "vale": {
+      "command": "vale docs README.md",
+      "inputs": ["prose", "{workspaceRoot}/README.md"],
+      "cache": true,
+      "outputs": []
+    }
+  }
+}
