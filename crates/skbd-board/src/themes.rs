@@ -47,9 +47,13 @@ const BACKDROP: &[&str] = &[".svg", ".png", ".webp", ".gif", ".jpg", ".jpeg", ".
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]*$").expect("a valid pattern"));
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^--[a-z0-9-]+$").expect("a valid pattern"));
 
-/// The packs that ship with the board.
+/// The packs that ship with the board. An app bundle carries its own copy,
+/// and a build run from a checkout reads the checkout's.
 pub fn builtin_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("themes")
+    let bundled = config::bundle_dir().map(|contents| contents.join("Resources").join("themes"));
+    bundled
+        .filter(|dir| dir.is_dir())
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("themes"))
 }
 
 /// Your own packs, where the `themesDir` setting says they are.
@@ -440,12 +444,12 @@ mod tests {
 
     use super::*;
 
-    fn oot() -> PathBuf {
-        builtin_dir().join("oot")
+    fn skein() -> PathBuf {
+        builtin_dir().join("skein")
     }
 
     fn good() -> Value {
-        serde_json::from_str(&std::fs::read_to_string(oot().join("theme.json")).unwrap()).unwrap()
+        serde_json::from_str(&std::fs::read_to_string(skein().join("theme.json")).unwrap()).unwrap()
     }
 
     /// The shipped manifest with some of its fields replaced.
@@ -456,10 +460,10 @@ mod tests {
     }
 
     #[test]
-    fn four_packs_ship() {
+    fn two_packs_ship() {
         let builtin = discover(&[builtin_dir()]);
         let ids: Vec<&str> = builtin.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids.join(","), "banjo,mario64,metroid,oot");
+        assert_eq!(ids.join(","), "skein,slate");
         // And every one validates.
         let broken: Vec<(&str, &Vec<String>)> =
             builtin.iter().filter(|p| !p.problems.is_empty()).map(|p| (p.id.as_str(), &p.problems)).collect();
@@ -469,33 +473,33 @@ mod tests {
 
     #[test]
     fn an_asset_inside_the_pack_resolves() {
-        assert!(resolve_asset(&oot(), "icons/rupee.svg").is_some());
+        assert!(resolve_asset(&skein(), "icons/yarn-ball.svg").is_some());
         // A path that climbs out does not.
-        assert_eq!(resolve_asset(&oot(), "../../package.json"), None);
+        assert_eq!(resolve_asset(&skein(), "../../package.json"), None);
         // Nor does an absolute one.
-        assert_eq!(resolve_asset(&oot(), "/etc/passwd"), None);
+        assert_eq!(resolve_asset(&skein(), "/etc/passwd"), None);
         // Nor a sibling pack.
-        assert_eq!(resolve_asset(&oot(), "../banjo/icons/jiggy.svg"), None);
+        assert_eq!(resolve_asset(&skein(), "../slate/icons/ring.svg"), None);
         // Nor a file type a pack has no business serving.
-        assert_eq!(resolve_asset(&oot(), "theme.json"), None);
+        assert_eq!(resolve_asset(&skein(), "theme.json"), None);
     }
 
     #[test]
     fn the_shipped_manifest_has_no_problems() {
-        assert_eq!(validate(&good(), Some(&oot())), Vec::<String>::new());
+        assert_eq!(validate(&good(), Some(&skein())), Vec::<String>::new());
     }
 
     #[test]
     fn a_token_that_could_break_out_of_its_declaration_is_refused() {
         let manifest = with(json!({ "tokens": { "--bg": "red; } body { display: none" } }));
-        assert_eq!(validate(&manifest, Some(&oot())), ["token --bg has an unsafe value"]);
+        assert_eq!(validate(&manifest, Some(&skein())), ["token --bg has an unsafe value"]);
     }
 
     #[test]
     fn a_missing_icon_slot_is_named() {
         let mut manifest = good();
         manifest["icons"].as_object_mut().unwrap().remove("mine");
-        assert_eq!(validate(&manifest, Some(&oot())), ["icons.mine is required"]);
+        assert_eq!(validate(&manifest, Some(&skein())), ["icons.mine is required"]);
     }
 
     #[test]
@@ -503,7 +507,7 @@ mod tests {
         let mut manifest = good();
         manifest["icons"]["logo"] = json!("../../secret.png");
         assert_eq!(
-            validate(&manifest, Some(&oot())),
+            validate(&manifest, Some(&skein())),
             ["icons.logo: \"../../secret.png\" is not a path inside the pack"]
         );
     }
@@ -511,26 +515,27 @@ mod tests {
     #[test]
     fn a_pack_may_not_reorder_the_columns() {
         let manifest = with(json!({ "layout": { "columns": ["mine", "active", "review", "todo"] } }));
-        assert_eq!(validate(&manifest, Some(&oot())), ["layout.columns is not supported: column order is fixed"]);
+        assert_eq!(validate(&manifest, Some(&skein())), ["layout.columns is not supported: column order is fixed"]);
     }
 
     #[test]
     fn a_pack_may_carry_several_backdrops_images_and_videos() {
-        let backdrops = json!(["icons/rupee.svg", { "src": "icons/x.mp4", "loop": false, "then": "icons/rupee.svg" }]);
+        let backdrops =
+            json!(["icons/yarn-ball.svg", { "src": "icons/x.mp4", "loop": false, "then": "icons/yarn-ball.svg" }]);
         assert_eq!(validate(&with(json!({ "backdrops": backdrops })), None), Vec::<String>::new());
     }
 
     #[test]
     fn a_backdrop_has_to_be_an_image_or_a_video() {
         assert_eq!(
-            validate(&with(json!({ "backdrops": ["sfx/act.wav"] })), Some(&oot())),
+            validate(&with(json!({ "backdrops": ["sfx/act.wav"] })), Some(&skein())),
             ["backdrops[0].src: sfx/act.wav is not one of .svg .png .webp .gif .jpg .jpeg .mp4 .webm"]
         );
     }
 
     #[test]
     fn what_a_video_settles_on_has_to_be_a_still() {
-        let backdrops = json!([{ "src": "icons/rupee.svg", "then": "icons/x.mp4" }]);
+        let backdrops = json!([{ "src": "icons/yarn-ball.svg", "then": "icons/x.mp4" }]);
         assert_eq!(
             validate(&with(json!({ "backdrops": backdrops })), None),
             ["backdrops[0].then: icons/x.mp4 is not one of .svg .png .webp .gif .jpg .jpeg"]
@@ -540,7 +545,7 @@ mod tests {
     #[test]
     fn the_old_single_backdrop_key_is_refused_with_a_pointer_to_the_new_one() {
         assert_eq!(
-            validate(&with(json!({ "backdrop": "icons/rupee.svg" })), Some(&oot())),
+            validate(&with(json!({ "backdrop": "icons/yarn-ball.svg" })), Some(&skein())),
             ["backdrop is now a list: use backdrops"]
         );
     }
@@ -548,18 +553,18 @@ mod tests {
     #[test]
     fn a_pack_may_carry_several_music_tracks_with_titles() {
         let music = json!(["sfx/act.wav", { "src": "sfx/move.wav", "title": "Menu" }]);
-        assert_eq!(validate(&with(json!({ "music": music })), Some(&oot())), Vec::<String>::new());
+        assert_eq!(validate(&with(json!({ "music": music })), Some(&skein())), Vec::<String>::new());
     }
 
     #[test]
     fn music_has_to_be_audio() {
         assert_eq!(
-            validate(&with(json!({ "music": ["icons/rupee.svg"] })), Some(&oot())),
-            ["music[0].src: icons/rupee.svg is not one of .wav .mp3 .ogg"]
+            validate(&with(json!({ "music": ["icons/yarn-ball.svg"] })), Some(&skein())),
+            ["music[0].src: icons/yarn-ball.svg is not one of .wav .mp3 .ogg"]
         );
         // And has to be a list.
         assert_eq!(
-            validate(&with(json!({ "music": "sfx/act.wav" })), Some(&oot())),
+            validate(&with(json!({ "music": "sfx/act.wav" })), Some(&skein())),
             ["music must be a list of tracks"]
         );
     }
@@ -567,14 +572,14 @@ mod tests {
     #[test]
     fn an_unknown_sound_slot_is_refused() {
         assert_eq!(
-            validate(&with(json!({ "sfx": { "fanfare": "sfx/act.wav" } })), Some(&oot())),
+            validate(&with(json!({ "sfx": { "fanfare": "sfx/act.wav" } })), Some(&skein())),
             ["sfx.fanfare is not a known sound"]
         );
     }
 
     #[test]
     fn a_manifest_that_is_not_an_object_says_so() {
-        assert_eq!(validate(&json!("oot"), None), ["theme.json is not an object"]);
+        assert_eq!(validate(&json!("skein"), None), ["theme.json is not an object"]);
         let empty = validate(&json!({}), None);
         assert_eq!(empty[0], "schema must be 1, got undefined");
         assert!(empty.contains(&"hints.todo is required".to_string()));
@@ -583,26 +588,26 @@ mod tests {
     #[test]
     fn a_valid_pack_installs() {
         let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src").join("oot");
-        copy_dir(&oot(), &src).unwrap();
-        std::fs::write(src.join("theme.json"), with(json!({ "name": "My Ocarina" })).to_string()).unwrap();
+        let src = tmp.path().join("src").join("skein");
+        copy_dir(&skein(), &src).unwrap();
+        std::fs::write(src.join("theme.json"), with(json!({ "name": "My Skein" })).to_string()).unwrap();
         let user = tmp.path().join("user");
         let installed = install(&src, &user).unwrap();
         assert_eq!(installed.problems, Vec::<String>::new());
-        assert_eq!(installed.dir, user.join("oot"));
+        assert_eq!(installed.dir, user.join("skein"));
 
         // And a user pack replaces the built-in one with its id.
         let packs = discover(&[builtin_dir(), user.clone()]);
-        let ours = packs.iter().find(|p| p.id == "oot").unwrap();
-        assert_eq!(ours.manifest.as_ref().unwrap()["name"], "My Ocarina");
+        let ours = packs.iter().find(|p| p.id == "skein").unwrap();
+        assert_eq!(ours.manifest.as_ref().unwrap()["name"], "My Skein");
         assert_eq!(ours.source, Some("user"));
-        assert_eq!(packs.len(), 4);
+        assert_eq!(packs.len(), 2);
 
         // A pack missing a file it names is not installed.
-        std::fs::remove_file(src.join("icons").join("rupee.svg")).unwrap();
+        std::fs::remove_file(src.join("icons").join("yarn-ball.svg")).unwrap();
         let user2 = tmp.path().join("user2");
-        assert_eq!(install(&src, &user2).unwrap().problems, ["icons.todo: icons/rupee.svg does not exist"]);
+        assert_eq!(install(&src, &user2).unwrap().problems, ["icons.todo: icons/yarn-ball.svg does not exist"]);
         // And nothing was copied.
-        assert!(!user2.join("oot").exists());
+        assert!(!user2.join("skein").exists());
     }
 }

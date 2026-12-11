@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "id": "slate",
+  "name": "Slate",
+  "blurb": "plain shapes and nothing to read into",
+  "tokens": {
+    "--bg": "#0f1317",
+    "--bg-wash": "radial-gradient(1100px 650px at 50% -10%, #1c2630 0%, transparent 62%)",
+    "--panel": "#151b21",
+    "--card": "#1c242c",
+    "--card-hi": "#232d37",
+    "--line": "#2e3a46",
+    "--ink": "#e6ebf0",
+    "--ink-dim": "#9daab6",
+    "--ink-faint": "#66727e",
+    "--accent": "#5cc8d6",
+    "--accent-lt": "#a8e6ee",
+    "--accent-dk": "#1f7480",
+    "--todo": "#8fb3c9",
+    "--active": "#5cc8d6",
+    "--mine": "#f2b84b",
+    "--review": "#9f8cf0",
+    "--bad": "#f0625a",
+    "--good": "#6fcf97",
+    "--radius": "6px",
+    "--community": "#6fcf97"
+  },
+  "icons": {
+    "todo": "icons/ring.svg",
+    "active": "icons/arc.svg",
+    "mine": "icons/diamond.svg",
+    "review": "icons/eye.svg",
+    "community": "icons/pair.svg",
+    "done": "icons/check.svg",
+    "ready": "icons/arrow.svg",
+    "scan": "icons/sweep.svg",
+    "logo": "icons/columns.svg"
+  },
+  "motion": {
+    "active": "spin",
+    "mine": "pulse"
+  },
+  "hints": {
+    "todo": "not started",
+    "active": "in progress",
+    "mine": "waiting on you",
+    "review": "with a reviewer",
+    "community": "with someone else"
+  },
+  "layout": {
+    "selection": "outline",
+    "density": "compact"
+  },
+  "sfx": {
+    "move": "sfx/move.wav",
+    "lane": "sfx/lane.wav",
+    "act": "sfx/act.wav",
+    "alert": "sfx/alert.wav",
+    "scan": "sfx/scan.wav",
+    "error": "sfx/error.wav",
+    "hover": "sfx/hover.wav",
+    "press": "sfx/press.wav"
+  },
+  "volume": 0.35,
+  "music": [
+    "music/loop.wav"
+  ],
+  "musicVolume": 0.12,
+  "laneSfx": {
+    "todo": "sfx/col-todo.wav",
+    "community": "sfx/col-community.wav",
+    "active": "sfx/col-active.wav",
+    "mine": "sfx/col-mine.wav",
+    "review": "sfx/col-review.wav"
+  }
+}

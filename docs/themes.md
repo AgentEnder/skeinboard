@@ -21,45 +21,50 @@ A pack is data and never code. Skeinboard validates the manifest and refuses any
 
 ## Where packs live
 
-| Directory                        | What               |
-| -------------------------------- | ------------------ |
-| `themes/` in the Skeinboard repo | the built-in packs |
-| `<store>/themes`                 | yours              |
+| Directory                        | What                                                                                                |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `themes/` in the Skeinboard repo | the built-in packs. The app bundle carries a copy in `Contents/Resources/themes` and reads that one |
+| `<store>/themes`                 | yours                                                                                               |
 
 The store is `~/.skeinboard` unless the `store` setting moves it, so your packs are in `~/.skeinboard/themes` by default. The `themesDir` setting names a different directory, and `SKBD_THEMES_DIR` overrides it for one run.
 
+Two packs are built in. `skein` is drawn in wool and thread, and `slate` uses plain shapes and a compact layout. Neither names a game or any other product, and a pack that does belongs in your directory.
+
 A pack in your directory replaces a built-in pack with the same id.
-
-## List and install
-
-```bash
-skbd themes
-skbd themes --json
-skbd theme install ./example
-```
-
-`skbd themes` prints each pack's id, whether it is `builtin` or `user`, and its name. A pack that fails validation is listed as `BROKEN` with its first problem. The last two lines print the two directories that were searched.
-
-`skbd theme install <dir>` validates the pack and then copies it into your themes directory. It refuses a pack that does not validate and lists every problem at once. Installing a pack whose id is already there replaces the old copy.
 
 ## Choose a theme
 
-With nothing chosen, the board picks a pack at random each time it opens, and it avoids the one it showed last time.
+With nothing chosen, the board picks a pack at random each time it opens, and it avoids the one it showed last time. The footer shows the pack's name, with `· random` after it while none is kept.
 
 - Press `t` on the board to switch to another pack at random. This lets go of a kept theme.
-- Click the theme's name in the bottom bar to open the picker, and click a pack to keep it. Click it again to go back to a random pick.
-- **View > Theme** in the menu bar lists every pack.
-- `skbd ui --theme <id>` starts one launch on that pack.
+- Click the theme's name in the footer to open the picker, and click a pack to keep it. Click it again to go back to a random pick. **Skeinboard > Themes…** opens the same picker.
+- **View > Theme** in the menu bar lists every pack. **Choose at Random Each Launch** lets go of a kept theme, and **Another at Random** does what `t` does.
 
-```bash
-skbd ui --theme example
-```
-
-The kept theme is stored as `pinnedTheme` in `app-settings.json` in the store. `--theme` wins over the kept theme for that launch and does not change it.
+The kept theme is stored as `pinnedTheme` in `app-settings.json` in the store.
 
 The picker also lists the chosen pack's backdrops and music tracks. Each is picked at random until you keep one, and that choice is stored per pack. A pack that fails validation appears in the picker with the reason and is never chosen.
 
+## Backdrop and sound
+
+| To                                   | Do this                                                          |
+| ------------------------------------ | ---------------------------------------------------------------- |
+| show or hide the backdrop            | press `v`, or pick **View > Hide Backdrop** or **Show Backdrop** |
+| turn sound and music off or on       | press `m`, or pick **View > Mute Sound** or **Unmute Sound**     |
+| set a level for each sound and track | pick **View > Sound Mixer…**, or press **mixer…** in the picker  |
+
+The mixer has a level and a switch for all effects, for music, and for each sound and track of the theme. Effect levels are kept by name across themes, and music levels are kept per track.
+
 The other keys are in [The board](./board.md).
+
+## Install a pack
+
+Installing a pack has no place on the board, so it takes a command.
+
+```bash
+skbd theme install ./example
+```
+
+`skbd theme install <dir>` validates the pack and then copies it into your themes directory. It refuses a pack that does not validate and lists every problem at once. Installing a pack whose id is already there replaces the old copy. The pack is in the picker the next time the board opens.
 
 ## Write a pack
 
@@ -101,7 +106,7 @@ Start from a copy of a built-in pack's `theme.json`, or from this one.
 }
 ```
 
-Then check it by installing it.
+Then check it by installing it and opening the board on it.
 
 ```bash
 skbd theme install ./example
@@ -178,3 +183,15 @@ A video loops unless `loop` is `false`. A video that plays once settles on the s
 - A token value cannot contain `;`, `{`, `}`, `<` or `>`.
 
 The repo's own notes on the format are in [themes/README.md](../themes/README.md).
+
+## From the command line
+
+```bash
+skbd themes
+skbd themes --json
+skbd ui --theme example
+```
+
+`skbd themes` prints each pack's id, whether it is `builtin` or `user`, and its name. A pack that fails validation is listed as `BROKEN` with its first problem. The last two lines print the two directories that were searched.
+
+`skbd ui --theme <id>` starts one launch on that pack. It wins over the kept theme for that launch and does not change it.

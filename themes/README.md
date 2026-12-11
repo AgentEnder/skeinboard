@@ -15,12 +15,12 @@ my-theme/
 
 | Directory | What |
 | --- | --- |
-| `<repo>/themes/` | the four built in |
-| `~/.nx-work/themes/` (`WORK_THEMES_DIR`) | yours; a pack here replaces a built-in one with the same id |
+| `<repo>/themes/` | the two built in, `skein` and `slate`. The app bundle carries a copy |
+| `<store>/themes/` (`SKBD_THEMES_DIR`) | yours; a pack here replaces a built-in one with the same id |
 
 ```bash
-work themes                     # what was found, and anything broken
-work theme install ./my-theme   # validate, then copy into your directory
+skbd themes                     # what was found, and anything broken
+skbd theme install ./my-theme   # validate, then copy into your directory
 ```
 
 Install refuses a pack that does not validate and lists every problem at once.
@@ -47,7 +47,7 @@ Install refuses a pack that does not validate and lists every problem at once.
 | `music`, `musicVolume` | no | a list of tracks, one picked at random per load and looped quietly; stops when the tab is hidden. An entry is a path, or `{ src, title, volume }` |
 | `backdrops`, `backdropDim` | no | a list of images and `mp4`/`webm` videos; one is picked at random per load. An entry is a path, or `{ src, title, loop, then, dim }`: a video loops unless `loop` is `false`, and one that plays once settles on the still named by `then` (or the pack's first image) |
 
-Copy `oot/theme.json` for the full token list. A token left out falls back to the stylesheet's
+Copy `skein/theme.json` for the full token list. A token left out falls back to the stylesheet's
 default.
 
 ## What a pack cannot do
@@ -60,6 +60,7 @@ default.
 
 ## Built-in assets
 
-The shipped icons are original drawings and the sounds are synthesized by `tools/make-sfx`.
-Nothing in this repo is taken from a game. If you install a pack that uses assets you own, it
-lives in your directory and stays out of the repo.
+The shipped icons are original drawings and the sounds are synthesized by
+`cargo run -p skbd-board --example make_sfx`. The built-in packs name no game, film or other
+product. A pack that does, or one that uses assets you own, lives in your directory and stays
+out of the repo.

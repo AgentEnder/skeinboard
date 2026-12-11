@@ -21,8 +21,6 @@ type Note = (f64, f64, f64);
 enum Wave {
     Sine,
     Triangle,
-    Square,
-    Saw,
 }
 
 impl Wave {
@@ -31,14 +29,6 @@ impl Wave {
         match self {
             Wave::Sine => (2.0 * PI * p).sin(),
             Wave::Triangle => 2.0 * (2.0 * (p % 1.0) - 1.0).abs() - 1.0,
-            Wave::Square => {
-                if p % 1.0 < 0.5 {
-                    0.6
-                } else {
-                    -0.6
-                }
-            }
-            Wave::Saw => 2.0 * (p % 1.0) - 1.0,
         }
     }
 
@@ -46,8 +36,6 @@ impl Wave {
         match self {
             Wave::Sine => "sine",
             Wave::Triangle => "triangle",
-            Wave::Square => "square",
-            Wave::Saw => "saw",
         }
     }
 }
@@ -72,45 +60,25 @@ struct Theme {
     music: Music,
 }
 
-const THEMES: [Theme; 4] = [
+const THEMES: [Theme; 2] = [
     Theme {
-        id: "oot",
-        voice: Voice { wave: Wave::Triangle, base: 523.25, decay: 9.0 },
-        music: Music {
-            wave: Wave::Triangle,
-            base: 220.0,
-            beat: 0.75,
-            chords: [[0.0, 7.0, 12.0, 16.0], [-4.0, 3.0, 8.0, 12.0], [-7.0, 0.0, 5.0, 9.0], [-5.0, 2.0, 7.0, 11.0]],
-        },
-    },
-    Theme {
-        id: "banjo",
-        voice: Voice { wave: Wave::Sine, base: 392.0, decay: 14.0 },
+        id: "skein",
+        voice: Voice { wave: Wave::Triangle, base: 440.0, decay: 10.0 },
         music: Music {
             wave: Wave::Sine,
             base: 196.0,
-            beat: 0.5,
-            chords: [[0.0, 4.0, 7.0, 12.0], [5.0, 9.0, 12.0, 17.0], [7.0, 11.0, 14.0, 19.0], [0.0, 4.0, 7.0, 12.0]],
+            beat: 0.7,
+            chords: [[0.0, 7.0, 12.0, 16.0], [-3.0, 4.0, 9.0, 12.0], [-7.0, 0.0, 5.0, 9.0], [-5.0, 2.0, 7.0, 11.0]],
         },
     },
     Theme {
-        id: "mario64",
-        voice: Voice { wave: Wave::Square, base: 659.25, decay: 11.0 },
+        id: "slate",
+        voice: Voice { wave: Wave::Sine, base: 587.33, decay: 13.0 },
         music: Music {
             wave: Wave::Triangle,
-            base: 261.63,
-            beat: 0.45,
-            chords: [[0.0, 4.0, 7.0, 11.0], [-3.0, 0.0, 4.0, 9.0], [-7.0, 0.0, 5.0, 9.0], [-5.0, 2.0, 7.0, 11.0]],
-        },
-    },
-    Theme {
-        id: "metroid",
-        voice: Voice { wave: Wave::Saw, base: 220.0, decay: 7.0 },
-        music: Music {
-            wave: Wave::Sine,
-            base: 110.0,
-            beat: 1.0,
-            chords: [[0.0, 7.0, 15.0, 19.0], [-2.0, 5.0, 12.0, 17.0], [-4.0, 3.0, 10.0, 15.0], [-5.0, 2.0, 10.0, 14.0]],
+            base: 146.83,
+            beat: 0.9,
+            chords: [[0.0, 7.0, 14.0, 19.0], [-2.0, 5.0, 12.0, 17.0], [-5.0, 2.0, 9.0, 14.0], [-7.0, 0.0, 7.0, 12.0]],
         },
     },
 ];
