@@ -1,0 +1,10 @@
+[package]
+name = "skbd-plugin-api"
+version.workspace = true
+edition.workspace = true
+description = "What a Skeinboard plugin declares and answers with: the manifest, the capabilities and the items."
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true

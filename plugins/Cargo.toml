@@ -1,0 +1,21 @@
+# Plugins build to WebAssembly, so they are a workspace of their own and the
+# board's `cargo` commands never build them for the host.
+[workspace]
+resolver = "3"
+members = ["sdk", "example"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+extism-pdk = "1.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+skbd-plugin-api = { path = "../crates/skbd-plugin-api" }
+skbd-plugin-sdk = { path = "sdk" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

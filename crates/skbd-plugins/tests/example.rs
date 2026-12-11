@@ -1,0 +1,101 @@
+//! The example plugin, built to WebAssembly and loaded as the board loads any plugin.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use skbd_plugin_api::{Action, Actor, Provider, Scope};
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+}
+
+/// Build the example and lay it out as an installed plugin with this manifest.
+fn installed(into: &Path, manifest: &str) -> PathBuf {
+    let target = repo().join("app/target/plugins");
+    let built = Command::new(env!("CARGO"))
+        .args(["build", "--quiet", "--release", "--target", "wasm32-unknown-unknown", "-p", "skbd-plugin-example"])
+        .arg("--target-dir")
+        .arg(&target)
+        .current_dir(repo().join("plugins"))
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "the example plugin did not build (`rustup target add wasm32-unknown-unknown` adds the target):\n{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let dir = into.join("plugins/example");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(target.join("wasm32-unknown-unknown/release/skbd_plugin_example.wasm"), dir.join("plugin.wasm"))
+        .unwrap();
+    std::fs::write(dir.join("plugin.json"), manifest).unwrap();
+    dir
+}
+
+fn shipped() -> String {
+    std::fs::read_to_string(repo().join("plugins/example/plugin.json")).unwrap()
+}
+
+fn home(tmp: &Path) -> PathBuf {
+    let home = tmp.join("home");
+    std::fs::create_dir_all(home.join(".skeinboard/example")).unwrap();
+    std::fs::write(
+        home.join(".skeinboard/example/issues.json"),
+        r#"[
+            { "id": "EX-1", "title": "Tidy the shed", "state": "open", "body": "After NXC-12." },
+            { "id": "EX-2", "title": "Sold the mower", "state": "closed" },
+            { "id": "EX-3", "title": "Mend the gate" }
+        ]"#,
+    )
+    .unwrap();
+    home
+}
+
+#[test]
+fn a_loaded_plugin_answers_a_sweep_and_a_fetch_through_what_its_manifest_allows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = home(tmp.path());
+    let dir = installed(tmp.path(), &shipped());
+    let mut plugin = skbd_plugins::load(&dir, &home).unwrap();
+    assert_eq!(plugin.manifest.name, "example");
+
+    let swept = plugin.sweep(&Scope { org: None, limit: 50 }).unwrap();
+    let refs: Vec<&str> = swept.items.iter().map(|item| item.r#ref.as_str()).collect();
+    assert_eq!(refs, ["example:EX-1", "example:EX-3"], "a sweep leaves out what is closed");
+    assert_eq!(swept.items[0].title.as_deref(), Some("Tidy the shed"));
+    assert_eq!(swept.texts["example:EX-1"], "After NXC-12.", "an item's text comes back for the board to read");
+
+    let fetched = plugin.fetch(&["example:EX-2".to_string()]).unwrap();
+    assert_eq!(fetched.items.len(), 1);
+    assert_eq!(fetched.items[0].state.as_deref(), Some("closed"), "a fetch answers for a closed one too");
+
+    // The optional functions are left out of the example, and the board asks for nothing.
+    assert!(plugin.heard(&swept.items).unwrap().said.is_empty());
+
+    // It declares no action, so the board does not ask it for one.
+    let refused = plugin.act(&Action::Ready { r#ref: "example:EX-1".to_string() }).unwrap_err();
+    assert!(refused.to_string().contains("does not declare"), "{refused}");
+
+    let (loaded, failed) = skbd_plugins::load_all(&tmp.path().join("plugins"), &home);
+    assert_eq!((loaded.len(), failed.len()), (1, 0), "{failed:?}");
+}
+
+#[test]
+fn a_plugin_is_refused_what_its_manifest_does_not_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = home(tmp.path());
+    let dir = installed(tmp.path(), &shipped().replace("~/.skeinboard/example", "~/elsewhere"));
+    let mut plugin = skbd_plugins::load(&dir, &home).unwrap();
+    let refused = format!("{:#}", plugin.sweep(&Scope { org: None, limit: 50 }).unwrap_err());
+    assert!(refused.contains("example may not read"), "{refused}");
+}
+
+#[test]
+fn a_plugin_for_another_contract_version_does_not_load() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = home(tmp.path());
+    installed(tmp.path(), &shipped().replace("\"api\": 1", "\"api\": 99"));
+    let (loaded, failed) = skbd_plugins::load_all(&tmp.path().join("plugins"), &home);
+    assert!(loaded.is_empty());
+    assert!(failed[0].contains("version 99"), "{failed:?}");
+}

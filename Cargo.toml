@@ -29,6 +29,8 @@ skbd-config = { version = "0.1.0", path = "crates/skbd-config" }
 skbd-daemon = { version = "0.1.0", path = "crates/skbd-daemon" }
 skbd-daemon-client = { version = "0.1.0", path = "crates/skbd-daemon-client" }
 skbd-ops = { version = "0.1.0", path = "crates/skbd-ops" }
+skbd-plugin-api = { version = "0.1.0", path = "crates/skbd-plugin-api" }
+skbd-plugins = { version = "0.1.0", path = "crates/skbd-plugins" }
 skbd-pty-host = { version = "0.1.0", path = "crates/skbd-pty-host" }
 skbd-scan = { version = "0.1.0", path = "crates/skbd-scan" }
 skbd-store = { version = "0.1.0", path = "crates/skbd-store" }

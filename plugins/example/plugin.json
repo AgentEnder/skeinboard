@@ -1,0 +1,8 @@
+{
+  "name": "example",
+  "version": "0.1.0",
+  "api": 1,
+  "capabilities": ["issues"],
+  "permissions": { "read": ["~/.skeinboard/example"] },
+  "ids": { "prefix": "example", "written": [{ "find": "\\bEX-\\d+\\b" }] }
+}

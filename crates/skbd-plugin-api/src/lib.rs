@@ -1,0 +1,360 @@
+//! The contract between Skeinboard and its plugins.
+//!
+//! A plugin declares what it can do in a [`Manifest`] and what it needs from
+//! the machine in [`Permissions`]. The board calls it once per capability
+//! with a request from this crate and reads back a response from this crate.
+//! Every request and response is JSON, so a plugin in any language can speak
+//! it.
+//!
+//! Linking work across providers is the board's job. A plugin reports its
+//! own items, the links its own system records between them, and what an id
+//! of its own looks like. The board finds one provider's ids in another's
+//! text.
+
+pub mod agent;
+pub mod item;
+
+use std::collections::BTreeMap;
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+
+pub use item::{FeedbackItem, Ref};
+
+/// One thing a plugin can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Capability {
+    /// Fetch the person's open pull requests or merge requests.
+    Changes,
+    /// Fetch the issues or tickets assigned to the person.
+    Issues,
+    /// Merge a change, mark it ready, or approve its held CI.
+    ChangeActions,
+    /// Close an issue.
+    IssueActions,
+    /// Start, resume and read the sessions of a coding agent.
+    Agent,
+}
+
+/// What a plugin may reach on the machine. The host gives it nothing else.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Permissions {
+    /// Hosts it may send HTTP requests to, such as `api.linear.app`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
+    /// Programs it may run, by name, such as `gh`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exec: Vec<String>,
+    /// Directories it may read under. A leading `~` is the person's home.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub read: Vec<String>,
+    /// Environment variables it may read, such as `LINEAR_TOKEN`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
+}
+
+/// One way an id of a provider's is written in text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Written {
+    /// A regular expression that matches the id, bare or as a link.
+    pub find: String,
+    /// The id a match stands for, with `$1` for a group, such as `$1#$2`.
+    /// The whole match when empty.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub id: String,
+}
+
+/// What an id of a provider's looks like, so the board can find one in text
+/// another provider holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ids {
+    /// What comes before the colon in a ref, such as `linear` in `linear:NXC-12`.
+    pub prefix: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub written: Vec<Written>,
+}
+
+/// What a plugin says of itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Manifest {
+    pub name: String,
+    pub version: String,
+    /// The version of this contract it was built against.
+    pub api: u32,
+    pub capabilities: Vec<Capability>,
+    pub permissions: Permissions,
+    /// Left out by a plugin that reports no items, such as an agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ids: Option<Ids>,
+}
+
+/// The version of the contract in this crate.
+pub const API: u32 = 1;
+
+impl Manifest {
+    pub fn can(&self, capability: Capability) -> bool {
+        self.capabilities.contains(&capability)
+    }
+
+    /// Why the board cannot load this plugin, or `None` when it can.
+    pub fn refused(&self) -> Option<String> {
+        if self.name.is_empty() {
+            return Some("it has no name".to_string());
+        }
+        // The name is the directory the plugin is installed in.
+        if !self.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+            return Some(format!("its name {:?} holds more than lowercase letters, digits and dashes", self.name));
+        }
+        if self.api != API {
+            return Some(format!("it speaks version {} of the plugin contract, and this board speaks {API}", self.api));
+        }
+        if self.capabilities.is_empty() {
+            return Some("it declares no capability".to_string());
+        }
+        let reports = self.can(Capability::Changes) || self.can(Capability::Issues);
+        match &self.ids {
+            Some(ids) if ids.prefix.is_empty() => Some("its ids have no prefix".to_string()),
+            None if reports => Some("it reports items and does not say what its ids look like".to_string()),
+            _ => None,
+        }
+    }
+}
+
+/// How much of the person's work a sweep covers.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scope {
+    /// The one organisation or group to stay inside, when the person set one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub org: Option<String>,
+    /// The most items to answer with per kind.
+    pub limit: i64,
+}
+
+/// Items, and the links their own system records between them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scanned {
+    pub items: Vec<Ref>,
+    /// Pairs of refs that belong to one piece of work, such as a PR and the issue it closes.
+    pub edges: Vec<(String, String)>,
+    /// An item's own text by its ref, for the board to search for other providers' ids
+    /// and to quote in a brief. It is kept out of the item, which becomes frontmatter.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub texts: BTreeMap<String, String>,
+    /// Things the person should know about this answer, such as a part that was skipped.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
+impl Scanned {
+    /// Take in another answer. An item both hold keeps its place and takes the later reading.
+    pub fn absorb(&mut self, later: Scanned) {
+        for item in later.items {
+            match self.items.iter_mut().find(|had| had.r#ref.eq_ignore_ascii_case(&item.r#ref)) {
+                Some(had) => *had = item,
+                None => self.items.push(item),
+            }
+        }
+        self.edges.extend(later.edges);
+        self.texts.extend(later.texts);
+        self.notes.extend(later.notes);
+    }
+}
+
+/// What other people said on some items.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Heard {
+    /// The comments and reviews on an item, by its ref. An item the provider
+    /// could not read is left out, and the board keeps what it had.
+    pub said: BTreeMap<String, Vec<FeedbackItem>>,
+    /// The same as one text per item, for a brief to quote, when the provider keeps one.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub texts: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
+/// Something to do to one item.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "kebab-case")]
+pub enum Action {
+    /// Merge a change. A dry run reads what would be merged and merges nothing.
+    Merge {
+        r#ref: String,
+        #[serde(default)]
+        dry_run: bool,
+    },
+    /// Take a change out of draft.
+    Ready { r#ref: String },
+    /// Let the CI of somebody else's change run.
+    ApproveCi { r#ref: String },
+    /// Close an issue, with why and a comment for its reporter.
+    Close { r#ref: String, reason: String, comment: String },
+}
+
+impl Action {
+    pub fn target(&self) -> &str {
+        match self {
+            Action::Merge { r#ref, .. }
+            | Action::Ready { r#ref }
+            | Action::ApproveCi { r#ref }
+            | Action::Close { r#ref, .. } => r#ref,
+        }
+    }
+
+    /// The capability a plugin needs to take it.
+    pub fn needs(&self) -> Capability {
+        match self {
+            Action::Close { .. } => Capability::IssueActions,
+            _ => Capability::ChangeActions,
+        }
+    }
+}
+
+/// What an action came to.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Done {
+    /// Why the provider did not take the action, when it looked and found it should not.
+    /// A provider that could not be reached is an error, not this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+    /// Fields of the item to change in the record straight away, such as
+    /// `{"state": "merged"}`. They hold whether the action was taken or
+    /// refused. The next sweep confirms them.
+    #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
+    pub set: serde_json::Map<String, serde_json::Value>,
+    /// What the person is told of it, such as the commit a change merged at.
+    #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
+    pub facts: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Done {
+    /// A fact as text, or nothing when it is absent.
+    pub fn fact(&self, key: &str) -> String {
+        self.facts.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_string()
+    }
+
+    /// Change an item as `set` says. Fields the item does not have are kept in its extras.
+    pub fn reflect(&self, item: &mut Ref) {
+        if self.set.is_empty() {
+            return;
+        }
+        let Ok(serde_json::Value::Object(mut fields)) = serde_json::to_value(&*item) else { return };
+        fields.extend(self.set.clone());
+        if let Ok(changed) = serde_json::from_value(serde_json::Value::Object(fields)) {
+            *item = changed;
+        }
+    }
+}
+
+/// A source of issues, changes, or both. Asked only with [`Capability::Changes`]
+/// or [`Capability::Issues`].
+pub trait Provider {
+    fn manifest(&self) -> &Manifest;
+
+    /// Everything of the person's that is open.
+    fn sweep(&mut self, scope: &Scope) -> Result<Scanned>;
+
+    /// Exactly these refs, whoever they belong to and whatever state they are
+    /// in. The board asks for an item that left a sweep's scope and for one a
+    /// link names.
+    fn fetch(&mut self, refs: &[String]) -> Result<Scanned>;
+
+    /// Fill in what a sweep and a fetch leave out because it costs more to
+    /// read, such as whether a change's CI is held. The board calls this once
+    /// with every item it gathered, and a provider changes only its own.
+    fn detail(&mut self, _items: &mut [Ref]) -> Result<()> {
+        Ok(())
+    }
+
+    /// What other people said on these items, which are all the provider's
+    /// own. The board asks only for an item that moved since it last read it.
+    fn heard(&mut self, _items: &[Ref]) -> Result<Heard> {
+        Ok(Heard::default())
+    }
+}
+
+/// Something that acts on items. Asked only with the capability [`Action::needs`] names.
+///
+/// The board chooses the item and decides whether the action is allowed. The
+/// provider checks the item against its own system once more and takes it.
+pub trait Actor {
+    fn act(&mut self, action: &Action) -> Result<Done>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn linear() -> Manifest {
+        serde_json::from_value(json!({
+            "name": "linear",
+            "version": "0.1.0",
+            "api": 1,
+            "capabilities": ["issues"],
+            "permissions": { "hosts": ["api.linear.app"], "env": ["LINEAR_TOKEN"] },
+            "ids": { "prefix": "linear", "written": [{ "find": "[A-Z][A-Z0-9]+-\\d+" }] }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_manifest_says_what_a_plugin_can_do_and_reach() {
+        let manifest = linear();
+        assert!(manifest.can(Capability::Issues) && !manifest.can(Capability::Changes));
+        assert_eq!(manifest.permissions.hosts, ["api.linear.app"]);
+        assert!(manifest.permissions.exec.is_empty());
+        assert_eq!(manifest.refused(), None);
+
+        assert!(Manifest { api: 9, ..linear() }.refused().unwrap().contains("version 9"));
+        assert!(Manifest { ids: None, ..linear() }.refused().unwrap().contains("ids"));
+        let agent = Manifest { capabilities: vec![Capability::Agent], ids: None, ..linear() };
+        assert_eq!(agent.refused(), None, "an agent reports no items");
+    }
+
+    #[test]
+    fn an_action_names_its_target_and_the_capability_it_needs() {
+        let close = json!({ "do": "close", "ref": "github:o/r#7", "reason": "completed", "comment": "Fixed in 23.1." });
+        let close: Action = serde_json::from_value(close).unwrap();
+        assert_eq!((close.target(), close.needs()), ("github:o/r#7", Capability::IssueActions));
+        let merge = Action::Merge { r#ref: "github:o/r#8".into(), dry_run: false };
+        assert_eq!(merge.needs(), Capability::ChangeActions);
+        assert_eq!(
+            serde_json::to_value(&merge).unwrap(),
+            json!({ "do": "merge", "ref": "github:o/r#8", "dry_run": false })
+        );
+    }
+
+    #[test]
+    fn what_an_action_changed_is_written_onto_the_item() {
+        let mut item =
+            Ref { state: Some("open".into()), ci: Some("approval".into()), ..Ref::new("github:o/r#8", "pr", None) };
+        let done: Done =
+            serde_json::from_value(json!({ "set": { "state": "merged" }, "facts": { "commit": "abc1234" } })).unwrap();
+        done.reflect(&mut item);
+        assert_eq!((item.state.as_deref(), item.ci.as_deref()), (Some("merged"), Some("approval")));
+        assert_eq!((done.fact("commit"), done.fact("absent")), ("abc1234".to_string(), String::new()));
+    }
+
+    #[test]
+    fn a_later_answer_replaces_an_item_in_place() {
+        let item = |r: &str, state: &str| Ref { state: Some(state.into()), ..Ref::new(r, "pr", None) };
+        let mut all =
+            Scanned { items: vec![item("github:o/r#1", "draft"), item("github:o/r#2", "open")], ..Scanned::default() };
+        all.absorb(Scanned {
+            items: vec![item("GitHub:o/r#1", "open"), item("github:o/r#3", "open")],
+            ..Scanned::default()
+        });
+        let read: Vec<_> = all.items.iter().map(|i| (i.r#ref.as_str(), i.state.as_deref().unwrap())).collect();
+        assert_eq!(read, [("GitHub:o/r#1", "open"), ("github:o/r#2", "open"), ("github:o/r#3", "open")]);
+    }
+}

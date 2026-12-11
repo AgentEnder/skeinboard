@@ -1,0 +1,15 @@
+[package]
+name = "skbd-plugins"
+version.workspace = true
+edition.workspace = true
+description = "Loads Skeinboard plugins and gives each only what its manifest asks for."
+
+[dependencies]
+anyhow.workspace = true
+extism = "1.42"
+serde.workspace = true
+serde_json.workspace = true
+skbd-plugin-api.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
