@@ -14,7 +14,7 @@ skbd-plugin-api.workspace = true
 skbd-plugins.workspace = true
 skbd-store.workspace = true
 skbd-worktrees.workspace = true
-ureq.workspace = true
 
 [dev-dependencies]
+skbd-plugin-linear = { path = "../../plugins/linear" }
 tempfile.workspace = true

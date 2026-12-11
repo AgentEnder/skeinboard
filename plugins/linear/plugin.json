@@ -1,0 +1,14 @@
+{
+  "name": "linear",
+  "version": "0.1.0",
+  "api": 1,
+  "capabilities": ["issues"],
+  "permissions": { "hosts": ["api.linear.app"], "env": ["LINEAR_TOKEN"] },
+  "ids": {
+    "prefix": "linear",
+    "written": [
+      { "find": "\\b[A-Z][A-Z0-9]+-\\d+\\b" },
+      { "find": "https://linear\\.app/[\\w-]+/issue/([A-Za-z][A-Za-z0-9]*-\\d+)", "id": "$1" }
+    ]
+  }
+}

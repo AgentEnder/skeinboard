@@ -11,9 +11,11 @@
 
 pub mod grant;
 
+use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use extism::{PTR, PluginBuilder, UserData, Wasm, host_fn};
@@ -102,6 +104,15 @@ host_fn!(skbd_read(grant: Grant; request: String) -> String {
     Ok(read(&grant, &request))
 });
 
+/// The longest one wait lasts, so a plugin cannot hold a sweep for long.
+const MOST_WAIT: Duration = Duration::from_secs(30);
+
+host_fn!(skbd_wait(_grant: Grant; milliseconds: String) -> String {
+    let asked = Duration::from_millis(milliseconds.trim().parse().unwrap_or(0));
+    std::thread::sleep(asked.min(MOST_WAIT));
+    Ok(String::new())
+});
+
 host_fn!(skbd_env(grant: Grant; name: String) -> String {
     let grant = grant.get()?;
     let grant = grant.lock().unwrap();
@@ -111,19 +122,54 @@ host_fn!(skbd_env(grant: Grant; name: String) -> String {
 /// A plugin that is loaded and ready to be asked.
 pub struct Loaded {
     pub manifest: Manifest,
-    pub dir: PathBuf,
     plugin: extism::Plugin,
+}
+
+/// The plugins the board is built with. Each is compiled by this crate's build script.
+const BUILT_IN: [(&str, &[u8]); 1] =
+    [(include_str!("../../../plugins/linear/plugin.json"), include_bytes!(concat!(env!("OUT_DIR"), "/linear.wasm")))];
+
+/// What the board gives a plugin beyond what its manifest asks for.
+#[derive(Clone, Debug, Default)]
+pub struct Setup {
+    /// What the plugin reads as its config.
+    pub config: BTreeMap<String, String>,
+    /// The program to run for a name a manifest lists under `exec`, where
+    /// the board's settings choose one.
+    pub programs: BTreeMap<String, String>,
+}
+
+/// The plugins the board is built with, loaded.
+pub fn built_in(home: &Path, setup: &Setup) -> Result<Vec<Loaded>> {
+    let loaded = BUILT_IN.iter().map(|(manifest, wasm)| {
+        let manifest: Manifest = serde_json::from_str(manifest).context("a built-in manifest")?;
+        let name = manifest.name.clone();
+        ready(manifest, Wasm::data(wasm.to_vec()), home, setup)
+            .with_context(|| format!("loading the built-in {name} plugin"))
+    });
+    loaded.collect()
 }
 
 /// Load the plugin in a directory. `home` is what a leading `~` in its
 /// permissions stands for.
 pub fn load(dir: &Path, home: &Path) -> Result<Loaded> {
+    load_with(dir, home, &Setup::default())
+}
+
+/// `load`, with what the board gives the plugin.
+pub fn load_with(dir: &Path, home: &Path, setup: &Setup) -> Result<Loaded> {
     let manifest = manifest_in(dir)?;
     if let Some(why) = manifest.refused() {
         bail!("the plugin in {} cannot be loaded: {why}", grant::shown(dir));
     }
+    ready(manifest, Wasm::file(dir.join("plugin.wasm")), home, setup)
+        .with_context(|| format!("loading {}", grant::shown(&dir.join("plugin.wasm"))))
+}
 
-    let mut wasm = extism::Manifest::new([Wasm::file(dir.join("plugin.wasm"))]);
+/// Make a module ready to be asked, reaching only what its manifest lists.
+fn ready(manifest: Manifest, module: Wasm, home: &Path, setup: &Setup) -> Result<Loaded> {
+    let mut wasm =
+        extism::Manifest::new([module]).with_config(setup.config.iter().map(|(k, v)| (k.clone(), v.clone())));
     // With no host listed the plugin reaches no network at all.
     wasm = match manifest.permissions.hosts.as_slice() {
         [] => wasm.disallow_all_hosts(),
@@ -133,15 +179,16 @@ pub fn load(dir: &Path, home: &Path) -> Result<Loaded> {
         plugin: manifest.name.clone(),
         permissions: manifest.permissions.clone(),
         home: home.to_path_buf(),
+        programs: setup.programs.clone(),
     });
     let plugin = PluginBuilder::new(wasm)
         .with_wasi(false)
         .with_function("skbd_exec", [PTR], [PTR], grant.clone(), skbd_exec)
         .with_function("skbd_read", [PTR], [PTR], grant.clone(), skbd_read)
+        .with_function("skbd_wait", [PTR], [PTR], grant.clone(), skbd_wait)
         .with_function("skbd_env", [PTR], [PTR], grant, skbd_env)
-        .build()
-        .with_context(|| format!("loading {}", grant::shown(&dir.join("plugin.wasm"))))?;
-    Ok(Loaded { manifest, dir: dir.to_path_buf(), plugin })
+        .build()?;
+    Ok(Loaded { manifest, plugin })
 }
 
 /// The manifest in a plugin's directory, whether or not the board can load it.
@@ -326,8 +373,8 @@ impl Loaded {
             bail!("the {name} plugin declares a capability and has no `{function}` function for it");
         }
         let request = serde_json::to_string(request)?;
-        let answer: String =
-            self.plugin.call(function, request.as_str()).with_context(|| format!("{name}: {function}"))?;
+        // The plugin's own words are the error. Whoever reports it names the plugin.
+        let answer: String = self.plugin.call(function, request.as_str())?;
         serde_json::from_str(&answer)
             .with_context(|| format!("{name}: {function} answered with something that is not its answer"))
     }
@@ -349,6 +396,18 @@ impl Provider for Loaded {
 
     fn fetch(&mut self, refs: &[String]) -> Result<Scanned> {
         self.ask(self.source(), "fetch", &json!({ "refs": refs }))
+    }
+
+    /// A plugin that only knows its own items leaves the function out.
+    fn for_task(&mut self, items: &[Ref]) -> Result<Scanned> {
+        if self.plugin.function_exists("for_task") {
+            return self.ask(self.source(), "for_task", &json!({ "items": items }));
+        }
+        let prefix =
+            self.manifest.ids.as_ref().map(|ids| format!("{}:", ids.prefix.to_lowercase())).unwrap_or_default();
+        let own: Vec<String> =
+            items.iter().map(|item| item.r#ref.clone()).filter(|r| r.to_lowercase().starts_with(&prefix)).collect();
+        if own.is_empty() { Ok(Scanned::default()) } else { self.fetch(&own) }
     }
 
     /// A plugin with nothing more to read leaves the function out.

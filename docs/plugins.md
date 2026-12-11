@@ -169,7 +169,7 @@ pub fn sweep(Json(scope): Json<Scope>) -> FnResult<Json<Scanned>> {
 | `env(name)`                 | `env`   | gives an environment variable, when it is set                  |
 | `extism_pdk::http::request` | `hosts` | makes an HTTP request                                          |
 
-Any language with an Extism plugin kit works. The module imports `skbd_exec`, `skbd_read` and `skbd_env` from the `extism:host/user` namespace. `skbd_exec` and `skbd_read` take a JSON request and return JSON, and a refusal comes back as `{ "refused": "why" }`.
+Any language with an Extism plugin kit works. The module imports `skbd_exec`, `skbd_read`, `skbd_env` and `skbd_wait` from the `extism:host/user` namespace. `skbd_wait` takes a number of milliseconds as text and returns after that long, up to thirty seconds, because a plugin cannot sleep on its own. `skbd_exec` and `skbd_read` take a JSON request and return JSON, and a refusal comes back as `{ "refused": "why" }`.
 
 ## When a plugin fails
 

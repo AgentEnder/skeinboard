@@ -64,7 +64,8 @@ mod tests {
         .into_iter()
         .map(|(r, text)| (r.to_string(), text.to_string()))
         .collect();
-        let found = candidates(&texts, &manifests());
+        let linear = skbd_plugin_linear::manifest();
+        let found = candidates(&texts, &[manifests()[0], &linear]);
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
         // A provider's own ids in its own text are its own business, and a repeat is one link.
         assert_eq!(

@@ -8,8 +8,10 @@ use serde_json::{Value, json};
 use super::Env;
 use super::feedback::refresh_feedback;
 use super::gh::Gh;
+use super::gh::first_line;
 use super::github::{fold_refetch, mark_asks, mark_held, mark_optional, mark_threads, parse_github, refetch_query};
-use super::linear::{linear_for_task, ticket_key};
+use super::linear::ticket_key;
+use skbd_plugin_api::{Scanned, UNRESOLVED};
 use skbd_store::model::{Front, Ref};
 use skbd_store::reconcile::{HANDED_NOTE, merge_refs_naming};
 use skbd_store::refs::same_ref;
@@ -252,6 +254,26 @@ fn told(head: String, notes: &[String]) -> String {
     std::iter::once(head).chain(notes.iter().map(|n| format!("  ! {n}"))).collect::<Vec<_>>().join("\n")
 }
 
+/// What Linear holds for one task, and why it could not say, if it could not.
+fn linear_for_task(env: &Env, refs: &[Ref], skip: bool) -> Result<(Scanned, Option<String>)> {
+    if skip {
+        return Ok((Scanned::default(), Some("linear skipped (--no-linear)".to_string())));
+    }
+    let mut loaded = env.plugins.loaded.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(linear) = loaded.iter_mut().find(|plugin| plugin.manifest().name == "linear") else {
+        return Ok((Scanned::default(), None));
+    };
+    match linear.for_task(refs) {
+        Ok(mut found) => {
+            let notes: Vec<String> = found.notes.drain(..).collect();
+            Ok((found, (!notes.is_empty()).then(|| format!("linear {}", notes.join(", ")))))
+        }
+        Err(err) if format!("{err:#}").contains(UNRESOLVED) => Err(err),
+        // A Linear outage should not cost the GitHub half of the refetch.
+        Err(err) => Ok((Scanned::default(), Some(format!("linear skipped: {}", first_line(&format!("{err:#}")))))),
+    }
+}
+
 /// Bring one task up to date from GitHub and Linear.
 ///
 /// It refreshes the refs the task holds, picks up PRs GitHub now links to its
@@ -341,10 +363,10 @@ pub fn refetch_task(env: &Env, gh: &mut Gh, id: &str, no_linear: bool) -> Result
     let_go(&mut front);
     for t in &tickets {
         let key = ticket_key(&t.r#ref);
-        if let Some(text) = lin.texts.get(&key).filter(|text| !text.is_empty()) {
+        if let Some(text) = lin.texts.get(&t.r#ref).filter(|text| !text.is_empty()) {
             env.store.write_ticket_text(&key, text)?;
         }
-        if let Some(comments) = lin.comments.get(&key) {
+        if let Some(comments) = lin.comments.get(&t.r#ref) {
             env.store.write_ticket_comments(&key, comments)?;
         }
     }

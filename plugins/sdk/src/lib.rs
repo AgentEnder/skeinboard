@@ -17,6 +17,7 @@ extern "ExtismHost" {
     fn skbd_exec(request: String) -> String;
     fn skbd_read(request: String) -> String;
     fn skbd_env(name: String) -> String;
+    fn skbd_wait(milliseconds: String) -> String;
 }
 
 /// A program that ran to its end.
@@ -64,4 +65,10 @@ pub fn read_part(path: &str, offset: i64, length: Option<u64>) -> Result<Part, E
 /// An environment variable the manifest lists under `env`, when it is set.
 pub fn env(name: &str) -> Option<String> {
     unsafe { skbd_env(name.to_string()) }.ok().filter(|value| !value.is_empty())
+}
+
+/// Wait before trying something again. A plugin cannot sleep on its own, and
+/// the board ends one wait after thirty seconds.
+pub fn wait(milliseconds: u64) {
+    let _ = unsafe { skbd_wait(milliseconds.to_string()) };
 }

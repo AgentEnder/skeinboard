@@ -38,23 +38,16 @@ pub use apply::{
     agent_outlived, carry_claim, changed_front, follow_moves, implied_status, let_go, merge_scanned, named,
     rebase_landed, reclaim, refetch_task, title_of,
 };
-pub use feedback::{feedback_query, github_feedback, linear_feedback, refresh_feedback};
+pub use feedback::{feedback_query, github_feedback, refresh_feedback};
 pub use gh::{Allowance, Failed, Failure, Gh, Output, evidence, failure, parse_answer, priced};
 pub use github::{
     CI_STATE, Ci, ReviewTiming, awaits_approval, ci_of, failed_already, fetch_refs, fold_refetch, mark_asks, mark_held,
     mark_optional, mark_threads, my_review_at, only_replaced, open_threads, optional_failures, parse_github, pr_item,
     refetch_query, review_timing, scan_github, strays, threads_resolved,
 };
-pub use linear::{
-    LINEAR_QUERY, LinearScan, LinearToken, Rechecked, authorization, comments_text, fold_tickets, linear_for_task,
-    linear_graphql, linear_graphql_at, linear_recheck_query, linear_strays, linear_task_query, linear_token,
-    only_related, parse_linear, recheck_linear, scan_linear,
-};
-pub use providers::{Github, Linear};
-pub use skbd_plugin_api::{Capability, Manifest, Provider, Scanned, Scope};
-
-/// One GraphQL call to Linear. It takes the token, the query and its variables.
-pub type LinearCall = Box<dyn Fn(&str, &str, &Value) -> Result<Value>>;
+pub use linear::strays_of;
+pub use providers::Github;
+pub use skbd_plugin_api::{Capability, Manifest, Provider, Scanned, Scope, UNRESOLVED};
 
 /// Ends the agents of finished tasks in a store and answers with notes for the report.
 pub type AgentSweep = Box<dyn Fn(&Store) -> Vec<String>>;
@@ -80,9 +73,6 @@ pub struct Env {
     pub org: Option<String>,
     pub gh_limit: i64,
     pub linear_limit: i64,
-    /// The value of `LINEAR_TOKEN`, as the environment gave it.
-    pub linear_token: Option<String>,
-    pub linear: LinearCall,
     /// Where repos are checked out. `None` reads the settings when worktrees are swept.
     pub repos: Option<Repos>,
     /// How long the first retry of a gateway error waits.
@@ -101,7 +91,15 @@ pub struct Plugins {
 impl Plugins {
     /// Every installed plugin that reports items. They sit in `plugins` beside the settings file.
     pub fn installed() -> Self {
-        let (loaded, mut failed) = skbd_plugins::load_all(&config::dir().join("plugins"), &config::home_dir());
+        let home = config::home_dir();
+        let (mut loaded, mut failed) = (Vec::new(), Vec::new());
+        match skbd_plugins::built_in(&home, &Default::default()) {
+            Ok(built_in) => loaded.extend(built_in),
+            Err(err) => failed.push(format!("{err:#}")),
+        }
+        let (installed, broken) = skbd_plugins::load_all(&config::dir().join("plugins"), &home);
+        loaded.extend(installed);
+        failed.extend(broken);
         let reports = |manifest: &Manifest| manifest.can(Capability::Changes) || manifest.can(Capability::Issues);
         // Two providers under one prefix could each rewrite what the other said.
         let prefix_of =
@@ -135,8 +133,6 @@ impl Env {
             org: config::text("github.org").filter(|org| !org.is_empty()),
             gh_limit: limit("github.limit"),
             linear_limit: limit("linear.limit"),
-            linear_token: std::env::var("LINEAR_TOKEN").ok(),
-            linear: Box::new(linear_graphql),
             repos: None,
             retry: Duration::from_secs(3),
             hooks,
@@ -298,86 +294,49 @@ fn keys(items: &[Ref]) -> Vec<String> {
     items.iter().map(|i| i.r#ref.clone()).collect()
 }
 
-/// What Linear says is yours, with the tickets that left its sweep looked up by name.
-fn sweep_linear(env: &Env, no_linear: bool, notes: &mut Vec<String>) -> Result<Scanned> {
-    if no_linear {
-        notes.push("linear skipped (--no-linear)".to_string());
-        return Ok(Scanned::default());
-    }
-    let token = match linear_token(env.linear_token.as_deref()) {
-        LinearToken::Present(token) => token,
-        // Never route around this. A broken wrap that silently degrades stays
-        // broken for weeks, and the board looks complete the whole time.
-        LinearToken::Unresolved => bail!(linear::UNRESOLVED),
-        LinearToken::Absent => {
-            notes.push("linear skipped: LINEAR_TOKEN not set, so tickets are missing".to_string());
-            return Ok(Scanned::default());
-        }
-    };
-    // A Linear outage or a rejected token should not cost the GitHub half of
-    // the sweep. It is reported on every run until it works.
-    let mut linear = Linear { env, token: &token };
-    let scope = Scope { org: None, limit: env.linear_limit };
-    let swept = match linear.sweep(&scope) {
-        Ok(swept) => swept,
-        Err(err) => {
-            notes.push(format!("linear skipped: {err}"));
-            return Ok(Scanned::default());
-        }
-    };
-    // Only a sweep that answered can say which tickets it left out.
-    let left = linear_strays(&env.store.list(false), &keys(&swept.items));
-    match linear.fetch(&left) {
-        Ok(mut caught) => {
-            if !left.is_empty() {
-                let unread: String = caught.notes.drain(..).map(|note| format!(", {note}")).collect();
-                notes.push(format!("rechecked {} linear ticket(s) that left the sweep's scope{unread}", left.len()));
-            }
-            // The sweep's own answer wins where both saw a ticket.
-            caught.items.extend(swept.items);
-            caught.edges.extend(swept.edges);
-            caught.texts.extend(swept.texts);
-            Ok(caught)
-        }
-        Err(err) => {
-            notes.push(format!("linear recheck skipped: {err}"));
-            Ok(swept)
-        }
-    }
-}
-
 /// What each plugin says is yours, with what left its sweep looked up by name.
 ///
 /// A plugin answers only for its own ids. An item under another provider's
-/// prefix is dropped, so a plugin cannot rewrite what GitHub or Linear said.
-/// A plugin that fails costs its own items and nothing else.
-fn sweep_plugins(env: &Env, live: &[Record], notes: &mut Vec<String>) -> (Scanned, Vec<Manifest>) {
+/// prefix is dropped, so a plugin cannot rewrite what GitHub said. A plugin
+/// that fails costs its own items and nothing else, and it is reported on
+/// every run until it works. An unresolved credential is the exception and
+/// stops the sweep. Routing around one leaves a broken setup broken for
+/// weeks while the board looks complete.
+fn sweep_plugins(env: &Env, no_linear: bool, notes: &mut Vec<String>) -> Result<(Scanned, Vec<Manifest>)> {
     notes.extend(env.plugins.failed.iter().cloned());
+    let held = env.store.list(false);
     let (mut all, mut manifests) = (Scanned::default(), Vec::new());
     let mut loaded = env.plugins.loaded.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     for plugin in loaded.iter_mut() {
         let manifest = plugin.manifest().clone();
+        manifests.push(manifest.clone());
         let name = &manifest.name;
         let Some(prefix) = manifest.ids.as_ref().map(|ids| format!("{}:", ids.prefix.to_lowercase())) else { continue };
         let own = |r: &str| r.to_lowercase().starts_with(&prefix);
-        let mut swept = match plugin.sweep(&Scope { org: None, limit: env.gh_limit }) {
+        if no_linear && name == "linear" {
+            notes.push("linear skipped (--no-linear)".to_string());
+            continue;
+        }
+        let limit = if name == "linear" { env.linear_limit } else { env.gh_limit };
+        let mut swept = match plugin.sweep(&Scope { org: None, limit }) {
             Ok(swept) => swept,
             Err(err) => {
-                notes.push(format!("{name} skipped: {}", first_line(&format!("{err:#}"))));
+                let said = format!("{err:#}");
+                if said.contains(UNRESOLVED) {
+                    bail!(said);
+                }
+                notes.push(format!("{name} skipped: {}", first_line(&said)));
                 continue;
             }
         };
-        let seen: HashSet<String> = swept.items.iter().map(|item| item.r#ref.to_lowercase()).collect();
-        let mut left: Vec<String> = Vec::new();
-        for r in live.iter().filter_map(|rec| rec.front.as_ref()).flat_map(|front| &front.refs) {
-            if own(&r.r#ref) && !seen.contains(&r.r#ref.to_lowercase()) && !left.contains(&r.r#ref) {
-                left.push(r.r#ref.clone());
-            }
-        }
+        // Only a sweep that answered can say which items it left out.
+        let left = strays_of(&held, &keys(&swept.items), &prefix);
         if !left.is_empty() {
             match plugin.fetch(&left) {
                 // The sweep's own answer wins where both saw an item.
                 Ok(mut caught) => {
+                    let unread: String = caught.notes.drain(..).map(|note| format!(", {note}")).collect();
+                    notes.push(format!("rechecked {} {name} item(s) that left the sweep's scope{unread}", left.len()));
                     caught.absorb(swept);
                     swept = caught;
                 }
@@ -387,18 +346,15 @@ fn sweep_plugins(env: &Env, live: &[Record], notes: &mut Vec<String>) -> (Scanne
         let had = swept.items.len();
         swept.items.retain(|item| own(&item.r#ref));
         if swept.items.len() < had {
-            notes.push(format!(
-                "{name} answered with {} item(s) that are not its own, which were dropped",
-                had - swept.items.len()
-            ));
+            let dropped = had - swept.items.len();
+            notes.push(format!("{name} answered with {dropped} item(s) that are not its own, which were dropped"));
         }
         swept.edges.retain(|(a, b)| own(a) || own(b));
         swept.texts.retain(|r, _| own(r));
         notes.extend(swept.notes.drain(..).map(|note| format!("{name}: {note}")));
         all.absorb(swept);
-        manifests.push(manifest);
     }
-    (all, manifests)
+    Ok((all, manifests))
 }
 
 /// Sweep everything of yours and fold it into the store.
@@ -408,7 +364,14 @@ fn sweep(env: &Env, gh: &mut Gh, f: &Flags) -> Result<String> {
     let mut notes: Vec<String> = Vec::new();
     let scope = Scope { org: env.org.clone(), limit: env.gh_limit };
     let github = Github::on(gh).sweep(&scope)?;
-    let lin = sweep_linear(env, no_linear, &mut notes)?;
+    let (extra, plugin_manifests) = sweep_plugins(env, no_linear, &mut notes)?;
+    let tickets: Vec<Ref> = extra.items.iter().filter(|item| item.is_linear()).cloned().collect();
+    let ticket_texts: Vec<(String, String)> = extra
+        .texts
+        .iter()
+        .filter(|(named, _)| linear::is_ticket_ref(named))
+        .map(|(r, text)| (r.clone(), text.clone()))
+        .collect();
 
     // Catch up anything that left the sweep's scope since it was last seen.
     // A task found not reproducible stays yours until its issue closes, so its
@@ -425,16 +388,14 @@ fn sweep(env: &Env, gh: &mut Gh, f: &Flags) -> Result<String> {
         notes.push(format!("rechecked {} ref(s) that left the sweep's scope", left.len()));
     }
 
-    let (extra, plugin_manifests) = sweep_plugins(env, &live, &mut notes);
-
-    let (github_count, linear_count, plugin_count) = (github.items.len(), lin.items.len(), extra.items.len());
+    let (github_count, linear_count) = (github.items.len(), tickets.len());
+    let plugin_count = extra.items.len() - linear_count;
     // A link you split by hand is not followed again.
     let split = env.store.apart();
     let mut edges: Vec<(String, String)> = caught
         .edges
         .into_iter()
         .chain(github.edges)
-        .chain(lin.edges.iter().cloned())
         .chain(extra.edges)
         .filter(|(a, b)| !kept_apart(&split, a, b))
         .collect();
@@ -445,7 +406,7 @@ fn sweep(env: &Env, gh: &mut Gh, f: &Flags) -> Result<String> {
     // Later entries win, so the sweep's own answer replaces a recheck's.
     let mut by_ref: Vec<Ref> = Vec::new();
     let mut place: HashMap<String, usize> = HashMap::new();
-    for it in caught.items.into_iter().chain(github.items).chain(lin.items.iter().cloned()).chain(extra.items) {
+    for it in caught.items.into_iter().chain(github.items).chain(extra.items) {
         match place.get(&it.r#ref.to_lowercase()) {
             Some(at) => by_ref[*at] = it,
             None => {
@@ -505,7 +466,7 @@ fn sweep(env: &Env, gh: &mut Gh, f: &Flags) -> Result<String> {
 
     let mut existing = env.store.list(true);
     for rec in &mut existing {
-        let Some(front) = rec.front.as_ref().and_then(|front| follow_moves(front, &lin.items)) else { continue };
+        let Some(front) = rec.front.as_ref().and_then(|front| follow_moves(front, &tickets)) else { continue };
         if !dry_run {
             env.store.write(&rec.id, &front, &rec.body)?;
         }
@@ -529,7 +490,7 @@ fn sweep(env: &Env, gh: &mut Gh, f: &Flags) -> Result<String> {
     }
 
     // What a worker's brief quotes. Written only when the text changed.
-    for (named, text) in &lin.texts {
+    for (named, text) in &ticket_texts {
         env.store.write_ticket_text(&linear::ticket_key(named), text)?;
     }
 

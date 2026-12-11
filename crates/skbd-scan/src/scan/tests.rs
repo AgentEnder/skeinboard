@@ -25,7 +25,38 @@ struct Fixture {
     env: Env,
 }
 
+/// Linear as the plugin reaches it, answering from a test.
+struct Canned {
+    token: Option<String>,
+    call: LinearCall,
+}
+
+type LinearCall = Box<dyn Fn(&str, &str, &Value) -> Result<Value>>;
+
+// SAFETY: a test runs its fixture on one thread, and the provider never leaves it.
+unsafe impl Send for Canned {}
+
+impl skbd_plugin_linear::Host for Canned {
+    fn env(&self, name: &str) -> Option<String> {
+        self.token.clone().filter(|_| name == "LINEAR_TOKEN")
+    }
+
+    fn post(&self, _url: &str, authorization: &str, body: &str) -> Result<(u16, String)> {
+        let sent: Value = serde_json::from_str(body)?;
+        let answer = (self.call)(authorization, sent["query"].as_str().unwrap_or_default(), &sent["variables"])?;
+        Ok((200, answer.to_string()))
+    }
+}
+
 impl Fixture {
+    /// Put the Linear plugin in the sweep, with this token and these answers.
+    fn linear(&self, token: Option<&str>, call: impl Fn(&str, &str, &Value) -> Result<Value> + 'static) {
+        let host = Canned { token: token.map(str::to_string), call: Box::new(call) };
+        let mut loaded = self.env.plugins.loaded.lock().unwrap();
+        loaded.retain(|plugin| plugin.manifest().name != "linear");
+        loaded.insert(0, Box::new(skbd_plugin_linear::Linear::new(host)));
+    }
+
     fn run(&self, args: &[&str]) -> Outcome {
         run_in(&self.env, &strings(args))
     }
@@ -83,14 +114,14 @@ fn fixture(routes: &[(&str, Answer)]) -> Fixture {
         org: None,
         gh_limit: 100,
         linear_limit: 100,
-        linear_token: None,
-        linear: Box::new(|_, _, _| panic!("linear is not asked without a token")),
         repos: Some(Repos::default()),
         retry: Duration::from_millis(1),
         hooks: Hooks::none(),
         plugins: Plugins::default(),
     };
-    Fixture { _tmp: tmp, dir, env }
+    let fx = Fixture { _tmp: tmp, dir, env };
+    fx.linear(None, |_, _, _| panic!("linear is not asked without a token"));
+    fx
 }
 
 fn priced_data(data: Value) -> Value {
@@ -141,7 +172,7 @@ fn task(id: &str, status: &str, created: &str, refs: Vec<Ref>) -> Front {
 
 #[test]
 fn end_to_end_a_ticket_two_issues_and_a_pr_become_one_task() {
-    let (gh, lin) = (parse_github(&gh_fixture()), parse_linear(&lin_fixture()));
+    let (gh, lin) = (parse_github(&gh_fixture()), skbd_plugin_linear::parse(&lin_fixture()));
     let items: Vec<Ref> = gh.items.into_iter().chain(lin.items).collect();
     let edges: Vec<(String, String)> = gh.edges.into_iter().chain(lin.edges).collect();
     assert_eq!(group_work(&items, &edges, &[]).len(), 1, "three refs, one piece of work");
@@ -303,8 +334,8 @@ fn a_gh_failure_names_its_step_and_what_gh_said() {
 
 #[test]
 fn an_unresolved_token_stops_the_sweep() {
-    let mut fx = fixture(&[("issues: search", swept(vec![], vec![]))]);
-    fx.env.linear_token = Some("secret://op/linear".into());
+    let fx = fixture(&[("issues: search", swept(vec![], vec![]))]);
+    fx.linear(Some("secret://op/linear"), |_, _, _| panic!("an unresolved token is never sent"));
     let out = fx.run(&[]);
     assert_eq!(out.code, 1);
     assert_eq!(out.stderr, "skbd scan: LINEAR_TOKEN is an unresolved secret:// ref — run this under `secreq wrap`\n");
@@ -330,11 +361,10 @@ fn ticket(key: &str, pr: Option<u32>) -> Value {
 
 #[test]
 fn a_ticket_joins_the_pr_linear_attached_to_it() {
-    let mut fx = fixture(&[("issues: search", swept(vec![issue_node(1)], vec![pr_node(2, "me", Some(1))]))]);
+    let fx = fixture(&[("issues: search", swept(vec![issue_node(1)], vec![pr_node(2, "me", Some(1))]))]);
     let asked: Rc<RefCell<Vec<String>>> = Rc::default();
     let seen = Rc::clone(&asked);
-    fx.env.linear_token = Some("lin_api_secret".into());
-    fx.env.linear = Box::new(move |token, query, variables| {
+    fx.linear(Some("lin_api_secret"), move |token, query, variables| {
         assert_eq!(token, "lin_api_secret");
         seen.borrow_mut().push(format!("{query} {variables}"));
         if query.contains("assignedIssues") {
@@ -368,9 +398,8 @@ fn a_ticket_joins_the_pr_linear_attached_to_it() {
 
 #[test]
 fn a_linear_outage_does_not_cost_the_github_half() {
-    let mut fx = fixture(&[("issues: search", swept(vec![issue_node(1)], vec![]))]);
-    fx.env.linear_token = Some("lin_api_secret".into());
-    fx.env.linear = Box::new(|_, _, _| anyhow::bail!("linear HTTP 503"));
+    let fx = fixture(&[("issues: search", swept(vec![issue_node(1)], vec![]))]);
+    fx.linear(Some("lin_api_secret"), |_, _, _| anyhow::bail!("linear HTTP 503"));
     let out = fx.run(&["--no-cleanup"]);
     assert!(out.stdout.contains("  ! linear skipped: linear HTTP 503\n"), "{}", out.stdout);
     assert_eq!(fx.front("t-o-r-1").status, "triaged");
@@ -451,9 +480,8 @@ fn a_refetch_picks_up_the_ticket_that_attaches_the_tasks_pr() {
     let mut open = pr_node(2, "me", None);
     open["__typename"] = json!("PullRequest");
     let answer = json!({ "data": { "viewer": { "login": "me" }, "r0": { "issueOrPullRequest": open } } });
-    let mut fx = fixture(&[("issueOrPullRequest", Answer::Prints(answer))]);
-    fx.env.linear_token = Some("lin_api_secret".into());
-    fx.env.linear = Box::new(|_, query, _| {
+    let fx = fixture(&[("issueOrPullRequest", Answer::Prints(answer))]);
+    fx.linear(Some("lin_api_secret"), |_, query, _| {
         if !query.contains("attachmentsForURL(url: \"https://github.com/o/r/pull/2\"") {
             return Ok(json!({ "data": {} }));
         }

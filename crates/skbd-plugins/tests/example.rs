@@ -139,3 +139,80 @@ fn the_starter_a_scaffold_copies_builds_and_reports_issues_from_its_file() {
     assert_eq!(swept.texts["starter:STARTER-1"], "soon");
     assert_eq!(plugin.fetch(&["starter:STARTER-2".to_string()]).unwrap().items[0].state.as_deref(), Some("closed"));
 }
+
+/// A server that answers every request with one body and hands back what it was sent.
+fn serve(answer: &'static str) -> (String, std::sync::mpsc::Receiver<String>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}/graphql", listener.local_addr().unwrap());
+    let (seen, sent) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 4096];
+            // Read until the body the headers promise has arrived.
+            loop {
+                let n = stream.read(&mut chunk).unwrap_or(0);
+                request.extend_from_slice(&chunk[..n]);
+                let text = String::from_utf8_lossy(&request).to_lowercase();
+                let Some(head) = text.find("\r\n\r\n") else { continue };
+                let length = text[..head]
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .and_then(|n| n.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                if n == 0 || request.len() >= head + 4 + length {
+                    break;
+                }
+            }
+            seen.send(String::from_utf8_lossy(&request).into_owned()).ok();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                answer.len()
+            );
+            stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(answer.as_bytes())).ok();
+        }
+    });
+    (at, sent)
+}
+
+#[test]
+fn the_built_in_linear_plugin_asks_linear_with_the_token_and_reads_its_tickets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (endpoint, sent) = serve(
+        r#"{"data":{"viewer":{"assignedIssues":{"nodes":[{
+            "identifier":"NXC-12","title":"Fix the gate","url":"https://linear.app/acme/issue/NXC-12/fix-the-gate",
+            "state":{"name":"In Progress","type":"started"},"description":"It drags.",
+            "attachments":{"nodes":[{"url":"https://github.com/acme/shop/pull/7","sourceType":"github"}]}
+        }]}}}}"#,
+    );
+    // The shipped manifest reaches only Linear, so the test's copy names its own server.
+    let manifest = std::fs::read_to_string(repo().join("plugins/linear/plugin.json"))
+        .unwrap()
+        .replace("api.linear.app", "127.0.0.1");
+    let dir = installed_from("linear", tmp.path(), &manifest);
+    let setup = skbd_plugins::Setup {
+        config: [("endpoint".to_string(), endpoint)].into_iter().collect(),
+        ..Default::default()
+    };
+    let mut plugin = skbd_plugins::load_with(&dir, tmp.path(), &setup).unwrap();
+
+    // SAFETY: no other test in this file reads or writes this variable.
+    unsafe { std::env::remove_var("LINEAR_TOKEN") };
+    let absent = plugin.sweep(&Scope { org: None, limit: 50 }).unwrap_err();
+    assert_eq!(format!("{absent:#}"), "LINEAR_TOKEN not set, so tickets are missing");
+
+    unsafe { std::env::set_var("LINEAR_TOKEN", "lin_api_secret") };
+    let swept = plugin.sweep(&Scope { org: None, limit: 50 }).unwrap();
+    assert_eq!(swept.items[0].r#ref, "linear:NXC-12");
+    assert_eq!(swept.items[0].state_type.as_deref(), Some("started"));
+    assert_eq!(swept.edges, [("linear:NXC-12".to_string(), "github:acme/shop#7".to_string())]);
+    assert_eq!(swept.texts["linear:NXC-12"], "It drags.");
+    let request = sent.recv().unwrap().to_lowercase();
+    assert!(request.contains("authorization: lin_api_secret"), "{request}");
+    assert!(request.contains("assignedissues") && request.contains("\"n\":50"), "{request}");
+
+    // The board holds the built-in copy, which reaches only Linear's own host.
+    let built_in = skbd_plugins::built_in(tmp.path(), &Default::default()).unwrap();
+    assert_eq!(built_in[0].manifest.permissions.hosts, ["api.linear.app"]);
+}

@@ -330,6 +330,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "skbd-plugin-linear"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "extism-pdk",
+ "serde",
+ "serde_json",
+ "skbd-plugin-api",
+ "skbd-plugin-sdk",
+]
+
+[[package]]
 name = "skbd-plugin-sdk"
 version = "0.1.0"
 dependencies = [

@@ -96,6 +96,11 @@ pub struct Manifest {
 /// The version of the contract in this crate.
 pub const API: u32 = 1;
 
+/// What a provider's error says when a credential is a `secret://` ref that was
+/// never resolved. A sweep stops on it, because skipping the provider would hide
+/// a broken setup behind a board that looks complete.
+pub const UNRESOLVED: &str = "unresolved secret:// ref";
+
 impl Manifest {
     pub fn can(&self, capability: Capability) -> bool {
         self.capabilities.contains(&capability)
@@ -147,6 +152,10 @@ pub struct Scanned {
     /// and to quote in a brief. It is kept out of the item, which becomes frontmatter.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub texts: BTreeMap<String, String>,
+    /// What was said on an item, as one text by its ref, when the answer read it.
+    /// An item that was read has an entry even when nobody has commented.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub comments: BTreeMap<String, String>,
     /// Things the person should know about this answer, such as a part that was skipped.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -163,6 +172,7 @@ impl Scanned {
         }
         self.edges.extend(later.edges);
         self.texts.extend(later.texts);
+        self.comments.extend(later.comments);
         self.notes.extend(later.notes);
     }
 }
@@ -267,6 +277,18 @@ pub trait Provider {
     /// in. The board asks for an item that left a sweep's scope and for one a
     /// link names.
     fn fetch(&mut self, refs: &[String]) -> Result<Scanned>;
+
+    /// Everything the provider holds for one task, given all of the task's
+    /// items. A provider that records links to other providers' items looks
+    /// those up here too, which is how a task finds a ticket its PR is
+    /// attached to. Without more to say, it is a fetch of the provider's own.
+    fn for_task(&mut self, items: &[Ref]) -> Result<Scanned> {
+        let prefix =
+            self.manifest().ids.as_ref().map(|ids| format!("{}:", ids.prefix.to_lowercase())).unwrap_or_default();
+        let own: Vec<String> =
+            items.iter().map(|item| item.r#ref.clone()).filter(|r| r.to_lowercase().starts_with(&prefix)).collect();
+        self.fetch(&own)
+    }
 
     /// Fill in what a sweep and a fetch leave out because it costs more to
     /// read, such as whether a change's CI is held. The board calls this once

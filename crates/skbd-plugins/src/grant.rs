@@ -1,6 +1,7 @@
 //! What a plugin may reach, decided from its manifest. Every host function
 //! asks here first, and a plugin gets nothing its manifest did not name.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use skbd_plugin_api::Permissions;
@@ -11,16 +12,21 @@ pub struct Grant {
     pub plugin: String,
     pub permissions: Permissions,
     pub home: PathBuf,
+    /// The program the board's settings choose for a name a manifest lists.
+    pub programs: BTreeMap<String, String>,
 }
 
 impl Grant {
     /// The program to run for a name the plugin gave, or why it may not.
     /// Only a bare name the manifest lists is run, so a plugin cannot reach a
-    /// program by its path.
+    /// program by its path. The board's settings may say which program that
+    /// name stands for, and the plugin never sees or chooses it.
     pub fn program(&self, name: &str) -> Result<&str, String> {
         let listed = self.permissions.exec.iter().find(|allowed| allowed.as_str() == name);
         match listed {
-            Some(allowed) if !name.is_empty() && !name.contains(['/', '\\']) => Ok(allowed),
+            Some(allowed) if !name.is_empty() && !name.contains(['/', '\\']) => {
+                Ok(self.programs.get(name).unwrap_or(allowed))
+            }
             _ => Err(format!("{} may not run {name:?}: its manifest does not list it under exec", self.plugin)),
         }
     }
@@ -60,7 +66,7 @@ mod tests {
     use super::*;
 
     fn grant(home: &Path, permissions: Permissions) -> Grant {
-        Grant { plugin: "p".into(), permissions, home: home.to_path_buf() }
+        Grant { plugin: "p".into(), permissions, home: home.to_path_buf(), programs: BTreeMap::new() }
     }
 
     #[test]
@@ -104,5 +110,18 @@ mod tests {
         let g = grant(tmp.path(), Permissions { env: vec!["PATH".into()], ..Permissions::default() });
         assert!(g.env("PATH").is_some());
         assert_eq!(g.env("HOME"), None);
+    }
+
+    #[test]
+    fn the_boards_settings_choose_the_program_behind_a_listed_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let listed = Permissions { exec: vec!["gh".into()], ..Permissions::default() };
+        let mut grant = grant(tmp.path(), listed);
+        assert_eq!(grant.program("gh"), Ok("gh"));
+        grant.programs.insert("gh".into(), "/opt/tools/gh".into());
+        grant.programs.insert("git".into(), "/usr/bin/git".into());
+        assert_eq!(grant.program("gh"), Ok("/opt/tools/gh"), "the setting says which program a listed name runs");
+        assert!(grant.program("git").is_err(), "a setting does not list a program the manifest left out");
+        assert!(grant.program("/opt/tools/gh").is_err(), "the plugin still cannot name a path");
     }
 }

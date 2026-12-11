@@ -10,8 +10,8 @@ use skbd_plugin_api::{Heard, Provider};
 use super::Env;
 use super::gh::{Gh, first_line, parse_answer};
 use super::github::GH_REF;
-use super::linear::{LinearToken, comments_text, is_ticket_ref, linear_token, ticket_key};
-use super::providers::{Github, Linear};
+use super::linear::{is_ticket_ref, ticket_key};
+use super::providers::Github;
 use skbd_store::model::{Extra, Front, Ref};
 use skbd_store::store::{FeedbackItem, feedback_sources};
 
@@ -105,22 +105,6 @@ pub fn github_feedback(node: &Value, viewer: Option<&str>) -> Vec<FeedbackItem> 
     items
 }
 
-/// What other people said on one Linear ticket.
-pub fn linear_feedback(nodes: &[Value]) -> Vec<FeedbackItem> {
-    nodes
-        .iter()
-        .filter_map(|c| {
-            let body = written(&c["body"])?;
-            let dated = c["createdAt"].as_str().is_some_and(|at| !at.is_empty());
-            if !dated || c["user"]["isMe"].as_bool() == Some(true) {
-                return None;
-            }
-            let author = c["user"]["name"].as_str().unwrap_or("an integration");
-            Some(item("comment", author, &c["createdAt"], &c["url"], body))
-        })
-        .collect()
-}
-
 /// A ref whose feedback is read again, and the `updatedAt` it is read at.
 struct Wanted {
     r: Ref,
@@ -167,14 +151,23 @@ pub fn refresh_feedback(
         }
     }
 
-    let tickets: Vec<&Wanted> = want.iter().map(|(_, w)| w).filter(|w| is_ticket_ref(&w.r.r#ref)).collect();
-    let token = if no_linear { LinearToken::Absent } else { linear_token(env.linear_token.as_deref()) };
-    let LinearToken::Present(token) = token else { return notes };
-    let mut linear = Linear { env, token: &token };
-    for batch in tickets.chunks(25) {
-        let heard = linear.heard(&items(batch)).and_then(|heard| keep(env, batch, heard, &mut notes));
-        if let Err(err) = heard {
-            notes.push(format!("linear comments not read: {err}"));
+    // Each plugin is asked about its own items.
+    let mut loaded = env.plugins.loaded.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    for plugin in loaded.iter_mut() {
+        let name = plugin.manifest().name.clone();
+        let Some(prefix) = plugin.manifest().ids.as_ref().map(|ids| format!("{}:", ids.prefix.to_lowercase())) else {
+            continue;
+        };
+        if no_linear && name == "linear" {
+            continue;
+        }
+        let own: Vec<&Wanted> =
+            want.iter().map(|(key, w)| (key, w)).filter(|(key, _)| key.starts_with(&prefix)).map(|(_, w)| w).collect();
+        for batch in own.chunks(25) {
+            let heard = plugin.heard(&items(batch)).and_then(|heard| keep(env, batch, heard, &mut notes));
+            if let Err(err) = heard {
+                notes.push(format!("{name} comments not read: {}", first_line(&format!("{err:#}"))));
+            }
         }
     }
     notes
@@ -187,7 +180,7 @@ fn keep(env: &Env, batch: &[&Wanted], heard: Heard, notes: &mut Vec<String>) -> 
         if let Some(said) = heard.said.get(&w.r.r#ref) {
             env.store.write_feedback(&w.r.r#ref, w.stamp.as_deref(), said)?;
         }
-        if let Some(text) = heard.texts.get(&w.r.r#ref) {
+        if let Some(text) = heard.texts.get(&w.r.r#ref).filter(|_| is_ticket_ref(&w.r.r#ref)) {
             env.store.write_ticket_comments(&ticket_key(&w.r.r#ref), text)?;
         }
     }
@@ -210,31 +203,6 @@ pub(crate) fn hear_github(gh: &mut Gh, items: &[Ref]) -> Result<Heard> {
         if !said.is_null() {
             heard.said.insert(item.r#ref.clone(), github_feedback(said, viewer));
         }
-    }
-    Ok(heard)
-}
-
-/// What was said on some Linear tickets.
-pub(crate) fn hear_linear(env: &Env, token: &str, items: &[Ref]) -> Result<Heard> {
-    let mut heard = Heard::default();
-    let parts: Vec<String> = items
-        .iter()
-        .enumerate()
-        .map(|(n, item)| {
-            format!(
-                "  t{n}: issue(id: \"{}\") {{ comments(last: 50) {{ nodes {{ url body createdAt user {{ name isMe }} }} }} }}",
-                ticket_key(&item.r#ref)
-            )
-        })
-        .collect();
-    let json = (env.linear)(token, &format!("query {{\n{}\n}}", parts.join("\n")), &json!({}))?;
-    if let Some(first) = list(&json["errors"]).first() {
-        heard.notes.push(format!("linear comments not read: {}", first["message"].as_str().unwrap_or("undefined")));
-    }
-    for (n, item) in items.iter().enumerate() {
-        let Some(nodes) = json["data"][format!("t{n}")]["comments"]["nodes"].as_array() else { continue };
-        heard.said.insert(item.r#ref.clone(), linear_feedback(nodes));
-        heard.texts.insert(item.r#ref.clone(), comments_text(nodes));
     }
     Ok(heard)
 }
@@ -290,7 +258,7 @@ mod tests {
 
     #[test]
     fn a_ticket_keeps_what_others_wrote() {
-        let read = linear_feedback(&[
+        let read = skbd_plugin_linear::feedback(&[
             json!({ "body": "mine", "createdAt": "2026-11-01T00:00:00Z", "user": { "isMe": true } }),
             json!({ "body": "the cache key is wrong", "createdAt": "2026-11-02T00:00:00Z", "url": "l1", "user": { "name": "Ada", "isMe": false } }),
         ]);

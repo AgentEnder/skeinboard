@@ -1,11 +1,13 @@
+# A plugin outside this workspace depends on this crate by path or from git,
+# and cannot inherit from this workspace, so nothing here says `workspace = true`.
 [package]
 name = "skbd-plugin-sdk"
-version.workspace = true
-edition.workspace = true
+version = "0.1.0"
+edition = "2024"
 description = "What a Skeinboard plugin written in Rust calls to reach the machine: programs, files and the environment."
 
 [dependencies]
-extism-pdk.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-skbd-plugin-api.workspace = true
+extism-pdk = "1.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+skbd-plugin-api = { path = "../../crates/skbd-plugin-api" }

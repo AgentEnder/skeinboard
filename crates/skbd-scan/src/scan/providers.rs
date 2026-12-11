@@ -1,5 +1,5 @@
-//! GitHub and Linear as providers, in the shape a plugin has. The sweep asks
-//! them for items through [`Provider`] and for nothing else of theirs.
+//! GitHub as a provider, in the shape a plugin has. The sweep asks it for
+//! items through [`Provider`] and for nothing else of its own.
 
 use std::sync::LazyLock;
 
@@ -9,11 +9,9 @@ use skbd_plugin_api::{API, Capability, Ids, Manifest, Permissions, Provider, Sca
 use super::gh::Gh;
 use skbd_plugin_api::{Heard, Ref};
 
-use super::feedback::{hear_github, hear_linear};
+use super::feedback::hear_github;
 
 use super::github::{fetch_refs, mark_asks, mark_held, mark_optional, mark_threads, scan_github};
-use super::linear::{Rechecked, recheck_linear, scan_linear};
-use super::{Env, LinearScan};
 
 fn strings(of: &[&str]) -> Vec<String> {
     of.iter().map(|s| (*s).to_string()).collect()
@@ -38,19 +36,6 @@ static GITHUB: LazyLock<Manifest> = LazyLock::new(|| Manifest {
     }),
 });
 
-static LINEAR: LazyLock<Manifest> = LazyLock::new(|| Manifest {
-    name: "linear".to_string(),
-    version: env!("CARGO_PKG_VERSION").to_string(),
-    api: API,
-    capabilities: vec![Capability::Issues],
-    permissions: Permissions {
-        hosts: strings(&["api.linear.app"]),
-        env: strings(&["LINEAR_TOKEN"]),
-        ..Permissions::default()
-    },
-    ids: Some(Ids { prefix: "linear".to_string(), written: vec![written(r"\b[A-Z][A-Z0-9]+-\d+\b", "")] }),
-});
-
 /// GitHub, through the `gh` command line.
 pub struct Github<'a> {
     gh: &'a mut Gh,
@@ -59,8 +44,8 @@ pub struct Github<'a> {
 }
 
 /// What the built-in providers say of themselves.
-pub fn manifests() -> [&'static Manifest; 2] {
-    [&GITHUB, &LINEAR]
+pub fn manifests() -> [&'static Manifest; 1] {
+    [&GITHUB]
 }
 
 impl<'a> Github<'a> {
@@ -100,54 +85,14 @@ impl Provider for Github<'_> {
     }
 }
 
-/// Linear, through its GraphQL API.
-pub struct Linear<'a> {
-    pub env: &'a Env,
-    pub token: &'a str,
-}
-
-fn of_linear(scan: LinearScan) -> Scanned {
-    // The scan keeps a ticket's text by its key, and the board asks for it by ref.
-    let texts = scan.texts.into_iter().map(|(key, text)| (format!("linear:{key}"), text)).collect();
-    Scanned { items: scan.items, edges: scan.edges, texts, notes: Vec::new() }
-}
-
-impl Provider for Linear<'_> {
-    fn manifest(&self) -> &Manifest {
-        &LINEAR
-    }
-
-    /// The limit is the scan's own setting for Linear, which the environment holds.
-    fn sweep(&mut self, _scope: &Scope) -> Result<Scanned> {
-        scan_linear(self.env, self.token).map(of_linear)
-    }
-
-    /// A ticket Linear could not answer for is a note, because the rest are still good.
-    fn fetch(&mut self, refs: &[String]) -> Result<Scanned> {
-        let Rechecked { found, failed } = recheck_linear(self.env, self.token, refs)?;
-        let mut scanned = of_linear(found);
-        if failed > 0 {
-            scanned.notes.push(format!("{failed} could not be read"));
-        }
-        Ok(scanned)
-    }
-
-    fn heard(&mut self, items: &[Ref]) -> Result<Heard> {
-        hear_linear(self.env, self.token, items)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn the_built_in_providers_declare_themselves() {
-        for manifest in [&*GITHUB, &*LINEAR] {
-            assert_eq!(manifest.refused(), None, "{}", manifest.name);
-        }
+        assert_eq!(GITHUB.refused(), None);
         assert_eq!(GITHUB.permissions.exec, ["gh"]);
         assert!(GITHUB.permissions.hosts.is_empty(), "github goes through gh, not HTTP");
-        assert_eq!(LINEAR.permissions.hosts, ["api.linear.app"]);
     }
 }
