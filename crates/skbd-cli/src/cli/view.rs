@@ -254,11 +254,11 @@ pub(super) fn config(argv: &[String]) -> Result<()> {
             _ => "(unset)".to_string(),
         };
         let from = match row.from {
-            "env" => format!("  [{}]", row.env.unwrap_or_default()),
+            "env" => format!("  [{}]", row.env.as_deref().unwrap_or_default()),
             "fallback" => "  [fallback]".to_string(),
             _ => String::new(),
         };
-        println!("  {} {value}{from}", pad(row.key, 20));
+        println!("  {} {value}{from}", pad(&row.key, 20));
         println!("  {} {}", pad("", 20), row.about);
     }
     Ok(())

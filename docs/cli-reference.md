@@ -148,7 +148,7 @@ skbd spawn <id> [--action work|rebase|review|ask|address|fix|start] [--agent cla
 skbd spawn <id> --resume [--focus] [--dry-run]
 ```
 
-Put a Claude on it, in a tab or session of its own; a live agent of the task is sent the job, and --force starts a fresh agent beside it.
+Put a Claude on it, in a tab or session of its own; a live agent of the task is sent the job, and --force starts a fresh agent beside it; --role <name> names that agent and its tab <id>-<name>.
 
 Reopen its agent in the session it had; with none on record a fresh agent picks the task up.
 
@@ -401,19 +401,22 @@ Validate a pack and copy it in.
 skbd plugins [--json]
 ```
 
-The plugins installed, with what each provides and may reach.
+Every plugin, built in or installed, with what each provides and may reach.
 
 ## `skbd plugin`
 
 ```text
 skbd plugin create <name> [--dir <path>] [--sdk <path|git url>]
-skbd plugin add <dir> [--build] [--force]
+skbd plugin add <dir|git url> [--build] [--force] [--only <name>]
+skbd plugin on <name> | plugin off <name>
 skbd plugin remove <name>
 ```
 
 Write the source of a new plugin, in Rust, into a directory named for it; it builds as it is and reports issues from a file. --sdk builds it on the skbd-plugin-sdk crate in a directory or a git repository; without it the plugin needs no crate of Skeinboard's.
 
-Install the plugin in a directory holding plugin.json and plugin.wasm, and print what it may reach; --build compiles its Rust source first, and --force replaces one of the same name.
+Install every plugin in a folder or a git repository, each a folder holding plugin.json and plugin.wasm, and print what each may reach; --build compiles one that holds Rust source and no plugin.wasm, which runs its build scripts on this machine; --force replaces one of the same name.
+
+Turn a plugin on or off; one that is off is not loaded.
 
 Take an installed plugin out.
 

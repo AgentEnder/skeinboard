@@ -1587,6 +1587,34 @@ fn a_task_with_several_agents_is_focused_listed_and_sent_work() {
 }
 
 #[test]
+fn a_draft_shown_from_a_built_in_terminal_names_the_task_of_its_agent() {
+    let s = Sandbox::new();
+    s.work(&["new", "https://github.com/nrwl/nx/issues/41050", "--title", "write it"]);
+    let id = "t-nrwl-nx-41050";
+    let block = "agents:\n- mux:\n    driver: builtin\n    agent: t-nrwl-nx-41050\n    kind: claude\n    action: work\n    term: term-abc-1\n";
+    s.edit(id, |text| text.replacen("\nrefs:\n", &format!("\n{block}refs:\n"), 1));
+    let draft = s.path("body.md");
+    std::fs::write(&draft, "a line\n").unwrap();
+    // The draft is on file only while its agent waits, so it is read while the command runs.
+    let waiting = |dir: PathBuf| {
+        (0..100).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let kept = std::fs::read_dir(&dir).ok()?.flatten().next()?.path();
+            serde_json::from_str::<Value>(&std::fs::read_to_string(kept).ok()?).ok()
+        })
+    };
+    let args = ["preview", draft.to_str().unwrap(), "--wait", "3s"];
+    let preview = std::thread::scope(|scope| {
+        let shown = scope.spawn(|| s.bare(&[("SKBD_TERM", "term-abc-1")], &args));
+        let preview = waiting(s.store().join("previews"));
+        let shown = shown.join().unwrap();
+        assert!(shown.out.starts_with("skbd preview: status=timeout"), "{}{}", shown.out, shown.err);
+        preview.expect("the draft is on file while the agent waits")
+    });
+    assert_eq!(preview["task"], id, "so the board can show the draft beside that task");
+}
+
+#[test]
 fn a_record_in_the_old_shape_is_read_and_written_back_as_a_list() {
     let s = Sandbox::new();
     std::fs::create_dir_all(s.store().join("tasks")).unwrap();
@@ -1990,6 +2018,108 @@ fn an_agent_tells_the_agent_on_another_task() {
     assert!(run(IN_PANE_1, &["tell", "41002"]).err.contains("tell needs"));
 }
 
+/// A folder holding a plugin of a name, compiled or not.
+fn plugin_in(dir: &Path, name: &str, built: bool, more: Value) {
+    std::fs::create_dir_all(dir).unwrap();
+    let mut manifest = json!({ "name": name, "version": "1.0.0", "api": 1, "capabilities": ["agent"] });
+    manifest.as_object_mut().unwrap().extend(more.as_object().cloned().unwrap_or_default());
+    std::fs::write(dir.join("plugin.json"), manifest.to_string()).unwrap();
+    let (file, body): (&str, &[u8]) = if built { ("plugin.wasm", b"\0asm\x01\0\0\0") } else { ("Cargo.toml", b"") };
+    std::fs::write(dir.join(file), body).unwrap();
+}
+
+#[test]
+fn a_plugin_is_turned_off_and_on_and_its_settings_are_the_boards() {
+    let s = Sandbox::new();
+    let settings = json!({ "settings": [
+        { "key": "site", "about": "the tracker's address", "default": "tracker.example" },
+        { "key": "limit", "kind": "number", "default": 50, "about": "how many to ask for", "env": "SKBD_TRACKER_LIMIT" },
+    ] });
+    plugin_in(&s.path("tracker"), "tracker", true, settings);
+    assert_eq!(s.work(&["plugin", "add", &s.path("tracker").to_string_lossy()]).err, "");
+
+    let setting = |key: &str| {
+        let all = s.json(&["config"]);
+        all["settings"].as_array().unwrap().iter().find(|row| row["key"] == key).cloned().unwrap_or(Value::Null)
+    };
+    let site = setting("tracker.site");
+    assert_eq!(
+        (&site["value"], &site["from"], &site["plugin"], &site["group"]),
+        (&json!("tracker.example"), &json!("fallback"), &json!("tracker"), &json!("plugins"))
+    );
+    assert_eq!(setting("github.limit")["plugin"], "github", "a built-in plugin's settings are its own too");
+    assert_eq!(s.work(&["config", "set", "tracker.limit", "25"]).out, "tracker.limit = 25");
+    assert_eq!(setting("tracker.limit")["value"], 25);
+    assert_eq!(s.work(&["config", "set", "tracker.limit", "lots"]).code, 1, "its kind is checked");
+    assert!(s.work(&["config", "set", "tracker.nope", "1"]).err.starts_with("skbd: no setting tracker.nope"));
+    let from_env: Value =
+        serde_json::from_str(&s.run(&[NX, ("SKBD_TRACKER_LIMIT", "7")], &["config", "--json"]).out).unwrap();
+    let limit = from_env["settings"].as_array().unwrap().iter().find(|row| row["key"] == "tracker.limit").unwrap();
+    assert_eq!(
+        (&limit["value"], &limit["from"]),
+        (&json!(7), &json!("env")),
+        "the variable it names overrides the file"
+    );
+
+    assert_eq!(s.work(&["plugin", "off", "tracker"]).out, "tracker is off");
+    assert_eq!(s.work(&["plugin", "off", "github"]).out, "github is off");
+    let listed = s.work(&["plugins"]).out;
+    assert!(listed.contains("issue-actions  (off)\n") && listed.contains("installed  agent  (off)\n"), "{listed}");
+    assert_eq!(setting("plugins.off")["value"], json!(["github", "tracker"]));
+    assert_eq!(s.work(&["plugin", "on", "github"]).out, "github is on");
+    assert_eq!(s.work(&["plugin", "off", "nope"]).err, "skbd: no plugin named nope");
+    assert!(s.work(&["plugin", "remove", "github"]).err.contains("can be turned off and not removed"));
+
+    assert_eq!(s.work(&["plugin", "remove", "tracker"]).out, "tracker removed");
+    assert_eq!(setting("plugins.off")["value"], json!([]), "a plugin that is gone is not listed as off");
+    assert!(s.work(&["config", "set", "tracker.limit", "1"]).err.starts_with("skbd: no setting tracker.limit"));
+}
+
+#[test]
+fn plugins_are_installed_from_a_git_repository_that_holds_several() {
+    let s = Sandbox::new();
+    let repo = s.path("repo");
+    plugin_in(&repo.join("alpha"), "alpha", true, json!({}));
+    plugin_in(&repo.join("more/beta"), "beta", true, json!({}));
+    plugin_in(&repo.join("gamma"), "gamma", false, json!({}));
+    plugin_in(&repo.join("mine"), "github", true, json!({}));
+    let git = |args: &[&str]| {
+        let ran = std::process::Command::new("git").arg("-C").arg(&repo).args(args).output().unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        String::from_utf8_lossy(&ran.stdout).trim().to_string()
+    };
+    git(&["init", "--quiet"]);
+    git(&["add", "."]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "plugins"]);
+    let commit = git(&["rev-parse", "HEAD"]);
+    let url = format!("file://{}", repo.display());
+    let installed = |name: &str| s.store().join("plugins").join(name).join("plugin.wasm").is_file();
+
+    let all = s.work(&["plugin", "add", &url]);
+    assert!(
+        all.err.starts_with("skbd: gamma is not compiled: it holds no plugin.wasm. --build compiles it, which runs"),
+        "{}",
+        all.err
+    );
+    assert!(!installed("alpha"), "nothing is installed when one of them cannot be");
+
+    let one = s.work(&["plugin", "add", &url, "--only", "beta"]);
+    assert!(one.out.starts_with("beta 1.0.0 installed -> "), "{} {}", one.out, one.err);
+    assert!(installed("beta") && !installed("alpha"));
+    let source: Value =
+        serde_json::from_str(&std::fs::read_to_string(s.store().join("plugins/beta/source.json")).unwrap()).unwrap();
+    assert_eq!(source, json!({ "from": url, "commit": commit }));
+    assert!(s.work(&["plugins"]).out.contains(&format!("from {url} at {}\n", &commit[..7])));
+
+    let taken = s.work(&["plugin", "add", &url, "--only", "github"]).err;
+    assert_eq!(taken, "skbd: github cannot be installed: the board is built with a plugin of that name");
+    assert!(s.work(&["plugin", "add", &url, "--only", "nope"]).err.ends_with("It holds alpha, gamma, github, beta"));
+    let gone = s.work(&["plugin", "add", "file:///nowhere/at/all"]).err;
+    assert!(gone.starts_with("skbd: file:///nowhere/at/all could not be fetched: "), "{gone}");
+    let odd = s.work(&["plugin", "add", "ext::sh -c true"]).err;
+    assert_eq!(odd, "skbd: ext::sh -c true is neither a folder nor the address of a git repository");
+}
+
 #[test]
 fn a_plugin_is_added_listed_with_what_it_may_reach_and_removed() {
     let s = Sandbox::new();
@@ -2008,7 +2138,9 @@ fn a_plugin_is_added_listed_with_what_it_may_reach_and_removed() {
     std::fs::write(from.join("plugin.json"), manifest.to_string()).unwrap();
     let from = from.to_string_lossy().into_owned();
 
-    assert_eq!(s.work(&["plugins"]).out.lines().next(), Some("no plugin is installed"));
+    let built_in = s.work(&["plugins"]).out;
+    assert!(built_in.starts_with("github         0.1.0    built in   changes, issues,"), "{built_in}");
+    assert!(!built_in.contains("installed"), "{built_in}");
     let added = s.work(&["plugin", "add", &from]);
     assert_eq!(added.err, "");
     let installed = s.store().join("plugins/tracker");
@@ -2024,8 +2156,22 @@ fn a_plugin_is_added_listed_with_what_it_may_reach_and_removed() {
     assert_eq!(s.work(&["plugin", "add", &from, "--force"]).err, "");
 
     let listed = s.work(&["plugins"]).out;
-    assert!(listed.starts_with("tracker        0.2.0    issues\n               runs: jira\n"), "{listed}");
-    assert_eq!(s.json(&["plugins"])["plugins"][0]["permissions"]["exec"], json!(["jira"]));
+    let row = format!(
+        "tracker        0.2.0    installed  issues\n               runs: jira\n               network: tracker.example\n               from {from}\n"
+    );
+    assert!(listed.contains(&row), "{listed}");
+    let rows = s.json(&["plugins"])["plugins"].clone();
+    let names: Vec<&str> = rows.as_array().unwrap().iter().filter_map(|row| row["name"].as_str()).collect();
+    assert_eq!(
+        names,
+        ["github", "linear", "claude", "codex", "tracker"],
+        "the ones the board is built with come first"
+    );
+    assert_eq!(rows[4]["reach"][0], json!({ "kind": "runs", "named": ["jira"] }));
+    assert_eq!(
+        (&rows[0]["built_in"], &rows[4]["built_in"], &rows[4]["on"]),
+        (&json!(true), &json!(false), &json!(true))
+    );
 
     std::fs::write(Path::new(&from).join("plugin.json"), manifest.to_string().replace("\"api\":1", "\"api\":7"))
         .unwrap();
@@ -2037,7 +2183,7 @@ fn a_plugin_is_added_listed_with_what_it_may_reach_and_removed() {
     assert_eq!(s.work(&["plugin", "remove", "../store"]).err, "skbd: no plugin named ../store is installed");
     assert_eq!(
         s.work(&["plugin"]).err,
-        "skbd: plugin needs: create <name> [--dir <path>] [--sdk <path|git url>] | add <dir> [--build] [--force] | remove <name>"
+        "skbd: plugin needs: create <name> [--dir <path>] [--sdk <path|git url>] | add <dir|git url> [--build] [--force] [--only <name>] | remove <name> | on <name> | off <name>"
     );
 
     let made = s.path("made");

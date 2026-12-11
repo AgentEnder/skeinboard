@@ -396,16 +396,19 @@ pub fn set_base(slug: &str, base: Option<&str>) -> Result<BasePinned> {
 /// One setting, its value and where the value comes from.
 #[derive(Clone, Debug, Serialize)]
 pub struct SettingRow {
-    pub key: &'static str,
+    pub key: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
     /// `env`, `config`, `fallback` or `unset`.
     pub from: &'static str,
-    pub about: &'static str,
+    pub about: String,
     pub kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub env: Option<&'static str>,
+    pub env: Option<String>,
     pub group: &'static str,
+    /// The plugin that declares it, when one does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
 }
 
 /// One brief a repo can be given instructions for.
@@ -427,16 +430,17 @@ pub struct Settings {
 /// The settings and where each comes from.
 pub fn settings() -> Result<Settings> {
     let mut rows = Vec::new();
-    for setting in config::SETTINGS {
-        let found = config::resolve(setting.key)?;
+    for setting in config::known() {
+        let found = config::resolve_known(&setting)?;
         rows.push(SettingRow {
+            group: config::group_of(&setting.key),
             key: setting.key,
             value: found.value,
             from: found.from,
             about: setting.about,
             kind: setting.kind.name().unwrap_or("text"),
             env: setting.env,
-            group: config::group_of(setting.key),
+            plugin: setting.plugin,
         });
     }
     let briefs = jobs::PROMPT_BRIEFS.iter().map(|(key, about)| Brief { key, about }).collect();

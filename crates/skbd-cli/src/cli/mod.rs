@@ -69,7 +69,8 @@ fn usage(store: &Store) {
   spawn  <id> [--action work|rebase|review|ask|address|fix|start] [--agent claude|codex] [--say=<text>] [--repos owner/a,owner/b] [--focus] [--force] [--dry-run]
                                         put a Claude on it, in a tab or session of its own;
                                         a live agent of the task is sent the job, and --force
-                                        starts a fresh agent beside it
+                                        starts a fresh agent beside it; --role <name> names
+                                        that agent and its tab <id>-<name>
   spawn  <id> --resume [--focus] [--dry-run]
                                         reopen its agent in the session it had; with none
                                         on record a fresh agent picks the task up
@@ -151,15 +152,18 @@ fn usage(store: &Store) {
   themes [--json]                       theme packs found on disk
   theme install <dir>                   validate a pack and copy it in
 
-  plugins [--json]                      the plugins installed, with what each provides and may reach
+  plugins [--json]                      every plugin, built in or installed, with what each provides and may reach
   plugin create <name> [--dir <path>] [--sdk <path|git url>]
                                         write the source of a new plugin, in Rust, into a directory named for it;
                                         it builds as it is and reports issues from a file. --sdk builds it on the
                                         skbd-plugin-sdk crate in a directory or a git repository; without it the
                                         plugin needs no crate of Skeinboard's
-  plugin add <dir> [--build] [--force]  install the plugin in a directory holding plugin.json and plugin.wasm,
-                                        and print what it may reach; --build compiles its Rust source first,
-                                        and --force replaces one of the same name
+  plugin add <dir|git url> [--build] [--force] [--only <name>]
+                                        install every plugin in a folder or a git repository, each a folder holding
+                                        plugin.json and plugin.wasm, and print what each may reach; --build compiles
+                                        one that holds Rust source and no plugin.wasm, which runs its build scripts
+                                        on this machine; --force replaces one of the same name
+  plugin on <name> | plugin off <name>  turn a plugin on or off; one that is off is not loaded
   plugin remove <name>                  take an installed plugin out
 
   scan [--dry-run] [--task <id>]        refresh the store from every provider; `skbd scan --help` for its flags

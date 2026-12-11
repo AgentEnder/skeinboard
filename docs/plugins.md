@@ -18,17 +18,34 @@ Skeinboard runs the module with [Extism](https://extism.org). The module cannot 
 
 ## Install a plugin
 
-| To                                   | Run                             |
-| ------------------------------------ | ------------------------------- |
-| install the plugin in a directory    | `skbd plugin add <dir>`         |
-| compile its Rust source first        | `skbd plugin add <dir> --build` |
-| replace one that is installed        | `skbd plugin add <dir> --force` |
-| list the plugins and what each needs | `skbd plugins`                  |
-| take one out                         | `skbd plugin remove <name>`     |
+| To                                    | Run                                               |
+| ------------------------------------- | ------------------------------------------------- |
+| install every plugin in a folder      | `skbd plugin add <dir>`                           |
+| install every plugin in a repository  | `skbd plugin add https://host/owner/repo`         |
+| install one plugin of several         | `skbd plugin add <from> --only <name>`            |
+| compile a plugin that is only source  | `skbd plugin add <from> --build`                  |
+| replace one that is installed         | `skbd plugin add <from> --force`                  |
+| list every plugin and what each needs | `skbd plugins`                                    |
+| turn one off, or back on              | `skbd plugin off <name>`, `skbd plugin on <name>` |
+| take one out                          | `skbd plugin remove <name>`                       |
 
-`skbd plugin add` loads the plugin first and installs nothing that does not load. It then prints what the plugin may reach, so read that before you run a sweep. Plugins are copied to `~/.skeinboard/plugins/<name>`.
+A folder is a plugin when it holds `plugin.json`. `skbd plugin add` looks in the folder you name and up to four folders below it, so one repository can hold several plugins. An address that starts with `https://`, `ssh://`, `file://` or `git@` is a git repository, and the board fetches its newest commit to look at.
+
+`skbd plugin add` loads each plugin first and installs nothing that does not load. When one plugin of several cannot be installed, none of them is. It then prints what each plugin may reach, so read that before you run a sweep. Plugins are copied to `~/.skeinboard/plugins/<name>`, with a note of the folder or the repository and commit each came from.
 
 A plugin that lists `gh` under `exec` can do anything `gh` can do with your account. Install a plugin only when you trust its author with what it asks for.
+
+A plugin that ships `plugin.wasm` runs only inside the limits its manifest sets. A plugin that ships Rust source and no `plugin.wasm` has to be compiled, and `--build` runs its build scripts on your machine with no such limits. Build only source you have read or trust.
+
+### Turn a plugin off
+
+`skbd plugin off <name>` keeps a plugin installed and stops the board loading it. A sweep skips it, its agent is not offered, and its ids and filter sections are no longer read. This works for the plugins the board is built with too, so `skbd plugin off linear` is how to stop sweeping Linear. The names are kept in the `plugins.off` setting.
+
+### In the board
+
+The settings window has a Plugins section. It lists every plugin with what it provides, and pressing one shows what it may reach, where it came from and its settings. Each plugin has a switch that turns it off or on, and an installed one has a remove button that asks before it removes.
+
+Install there by typing a folder or the address of a git repository, or by choosing a folder. The board shows each plugin it found and what that plugin may reach, and installs nothing until you press install. A plugin that has to be compiled is marked, and the button reads "build and install".
 
 ## The manifest
 
@@ -50,7 +67,16 @@ A plugin that lists `gh` under `exec` can do anything `gh` can do with your acco
       { "find": "\\bTR-\\d+\\b" },
       { "find": "https://tracker\\.example/issue/(TR-\\d+)", "id": "$1" }
     ]
-  }
+  },
+  "settings": [
+    { "key": "limit", "kind": "number", "default": 100, "about": "issues a sweep asks for" },
+    {
+      "key": "bin",
+      "default": "tracker-cli",
+      "about": "the tracker-cli program",
+      "program": "tracker-cli"
+    }
+  ]
 }
 ```
 
@@ -62,6 +88,7 @@ A plugin that lists `gh` under `exec` can do anything `gh` can do with your acco
 | `capabilities` | what the plugin provides, from the list below                                |
 | `permissions`  | what the plugin may reach. A plugin with none reaches nothing                |
 | `ids`          | what the plugin's ids look like. A plugin that reports items must give it    |
+| `settings`     | what the person can change about the plugin. See [Settings](#settings)       |
 
 ### Capabilities
 
@@ -86,6 +113,25 @@ The sweep asks a plugin with `changes` or `issues` for items. An action goes to 
 | `env`      | read an environment variable                                                        |
 
 The board resolves a path before it checks `read`, so `..` and a symbolic link do not lead out of a listed directory. A refusal names the entry the manifest is missing.
+
+### Settings
+
+Each entry under `settings` is one value the person can change. The board saves it in `~/.skeinboard/config.json` as `<plugin>.<key>`, lists it in `skbd config` and under the plugin in the settings window, and checks what is typed against its kind.
+
+| Field     | What                                                                                 |
+| --------- | ------------------------------------------------------------------------------------ |
+| `key`     | one word of letters and digits. `limit` of the `tracker` plugin is `tracker.limit`   |
+| `kind`    | `text`, `number` or `boolean`. Text when left out                                    |
+| `default` | the value when the person set none. It has to be of the setting's kind               |
+| `about`   | one line on what the setting is for                                                  |
+| `env`     | an environment variable that overrides the file. Its name has to start with `SKBD_`  |
+| `program` | a program under `exec`. The setting's value is the file the board runs for that name |
+
+The plugin reads its own settings as config, each as text. With the SDK that is `skbd_plugin_sdk::setting("limit")`, and with Extism alone it is the PDK's config call. A plugin is handed its own settings and no other plugin's.
+
+The sweep also passes a provider two of its settings directly. `<plugin>.org` and `<plugin>.limit` arrive as the `org` and `limit` of the scope, so a provider that declares them needs no config call for those. `<plugin>.defaultRepo` is the repository a bare number typed into the board means.
+
+A setting with `program` lets the person point the board at another copy of a program the plugin runs. The plugin still asks for the program by its bare name.
 
 ## What the board asks
 

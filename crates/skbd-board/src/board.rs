@@ -55,7 +55,7 @@ struct Sliced {
 
 /// Every facet the installed plugins declare, in the order they are listed.
 fn sliced() -> Vec<Sliced> {
-    let known = skbd_plugins::manifests(&config::dir().join("plugins"));
+    let known = config::manifests();
     let ids = known.into_iter().filter_map(|manifest| manifest.ids);
     let each = ids.flat_map(|ids| {
         let prefix = ids.prefix;
@@ -75,6 +75,21 @@ fn facets_view(sliced: &[Sliced]) -> Value {
     first.map(|facet| json!({ "key": facet.key, "title": facet.title, "under": facet.under })).collect()
 }
 
+/// `sliced`, read again once it is two seconds old. A board is drawn from
+/// hundreds of refs, and a plugin installed or turned off still shows at once.
+fn sliced_lately() -> std::sync::Arc<Vec<Sliced>> {
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+    static KEPT: Mutex<Option<(Instant, Arc<Vec<Sliced>>)>> = Mutex::new(None);
+    let mut kept = KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((_, sliced)) = kept.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(2)) {
+        return sliced.clone();
+    }
+    let fresh = Arc::new(sliced());
+    *kept = Some((Instant::now(), fresh.clone()));
+    fresh
+}
+
 /// A ref's value in each facet its provider declares.
 fn facets_of(sliced: &[Sliced], provider: &str, id: &str) -> Value {
     let mut values = serde_json::Map::new();
@@ -92,10 +107,9 @@ fn facets_of(sliced: &[Sliced], provider: &str, id: &str) -> Value {
 pub fn ref_view(r: &Ref) -> Value {
     // The provider is the prefix its plugin gives its ids.
     let (provider, bare) = r.r#ref.split_once(':').unwrap_or(("github", &r.r#ref));
-    static SLICED: std::sync::LazyLock<Vec<Sliced>> = std::sync::LazyLock::new(sliced);
     json!({
         "ref": r.r#ref,
-        "facets": facets_of(&SLICED, provider, bare),
+        "facets": facets_of(&sliced_lately(), provider, bare),
         "kind": if r.kind.is_empty() { "issue" } else { r.kind.as_str() },
         "provider": provider,
         "label": bare,

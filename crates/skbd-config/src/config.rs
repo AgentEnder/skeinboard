@@ -88,40 +88,11 @@ pub const SETTINGS: &[Setting] = &[
         "where new agents open: builtin, herdr, tmux, orca or a driver of yours",
     ),
     setting(
-        "github.org",
-        Some("SKBD_SCAN_ORG"),
-        Kind::Text,
-        Fallback::None,
-        "the one org a sweep covers; unset sweeps everything of yours",
-    ),
-    setting(
-        "github.defaultRepo",
-        Some("SKBD_DEFAULT_REPO"),
-        Kind::Text,
-        Fallback::None,
-        "the owner/repo a bare issue or PR number means",
-    ),
-    setting(
-        "github.limit",
-        Some("SKBD_SCAN_GH_LIMIT"),
-        Kind::Number,
-        Fallback::Number(100.0),
-        "issues and PRs a sweep asks for",
-    ),
-    setting("github.bin", Some("SKBD_GH_BIN"), Kind::Text, Fallback::Text("gh"), "the gh program"),
-    setting(
         "feedback.ignore",
         None,
         Kind::Json,
         Fallback::EmptyList,
         "logins whose comments and reviews never count as review feedback, such as a CI bot",
-    ),
-    setting(
-        "linear.limit",
-        Some("SKBD_SCAN_LINEAR_LIMIT"),
-        Kind::Number,
-        Fallback::Number(100.0),
-        "tickets a sweep asks for",
     ),
     setting(
         "checkouts",
@@ -195,13 +166,6 @@ pub const SETTINGS: &[Setting] = &[
         Fallback::Text("auto"),
         "who reviews once more after a review loop passes: auto for the other installed agent (codex after claude), an agent's name, or off",
     ),
-    setting(
-        "claude.bin",
-        Some("SKBD_CLAUDE_BIN"),
-        Kind::Text,
-        Fallback::Text("claude"),
-        "the claude program a sweep asks for plan usage",
-    ),
     setting("herdr.bin", Some("SKBD_HERDR_BIN"), Kind::Text, Fallback::Text("herdr"), "the herdr program"),
     setting(
         "herdr.space",
@@ -225,18 +189,24 @@ pub const SETTINGS: &[Setting] = &[
         Fallback::None,
         "the orca program; unset looks in Orca.app, then on PATH",
     ),
+    setting(OFF, None, Kind::Json, Fallback::EmptyList, "the plugins that are turned off, by name"),
 ];
 
+/// The setting that lists the plugins turned off.
+const OFF: &str = "plugins.off";
+
 /// The settings window's sections, in the order it lists them.
-pub const GROUPS: &[&str] = &["sweeps", "repos", "agents", "board"];
+pub const GROUPS: &[&str] = &["sweeps", "repos", "agents", "board", "plugins"];
 
 /// Which section of the settings window a setting is listed in.
 pub fn group_of(key: &str) -> &'static str {
-    if key == "github.defaultRepo" || ["checkouts", "reposDir", "worktreeRoot"].contains(&key) {
+    if key == OFF || !SETTINGS.iter().any(|s| s.key == key) {
+        return "plugins";
+    }
+    if ["checkouts", "reposDir", "worktreeRoot"].contains(&key) {
         return "repos";
     }
-    let swept = ["github.", "linear.", "feedback."].iter().any(|p| key.starts_with(p));
-    if swept || ["ui.scan", "ui.rescan"].contains(&key) {
+    if key.starts_with("feedback.") || ["ui.scan", "ui.rescan"].contains(&key) {
         return "sweeps";
     }
     if ["store", "themesDir"].contains(&key) {
@@ -356,17 +326,134 @@ pub enum Error {
 /// What this module's functions return.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-fn keys() -> Vec<&'static str> {
-    SETTINGS.iter().map(|s| s.key).collect()
+/// A setting as it is looked up: one of the board's own, or one a plugin declares.
+#[derive(Clone, Debug)]
+pub struct Known {
+    pub key: String,
+    pub env: Option<String>,
+    pub kind: Kind,
+    pub about: String,
+    /// The plugin that declares it.
+    pub plugin: Option<String>,
+    fallback: Fall,
 }
 
-fn find(key: &str) -> Result<&'static Setting> {
-    SETTINGS.iter().find(|s| s.key == key).ok_or_else(|| Error::UnknownKey { key: key.to_string() })
+#[derive(Clone, Debug)]
+enum Fall {
+    Own(Fallback),
+    Declared(Option<Value>),
+}
+
+impl Known {
+    fn own(setting: &Setting) -> Self {
+        Known {
+            key: setting.key.to_string(),
+            env: setting.env.map(str::to_string),
+            kind: setting.kind,
+            about: setting.about.to_string(),
+            plugin: None,
+            fallback: Fall::Own(setting.fallback),
+        }
+    }
+
+    fn declared(plugin: &str, setting: &skbd_plugin_api::Setting) -> Self {
+        let kind = match setting.kind.as_str() {
+            "number" => Kind::Number,
+            "boolean" => Kind::Boolean,
+            _ => Kind::Text,
+        };
+        Known {
+            key: format!("{plugin}.{}", setting.key),
+            env: setting.env.clone(),
+            kind,
+            about: setting.about.clone(),
+            plugin: Some(plugin.to_string()),
+            fallback: Fall::Declared(setting.default.clone()),
+        }
+    }
+
+    /// What the setting is when nothing gives it a value, without what a
+    /// machine's own directories make of it.
+    pub fn default(&self) -> Option<Value> {
+        match &self.fallback {
+            Fall::Declared(default) => default.clone(),
+            Fall::Own(Fallback::Text(text)) => Some(Value::String(text.to_string())),
+            Fall::Own(Fallback::Number(n)) => Some(number(*n)),
+            Fall::Own(Fallback::Boolean(b)) => Some(Value::Bool(*b)),
+            Fall::Own(_) => None,
+        }
+    }
+}
+
+/// Where plugins are installed.
+pub fn plugins_dir() -> PathBuf {
+    dir().join("plugins")
+}
+
+/// The settings plugins declare, each under its plugin's name. One that
+/// takes the name of a setting of the board's own is left out.
+fn declared() -> Vec<Known> {
+    let own = |key: &str| SETTINGS.iter().any(|s| s.key == key);
+    skbd_plugins::manifests(&plugins_dir())
+        .iter()
+        .flat_map(|manifest| manifest.settings.iter().map(|setting| Known::declared(&manifest.name, setting)))
+        .filter(|known| !own(&known.key))
+        .collect()
+}
+
+/// Every setting: the board's own in the order the reference lists them, then each plugin's.
+pub fn known() -> Vec<Known> {
+    SETTINGS.iter().map(Known::own).chain(declared()).collect()
+}
+
+fn keys() -> Vec<String> {
+    known().into_iter().map(|known| known.key).collect()
+}
+
+fn find(key: &str) -> Result<Known> {
+    let own = SETTINGS.iter().find(|s| s.key == key).map(Known::own);
+    own.or_else(|| declared().into_iter().find(|known| known.key == key))
+        .ok_or_else(|| Error::UnknownKey { key: key.to_string() })
+}
+
+/// The plugins the person turned off, by name.
+pub fn plugins_off() -> Vec<String> {
+    let off = get(OFF).and_then(|off| off.as_array().cloned()).unwrap_or_default();
+    off.iter().filter_map(|name| name.as_str().map(str::to_string)).collect()
+}
+
+/// Turn a plugin on or off.
+pub fn turn_plugin(name: &str, on: bool) -> Result<()> {
+    let mut off = plugins_off();
+    off.retain(|had| had != name);
+    if !on {
+        off.push(name.to_string());
+    }
+    off.sort();
+    set(OFF, (!off.is_empty()).then(|| json!(off)))
+}
+
+/// What every plugin that is on says of itself, built-in ones first.
+pub fn manifests() -> Vec<skbd_plugin_api::Manifest> {
+    let off = plugins_off();
+    skbd_plugins::manifests(&plugins_dir()).into_iter().filter(|manifest| !off.contains(&manifest.name)).collect()
+}
+
+/// What the board gives plugins from the settings: each one's own values, and which are off.
+pub fn plugin_setup() -> skbd_plugins::Setup {
+    let mut setup = skbd_plugins::Setup { off: plugins_off(), ..Default::default() };
+    for known in declared() {
+        let value = resolve_known(&known).ok().and_then(|found| found.value).and_then(as_text);
+        let (Some(plugin), Some(value)) = (&known.plugin, value) else { continue };
+        let key = known.key[plugin.len() + 1..].to_string();
+        setup.values.entry(plugin.clone()).or_default().insert(key, value);
+    }
+    setup
 }
 
 /// Turn the text of a variable or a `config set` into the setting's kind.
 pub fn parse(key: &str, text: &str) -> Result<Value> {
-    let kind = SETTINGS.iter().find(|s| s.key == key).map(|s| s.kind).unwrap_or(Kind::Text);
+    let kind = find(key).map_or(Kind::Text, |known| known.kind);
     let bad = |wants: &'static str, given: Option<&str>| Error::BadValue {
         key: key.to_string(),
         wants,
@@ -408,7 +495,12 @@ pub struct Resolved {
 
 /// A setting's value and where it came from: `env`, `config`, `fallback` or `unset`.
 pub fn resolve(key: &str) -> Result<Resolved> {
-    let setting = find(key)?;
+    resolve_known(&find(key)?)
+}
+
+/// `resolve`, for a setting already looked up.
+pub fn resolve_known(setting: &Known) -> Result<Resolved> {
+    let key = setting.key.as_str();
     let finish = |value: Value, from: &'static str| {
         let value = match (&value, setting.kind) {
             (Value::String(text), Kind::Path) => Value::String(expand_home(text)),
@@ -416,21 +508,22 @@ pub fn resolve(key: &str) -> Result<Resolved> {
         };
         Resolved { value: Some(value), from }
     };
-    if let Some(text) = setting.env.and_then(|name| std::env::var(name).ok()).filter(|t| !t.is_empty()) {
+    let named = setting.env.as_deref().and_then(|name| std::env::var(name).ok());
+    if let Some(text) = named.filter(|t| !t.is_empty()) {
         return Ok(finish(parse(key, &text)?, "env"));
     }
     if let Some(stored) = dig(&read(), key).filter(|v| !v.is_null()) {
         return Ok(finish(stored.clone(), "config"));
     }
-    let fallback = match setting.fallback {
-        Fallback::None => return Ok(Resolved { value: None, from: "unset" }),
-        Fallback::Text(text) => Value::String(text.to_string()),
-        Fallback::Number(n) => number(n),
-        Fallback::Boolean(b) => Value::Bool(b),
-        Fallback::EmptyList => json!([]),
-        Fallback::EmptyMap => json!({}),
-        Fallback::Dir => Value::String(dir().to_string_lossy().into_owned()),
-        Fallback::InStore(name) => Value::String(store_dir().join(name).to_string_lossy().into_owned()),
+    let fallback = match &setting.fallback {
+        Fall::Own(Fallback::EmptyList) => json!([]),
+        Fall::Own(Fallback::EmptyMap) => json!({}),
+        Fall::Own(Fallback::Dir) => Value::String(dir().to_string_lossy().into_owned()),
+        Fall::Own(Fallback::InStore(name)) => Value::String(store_dir().join(name).to_string_lossy().into_owned()),
+        _ => match setting.default() {
+            Some(default) => default,
+            None => return Ok(Resolved { value: None, from: "unset" }),
+        },
     };
     Ok(finish(fallback, "fallback"))
 }
@@ -442,7 +535,11 @@ pub fn get(key: &str) -> Option<Value> {
 
 /// A setting's value as text.
 pub fn text(key: &str) -> Option<String> {
-    match get(key)? {
+    as_text(get(key)?)
+}
+
+fn as_text(value: Value) -> Option<String> {
+    match value {
         Value::String(text) => Some(text),
         Value::Null => None,
         other => Some(other.to_string()),
@@ -545,9 +642,12 @@ mod tests {
 
     #[test]
     fn each_setting_has_a_section() {
-        assert_eq!(group_of("github.defaultRepo"), "repos");
-        assert_eq!(group_of("github.org"), "sweeps");
+        assert_eq!(group_of("reposDir"), "repos");
+        assert_eq!(group_of("feedback.ignore"), "sweeps");
         assert_eq!(group_of("ui.rescan"), "sweeps");
+        for declared in ["github.org", "github.defaultRepo", "tracker.site", "plugins.off"] {
+            assert_eq!(group_of(declared), "plugins", "{declared}");
+        }
         assert_eq!(group_of("store"), "board");
         assert_eq!(group_of("agent"), "agents");
     }

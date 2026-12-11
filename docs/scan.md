@@ -45,9 +45,9 @@ A few smaller queries follow, each for the handful of PRs it matters to. They fi
 
 ## Limit the sweep to one org
 
-With no scope set, the sweep covers everything of yours on GitHub. Set `github.org` in the **Sweeps** section of the settings window to cover one organization.
+With no scope set, the sweep covers everything of yours on GitHub. Set `github.org` under the GitHub plugin, in the **Plugins** section of the settings window, to cover one organization.
 
-`SKBD_SCAN_ORG` overrides it for one run. `github.limit` and `linear.limit` are in the same section. They set how many items each query asks for, and both default to 100.
+`SKBD_SCAN_ORG` overrides it for one run. `github.limit` and `linear.limit` are in the same section, each under its plugin. They set how many items each query asks for, and both default to 100.
 
 ## Linear and `LINEAR_TOKEN`
 

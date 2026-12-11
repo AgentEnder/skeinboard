@@ -237,9 +237,11 @@ fn the_built_in_github_plugin_runs_the_gh_the_settings_choose_and_counts_what_it
     std::fs::write(&fake, script).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
 
+    // The plugin's own `bin` setting says which file `gh` is.
+    let bin = [("bin".to_string(), fake.to_string_lossy().into_owned())].into_iter().collect();
     let setup = skbd_plugins::Setup {
         config: [("retry".to_string(), "1".to_string())].into_iter().collect(),
-        programs: [("gh".to_string(), fake.to_string_lossy().into_owned())].into_iter().collect(),
+        values: [("github".to_string(), bin)].into_iter().collect(),
         ..Default::default()
     };
     let mut built_in = skbd_plugins::built_in(tmp.path(), &setup).unwrap();

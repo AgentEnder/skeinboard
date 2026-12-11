@@ -16,7 +16,7 @@ use regex::Regex;
 
 use skbd_config::config;
 use skbd_config::paths;
-use skbd_plugins::{Plugged, Setup};
+use skbd_plugins::Plugged;
 use skbd_store::model::{Agent, AgentSession, Front};
 use skbd_store::store;
 
@@ -29,13 +29,13 @@ pub use skbd_plugin_api::agent::{Activity, Adapter, ArgOpts, Opening, Said, Tran
 pub type Lookup<'a> = &'a (dyn Fn(&str) -> Result<Box<dyn Adapter>> + Send + Sync);
 
 fn plugins() -> PathBuf {
-    config::dir().join("plugins")
+    config::plugins_dir()
 }
 
 /// The agents the board knows, in the order they are tried. Each is a
 /// plugin, and the ones the board is built with come first.
 pub fn names() -> Vec<String> {
-    skbd_plugins::agents(&plugins())
+    config::manifests().into_iter().filter(|manifest| manifest.can(skbd_plugin_api::Capability::Agent)).map(|m| m.name).collect()
 }
 
 /// Whether text is a session id, which is the only thing a resume is given.
@@ -66,14 +66,8 @@ fn load(name: &str, root: Option<&Path>) -> Result<Plugged> {
     if !known.iter().any(|known| known == name) {
         bail!("unknown agent {name} — one of {}", known.join(", "));
     }
-    let listed = skbd_plugins::manifests(&plugins()).into_iter().find(|manifest| manifest.name == name);
-    let mut setup = Setup::default();
-    // A setting named for a program the plugin runs says which file that is.
-    for program in listed.iter().flat_map(|manifest| &manifest.permissions.exec) {
-        if let Some(chosen) = config::text(&format!("{program}.bin")).filter(|chosen| !chosen.is_empty()) {
-            setup.programs.insert(program.clone(), chosen);
-        }
-    }
+    let listed = config::manifests().into_iter().find(|manifest| manifest.name == name);
+    let mut setup = config::plugin_setup();
     // An agent's own variable for its home moves the files the plugin writes there.
     for (_, var, home) in HOMES.iter().filter(|(agent, ..)| *agent == name) {
         let Some(moved) = std::env::var_os(var).filter(|moved| !moved.is_empty()) else { continue };

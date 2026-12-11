@@ -6230,6 +6230,8 @@ dependencies = [
  "dunce",
  "regex",
  "serde_json",
+ "skbd-plugin-api",
+ "skbd-plugins",
  "tempfile",
  "thiserror 2.0.21",
 ]

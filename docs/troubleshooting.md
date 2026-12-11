@@ -179,7 +179,7 @@ Every sweep and refetch writes a `quota` entry to `board.log`. It gives what the
 To spend less:
 
 - Sweep less often. In the **Sweeps** section of the settings window, set `ui.rescan` to a longer interval such as `15m`, or to `off` to stop timed sweeps.
-- Narrow the sweep to one org with `github.org` in the same section.
+- Narrow the sweep to one org with `github.org`, under the GitHub plugin in the **Plugins** section.
 - Pick **refetch** in a card's menu when one card is all you need.
 
 The allowance resets on GitHub's clock, and the footer's tooltip gives the time. Quota is covered in [The sweep](./scan.md#api-quota).

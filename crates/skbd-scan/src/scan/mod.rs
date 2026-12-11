@@ -7,7 +7,6 @@
 //! never used, because a wrong edge silently fuses two unrelated jobs into one
 //! row.
 
-use std::collections::BTreeMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
@@ -87,14 +86,14 @@ impl Plugins {
     /// `gh` is the program the settings choose for a plugin that runs `gh`.
     pub fn installed(gh: &str) -> Self {
         let home = config::home_dir();
-        let programs = BTreeMap::from([("gh".to_string(), gh.to_string())]);
-        let setup = skbd_plugins::Setup { programs, ..Default::default() };
+        let mut setup = config::plugin_setup();
+        setup.programs.insert("gh".to_string(), gh.to_string());
         let (mut loaded, mut failed) = (Vec::new(), Vec::new());
         match skbd_plugins::built_in(&home, &setup) {
             Ok(built_in) => loaded.extend(built_in),
             Err(err) => failed.push(format!("{err:#}")),
         }
-        let (installed, broken) = skbd_plugins::load_all(&config::dir().join("plugins"), &home, &setup);
+        let (installed, broken) = skbd_plugins::load_all(&config::plugins_dir(), &home, &setup);
         loaded.extend(installed);
         failed.extend(broken);
         let reports = |manifest: &Manifest| manifest.can(Capability::Changes) || manifest.can(Capability::Issues);

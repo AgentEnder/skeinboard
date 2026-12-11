@@ -4,7 +4,6 @@ use serde::Serialize;
 use serde_json::Value;
 use skbd_config::config;
 use skbd_plugin_api::{Action, Actor, Capability, Done, Manifest};
-use skbd_plugins::Setup;
 use skbd_store::model::Ref;
 use skbd_store::refs;
 use skbd_store::store;
@@ -82,7 +81,7 @@ pub enum Closed {
 
 /// What every plugin says of itself.
 fn known() -> Vec<Manifest> {
-    skbd_plugins::manifests(&config::dir().join("plugins"))
+    config::manifests()
 }
 
 /// Whether some plugin answers for this item's ids and can take the action.
@@ -133,9 +132,8 @@ fn repo_and_number(r: &Ref) -> (String, String) {
 /// looked at and refused fails with its reason, after what it changed is kept.
 fn take(ops: &Ops, task: &mut Task, target: &Ref, action: &Action) -> Result<Done> {
     // The provider's own words are the failure, with nothing put in front of them.
-    let gh = config::text("github.bin").unwrap_or_else(|| "gh".to_string());
-    let setup = Setup { programs: [("gh".to_string(), gh)].into_iter().collect(), ..Setup::default() };
-    let plugins = config::dir().join("plugins");
+    let setup = config::plugin_setup();
+    let plugins = config::plugins_dir();
     let mut actor = skbd_plugins::actor(&plugins, &config::home_dir(), &setup, action.target(), action.needs())
         .map_err(crate::Error::Other)?;
     let done = actor.act(action).map_err(crate::Error::Other)?;

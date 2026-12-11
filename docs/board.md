@@ -436,7 +436,7 @@ The header has the **+ new task** and **review a pr** buttons, the search box, t
 
 While an agent waits on an answer from you, the header shows **? 1 question**. [Agents](./agents.md#an-agent-asks-you-a-question) covers the form it opens.
 
-While an agent waits on your read of a draft, the header shows **✎ 1 draft to read**. [Agents](./agents.md#an-agent-shows-you-a-draft) covers the window it opens.
+While an agent waits on your read of a draft, the header shows **✎ 1 draft to read**. [Agents](./agents.md#an-agent-shows-you-a-draft) covers the window it opens. When the draft's task has its details, its terminal or its thread open, the draft takes the right half of the window and the task keeps the left, so you can read what the agent said beside what it wrote. A draft opens beside its task by itself once, and escape puts it away.
 
 Six things appear in the header only when they apply.
 
@@ -475,17 +475,20 @@ The **agents** label turns red when its multiplexer is not reachable. A row in t
 
 ## Settings
 
-**Skeinboard > Settings…** (`cmd-,`) opens a window over `~/.skeinboard/config.json`. A sidebar lists five sections.
+**Skeinboard > Settings…** (`cmd-,`) opens a window over `~/.skeinboard/config.json`. A sidebar lists six sections.
 
 | Section | Holds                                                                    |
 | ------- | ------------------------------------------------------------------------ |
-| Sweeps  | what a sweep of every provider covers, and how often it runs             |
+| Sweeps  | how often a sweep runs, and whose feedback it leaves out                 |
 | Repos   | where repos are checked out and where worktrees are made                 |
 | Agents  | which agent does the work, where its tab opens and how far it goes alone |
 | Board   | where the board keeps its own files                                      |
+| Plugins | each plugin with what it may reach, its switch and its own settings      |
 | Prompts | your own instructions, added to the briefs agents are sent               |
 
 Each setting shows its value, where the value came from and what it is for. Press a setting to type a new value, and press `enter` to save. An empty value takes the setting out of the file. A true-or-false setting flips on a press. **reset** drops a setting the file holds.
+
+The Plugins section lists every provider and agent the board has. Press one to see what it may reach and to change its settings, such as the org a GitHub sweep covers. Its switch turns it off without removing it. [Plugins](plugins.md#in-the-board) covers installing one there.
 
 A value of the wrong kind is refused and nothing is written. Changes to `store`, `ui.scan` and `ui.rescan` take effect the next time the board opens.
 

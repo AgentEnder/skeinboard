@@ -14,7 +14,7 @@ pub mod grant;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -226,6 +226,35 @@ pub struct Setup {
     /// Environment variables other plugins ask for, which a program a plugin
     /// runs is not given unless the plugin's own manifest lists them.
     pub withheld: Vec<String>,
+    /// Each plugin's settings as the person has them, by plugin name and then
+    /// by key. A plugin reads its own as config.
+    pub values: BTreeMap<String, BTreeMap<String, String>>,
+    /// The plugins the person turned off, which are not loaded.
+    pub off: Vec<String>,
+}
+
+impl Setup {
+    fn is_off(&self, name: &str) -> bool {
+        self.off.iter().any(|off| off == name)
+    }
+
+    /// What one plugin reads as its config: its own settings, then what the board adds.
+    fn config_of(&self, manifest: &Manifest) -> BTreeMap<String, String> {
+        let mut config = self.values.get(&manifest.name).cloned().unwrap_or_default();
+        config.extend(self.config.clone());
+        config
+    }
+
+    /// The program to run for each name: what the plugin's own settings
+    /// choose, then what the board chose.
+    fn programs_of(&self, manifest: &Manifest) -> BTreeMap<String, String> {
+        let own = self.values.get(&manifest.name);
+        let chosen = manifest.settings.iter().filter_map(|setting| {
+            let file = own?.get(&setting.key).filter(|file| !file.is_empty())?;
+            Some((setting.program.clone()?, file.clone()))
+        });
+        chosen.chain(self.programs.clone()).collect()
+    }
 }
 
 /// What every plugin says of itself, built-in ones first, read without running any.
@@ -234,8 +263,15 @@ pub fn manifests(plugins: &Path) -> Vec<Manifest> {
 }
 
 /// The manifests of the plugins the board is built with.
-fn built_in_manifests() -> Vec<Manifest> {
-    BUILT_IN.iter().filter_map(|(manifest, _)| serde_json::from_str(manifest).ok()).collect()
+pub fn built_in_manifests() -> Vec<Manifest> {
+    static BUILT: LazyLock<Vec<Manifest>> =
+        LazyLock::new(|| BUILT_IN.iter().filter_map(|(manifest, _)| serde_json::from_str(manifest).ok()).collect());
+    BUILT.clone()
+}
+
+/// Whether the board is built with a plugin of this name.
+pub fn is_built_in(name: &str) -> bool {
+    built_in_manifests().iter().any(|manifest| manifest.name == name)
 }
 
 /// Whether a plugin reports items, which is what a sweep loads one for.
@@ -251,7 +287,7 @@ pub fn built_in(home: &Path, setup: &Setup) -> Result<Vec<Loaded>> {
     let mut loaded = Vec::new();
     for (manifest, wasm) in BUILT_IN {
         let manifest: Manifest = serde_json::from_str(manifest).context("a built-in manifest")?;
-        if !reports(&manifest) {
+        if !reports(&manifest) || setup.is_off(&manifest.name) {
             continue;
         }
         let name = manifest.name.clone();
@@ -285,8 +321,7 @@ fn withheld_from(manifest: &Manifest, setup: &Setup) -> Vec<String> {
 
 /// Make a module ready to be asked, reaching only what its manifest lists.
 fn ready(manifest: Manifest, module: Wasm, home: &Path, setup: &Setup) -> Result<Loaded> {
-    let mut wasm =
-        extism::Manifest::new([module]).with_config(setup.config.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let mut wasm = extism::Manifest::new([module]).with_config(setup.config_of(&manifest).into_iter());
     // With no host listed the plugin reaches no network at all.
     wasm = match manifest.permissions.hosts.as_slice() {
         [] => wasm.disallow_all_hosts(),
@@ -296,7 +331,7 @@ fn ready(manifest: Manifest, module: Wasm, home: &Path, setup: &Setup) -> Result
         plugin: manifest.name.clone(),
         permissions: manifest.permissions.clone(),
         home: home.to_path_buf(),
-        programs: setup.programs.clone(),
+        programs: setup.programs_of(&manifest),
         places: setup.places.clone(),
         withheld: withheld_from(&manifest, setup),
     });
@@ -348,6 +383,9 @@ pub fn listed(plugins: &Path) -> (Vec<Manifest>, Vec<String>) {
 /// One already installed under that name stays unless `replace` is set.
 pub fn install(from: &Path, plugins: &Path, home: &Path, replace: bool) -> Result<Manifest> {
     let manifest = load(from, home)?.manifest;
+    if is_built_in(&manifest.name) {
+        bail!("the board is built with a plugin named {}, so another cannot take that name", manifest.name);
+    }
     let into = plugins.join(&manifest.name);
     if into.exists() && !replace {
         bail!("a plugin named {} is already installed; --force replaces it", manifest.name);
@@ -461,6 +499,117 @@ pub fn build(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Where an installed plugin came from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Source {
+    /// The directory or git repository it was installed from.
+    pub from: String,
+    /// The commit, when it came from a repository.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub commit: String,
+}
+
+/// Note beside an installed plugin where it came from.
+pub fn note_source(plugins: &Path, name: &str, source: &Source) -> Result<()> {
+    let file = plugins.join(name).join("source.json");
+    std::fs::write(&file, serde_json::to_string_pretty(source)?)
+        .with_context(|| format!("writing {}", grant::shown(&file)))
+}
+
+/// Where an installed plugin came from, when that was noted.
+pub fn source_of(plugins: &Path, name: &str) -> Option<Source> {
+    serde_json::from_str(&std::fs::read_to_string(plugins.join(name).join("source.json")).ok()?).ok()
+}
+
+/// A plugin found in a directory, which may or may not be ready to install.
+#[derive(Clone, Debug)]
+pub struct Candidate {
+    pub dir: PathBuf,
+    /// What it says of itself. Only a name, from the directory's, when the manifest cannot be read.
+    pub manifest: Manifest,
+    /// Whether `plugin.wasm` is beside the manifest.
+    pub built: bool,
+    /// Whether it holds Rust source that `build` can compile.
+    pub source: bool,
+    /// Why the board will not take it.
+    pub problem: Option<String>,
+}
+
+/// How far under a directory a plugin is looked for.
+const DEEPEST: usize = 4;
+
+/// The plugins in a directory: the directory itself when it holds a manifest,
+/// and otherwise every directory under it that does, in path order.
+pub fn candidates(root: &Path) -> Vec<Candidate> {
+    fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+        if dir.join("plugin.json").is_file() {
+            found.push(dir.to_path_buf());
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let mut inner: Vec<PathBuf> = entries
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                !name.starts_with('.') && name != "target" && name != "node_modules"
+            })
+            .map(|entry| entry.path())
+            .collect();
+        inner.sort();
+        if depth < DEEPEST {
+            inner.iter().for_each(|dir| walk(dir, depth + 1, found));
+        }
+    }
+    let mut dirs = Vec::new();
+    walk(root, 0, &mut dirs);
+    let candidate = |dir: PathBuf| {
+        let (manifest, problem) = match manifest_in(&dir) {
+            Ok(manifest) => {
+                let taken = is_built_in(&manifest.name).then(|| "the board is built with a plugin of that name".into());
+                let problem = manifest.refused().or(taken);
+                (manifest, problem)
+            }
+            Err(err) => {
+                let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                (Manifest { name, ..Manifest::default() }, Some(format!("{err:#}")))
+            }
+        };
+        let (built, source) = (dir.join("plugin.wasm").is_file(), dir.join("Cargo.toml").is_file());
+        Candidate { dir, manifest, built, source, problem }
+    };
+    dirs.into_iter().map(candidate).collect()
+}
+
+/// Whether a plugin is asked for by the address of a git repository and not by a directory.
+pub fn is_remote(from: &str) -> bool {
+    ["https://", "ssh://", "file://", "git@"].iter().any(|start| from.starts_with(start))
+}
+
+/// Copy a git repository's newest commit into a directory that does not
+/// exist yet, and answer with that commit. Nothing in it is run.
+pub fn fetch(url: &str, into: &Path) -> Result<String> {
+    if !is_remote(url) {
+        bail!("{url} is not the address of a git repository: it starts with none of https://, ssh://, file:// or git@");
+    }
+    let git = |args: &[&str]| {
+        let mut command = Command::new("git");
+        // git must not stop to ask for a password, and must not take an
+        // address as a command to run.
+        command.args(args).env("GIT_TERMINAL_PROMPT", "0").env("GIT_ALLOW_PROTOCOL", "https:ssh:file");
+        command.stdin(Stdio::null()).output().context("git could not be started")
+    };
+    let cloned = git(&["clone", "--quiet", "--depth", "1", "--", url, &into.to_string_lossy()])?;
+    if !cloned.status.success() {
+        let why = String::from_utf8_lossy(&cloned.stderr);
+        bail!("{url} could not be fetched: {}", why.lines().last().unwrap_or("git failed").trim());
+    }
+    let head = git(&["-C", &into.to_string_lossy(), "rev-parse", "HEAD"])?;
+    Ok(String::from_utf8_lossy(&head.stdout).trim().to_string())
+}
+
 /// Take an installed plugin out.
 pub fn remove(plugins: &Path, name: &str) -> Result<()> {
     let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
@@ -476,6 +625,9 @@ pub fn load_all(plugins: &Path, home: &Path, setup: &Setup) -> (Vec<Loaded>, Vec
     let setup = &every(plugins, setup);
     let (mut loaded, mut failed) = (Vec::new(), Vec::new());
     for dir in dirs(plugins) {
+        if manifest_in(&dir).is_ok_and(|manifest| setup.is_off(&manifest.name)) {
+            continue;
+        }
         match load_with(&dir, home, setup) {
             Ok(plugin) => loaded.push(plugin),
             Err(err) => failed.push(format!("{err:#}")),
@@ -502,7 +654,7 @@ pub fn actor(plugins: &Path, home: &Path, setup: &Setup, target: &str, needs: Ca
             .ids
             .as_ref()
             .is_some_and(|ids| target.to_lowercase().starts_with(&format!("{}:", ids.prefix.to_lowercase())));
-        own && manifest.can(needs)
+        own && manifest.can(needs) && !setup.is_off(&manifest.name)
     };
     for (manifest, wasm) in BUILT_IN {
         let manifest: Manifest = serde_json::from_str(manifest).context("a built-in manifest")?;
@@ -526,6 +678,9 @@ pub fn agents(plugins: &Path) -> Vec<String> {
 /// The agent plugin of a name, loaded. A built-in one is found first.
 pub fn agent(plugins: &Path, home: &Path, setup: &Setup, name: &str) -> Result<Plugged> {
     let setup = &every(plugins, setup);
+    if setup.is_off(name) {
+        bail!("the {name} plugin is turned off");
+    }
     let is = |manifest: &Manifest| manifest.name == name && manifest.can(Capability::Agent);
     let mut loaded = None;
     for (manifest, wasm) in BUILT_IN {
@@ -789,6 +944,81 @@ impl Actor for Loaded {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plugin_is_handed_its_own_settings_and_a_setting_can_place_a_program() {
+        let manifest: Manifest = serde_json::from_value(json!({
+            "name": "tracker",
+            "permissions": { "exec": ["jira"] },
+            "settings": [{ "key": "bin", "program": "jira" }, { "key": "site" }],
+        }))
+        .unwrap();
+        let map = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs.iter().map(|(key, value)| (key.to_string(), value.to_string())).collect()
+        };
+        let mut setup = Setup {
+            config: map(&[("retry", "1")]),
+            programs: map(&[("gh", "/bin/gh")]),
+            values: [
+                ("tracker", map(&[("bin", "/opt/jira"), ("site", "t.example")])),
+                ("other", map(&[("token", "x")])),
+            ]
+            .into_iter()
+            .map(|(plugin, values)| (plugin.to_string(), values))
+            .collect(),
+            ..Setup::default()
+        };
+        assert_eq!(
+            setup.config_of(&manifest),
+            map(&[("bin", "/opt/jira"), ("retry", "1"), ("site", "t.example")]),
+            "another plugin's settings are not its to read"
+        );
+        assert_eq!(setup.programs_of(&manifest), map(&[("gh", "/bin/gh"), ("jira", "/opt/jira")]));
+        setup.programs.insert("jira".into(), "/board/jira".into());
+        assert_eq!(setup.programs_of(&manifest)["jira"], "/board/jira", "what the board chose wins");
+        setup.values.get_mut("tracker").unwrap().insert("bin".into(), String::new());
+        setup.programs.remove("jira");
+        assert!(!setup.programs_of(&manifest).contains_key("jira"), "an empty setting places nothing");
+    }
+
+    #[test]
+    fn a_plugin_that_is_off_is_not_loaded_and_plugins_are_found_under_a_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let off = Setup { off: vec!["linear".into(), "claude".into()], ..Setup::default() };
+        let names: Vec<String> = built_in(tmp.path(), &off).unwrap().into_iter().map(|p| p.manifest.name).collect();
+        assert_eq!(names, ["github"]);
+        let refused = agent(tmp.path(), tmp.path(), &off, "claude").err().unwrap();
+        assert_eq!(format!("{refused:#}"), "the claude plugin is turned off");
+        let unowned = actor(tmp.path(), tmp.path(), &off, "linear:NXC-1", Capability::IssueActions).err().unwrap();
+        assert_eq!(format!("{unowned:#}"), "no plugin can do that to linear:NXC-1");
+
+        let put = |dir: &str, name: &str, files: &[&str]| {
+            let dir = tmp.path().join(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let manifest = json!({ "name": name, "api": 1, "capabilities": ["agent"] });
+            std::fs::write(dir.join("plugin.json"), manifest.to_string()).unwrap();
+            files.iter().for_each(|file| std::fs::write(dir.join(file), b"").unwrap());
+        };
+        put("repo/a", "a", &["plugin.wasm"]);
+        put("repo/deep/b", "b", &["Cargo.toml"]);
+        put("repo/a/inner", "inner", &[]);
+        put("repo/target/c", "c", &[]);
+        put("repo/.hidden/d", "d", &[]);
+        put("repo/taken", "github", &["plugin.wasm"]);
+        std::fs::write(tmp.path().join("repo/deep/b/plugin.json"), "{").unwrap();
+        let found = candidates(&tmp.path().join("repo"));
+        let seen: Vec<(&str, bool, bool, bool)> =
+            found.iter().map(|c| (c.manifest.name.as_str(), c.built, c.source, c.problem.is_some())).collect();
+        assert_eq!(seen, [("a", true, false, false), ("b", false, true, true), ("github", true, false, true)]);
+        assert_eq!(candidates(&tmp.path().join("repo/a")).len(), 1, "a folder that is a plugin is the one plugin");
+
+        assert!(is_remote("https://github.com/o/r") && is_remote("git@github.com:o/r.git"));
+        for odd in ["ext::sh -c true", "--upload-pack=x", "o/r", "/tmp/x"] {
+            assert!(!is_remote(odd), "{odd}");
+            assert!(fetch(odd, &tmp.path().join("never")).is_err());
+        }
+        assert!(!tmp.path().join("never").exists());
+    }
 
     #[test]
     fn a_program_a_plugin_runs_is_not_given_what_another_plugin_asks_for() {

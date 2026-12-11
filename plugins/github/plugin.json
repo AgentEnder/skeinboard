@@ -14,5 +14,31 @@
       { "key": "org", "title": "GitHub", "find": "^([\\w.-]+)/" },
       { "key": "repo", "title": "Repository", "find": "^([\\w.-]+/[\\w.-]+)#", "under": "org" }
     ]
-  }
+  },
+  "settings": [
+    {
+      "key": "org",
+      "about": "the one org a sweep covers; unset sweeps everything of yours",
+      "env": "SKBD_SCAN_ORG"
+    },
+    {
+      "key": "defaultRepo",
+      "about": "the owner/repo a bare issue or PR number means",
+      "env": "SKBD_DEFAULT_REPO"
+    },
+    {
+      "key": "limit",
+      "kind": "number",
+      "default": 100,
+      "about": "issues and PRs a sweep asks for",
+      "env": "SKBD_SCAN_GH_LIMIT"
+    },
+    {
+      "key": "bin",
+      "default": "gh",
+      "about": "the gh program",
+      "env": "SKBD_GH_BIN",
+      "program": "gh"
+    }
+  ]
 }

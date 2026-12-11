@@ -121,6 +121,64 @@ pub struct Manifest {
     /// Left out by a plugin that reports no items, such as an agent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ids: Option<Ids>,
+    /// What the person can change about it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub settings: Vec<Setting>,
+}
+
+/// One setting a plugin lets the person change. The board saves it under the
+/// plugin's name, shows it in the settings window, and hands the plugin its
+/// value as config.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Setting {
+    /// Its name under the plugin's own, so `limit` of `linear` is saved as `linear.limit`.
+    pub key: String,
+    /// `text`, `number` or `boolean`. Text when empty.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// What it is when the person set nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<serde_json::Value>,
+    /// One line on what it is for.
+    pub about: String,
+    /// An environment variable that overrides it. Its name starts with `SKBD_`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub env: Option<String>,
+    /// The program under `exec` this setting names the file of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+}
+
+impl Setting {
+    /// Why the board will not take this setting, or `None` when it will.
+    fn refused(&self, exec: &[String]) -> Option<String> {
+        let key = &self.key;
+        let plain = key.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+            && key.chars().all(|c| c.is_ascii_alphanumeric());
+        if !plain {
+            return Some(format!("its setting {key:?} is not one word of letters and digits"));
+        }
+        let fits = match (self.kind.as_str(), &self.default) {
+            ("" | "text" | "number" | "boolean", None) => true,
+            ("" | "text", Some(default)) => default.is_string(),
+            ("number", Some(default)) => default.is_number(),
+            ("boolean", Some(default)) => default.is_boolean(),
+            _ => return Some(format!("its setting {key} is of kind {:?}, not text, number or boolean", self.kind)),
+        };
+        if !fits {
+            return Some(format!("its setting {key} has a default that is not of its kind"));
+        }
+        if self.env.as_ref().is_some_and(|env| !env.starts_with("SKBD_")) {
+            return Some(format!("its setting {key} reads a variable that does not start with SKBD_"));
+        }
+        match &self.program {
+            Some(program) if !exec.contains(program) => {
+                Some(format!("its setting {key} names the program {program}, which it does not ask to run"))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The version of the contract in this crate.
@@ -216,6 +274,9 @@ impl Manifest {
         }
         if self.capabilities.is_empty() {
             return Some("it declares no capability".to_string());
+        }
+        if let Some(why) = self.settings.iter().find_map(|setting| setting.refused(&self.permissions.exec)) {
+            return Some(why);
         }
         let reports = self.can(Capability::Changes) || self.can(Capability::Issues);
         match &self.ids {
@@ -463,6 +524,31 @@ pub trait Actor {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_manifest_whose_settings_the_board_cannot_keep_is_refused() {
+        let with = |setting: serde_json::Value| -> Option<String> {
+            let mut manifest = serde_json::to_value(linear()).unwrap();
+            manifest["permissions"]["exec"] = json!(["lin"]);
+            manifest["settings"] = json!([setting]);
+            serde_json::from_value::<Manifest>(manifest).unwrap().refused()
+        };
+        assert_eq!(with(json!({ "key": "limit", "kind": "number", "default": 100, "env": "SKBD_LIMIT" })), None);
+        assert_eq!(with(json!({ "key": "bin", "default": "lin", "program": "lin" })), None);
+        assert_eq!(with(json!({ "key": "on", "kind": "boolean", "default": true })), None);
+        for (bad, why) in [
+            (json!({ "key": "a.b" }), "not one word"),
+            (json!({ "key": "" }), "not one word"),
+            (json!({ "key": "k", "kind": "json" }), "not text, number or boolean"),
+            (json!({ "key": "k", "kind": "number", "default": "many" }), "a default that is not of its kind"),
+            (json!({ "key": "k", "default": 3 }), "a default that is not of its kind"),
+            (json!({ "key": "k", "env": "LINEAR_TOKEN" }), "does not start with SKBD_"),
+            (json!({ "key": "k", "program": "gh" }), "which it does not ask to run"),
+        ] {
+            let said = with(bad.clone()).unwrap_or_default();
+            assert!(said.contains(why), "{bad}: {said}");
+        }
+    }
 
     fn linear() -> Manifest {
         serde_json::from_value(json!({

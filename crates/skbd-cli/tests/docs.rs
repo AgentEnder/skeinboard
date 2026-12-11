@@ -168,6 +168,7 @@ fn settings_reference() -> String {
             "repos" => "Repositories",
             "agents" => "Agents",
             "board" => "The board",
+            "plugins" => "Plugins",
             other => other,
         };
         lines.extend([
@@ -183,6 +184,29 @@ fn settings_reference() -> String {
             let env = row.env.map(|env| format!("`{env}`")).unwrap_or_default();
             let kind = row.kind.name().unwrap_or("text");
             lines.push(format!("| `{}` | {kind} | {} | {env} | {about} |", row.key, shown(row.fallback)));
+        }
+        lines.push(String::new());
+    }
+    lines.extend([
+        "A plugin declares its own settings, and each is saved under the plugin's name. These are the settings of the plugins the board is built with. An installed plugin's settings are listed by `skbd config` and under the plugin in the settings window.".to_string(),
+        String::new(),
+    ]);
+    for manifest in skbd_plugins::built_in_manifests().iter().filter(|manifest| !manifest.settings.is_empty()) {
+        lines.extend([
+            format!("### `{}`", manifest.name),
+            String::new(),
+            "| Setting | Kind | Default | Environment | What it is |".to_string(),
+            "| --- | --- | --- | --- | --- |".to_string(),
+        ]);
+        for row in &manifest.settings {
+            let mut about = row.about.chars();
+            let first = about.next().unwrap().to_uppercase().collect::<String>();
+            let about = format!("{first}{}", about.as_str().replace('|', "\\|"));
+            let env = row.env.as_ref().map(|env| format!("`{env}`")).unwrap_or_default();
+            let kind = if row.kind.is_empty() { "text" } else { row.kind.as_str() };
+            let plain = |default: &serde_json::Value| default.as_str().map_or(default.to_string(), str::to_string);
+            let default = row.default.as_ref().map_or("unset".to_string(), |default| format!("`{}`", plain(default)));
+            lines.push(format!("| `{}.{}` | {kind} | {default} | {env} | {about} |", manifest.name, row.key));
         }
         lines.push(String::new());
     }

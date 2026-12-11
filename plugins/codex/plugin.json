@@ -3,5 +3,19 @@
   "version": "0.1.0",
   "api": 1,
   "capabilities": ["agent"],
-  "permissions": { "exec": ["codex"], "read": ["~/.codex/sessions"], "write": ["~/.codex/hooks.json"], "env": ["CODEX_THREAD_ID"] }
+  "permissions": {
+    "exec": ["codex"],
+    "read": ["~/.codex/sessions"],
+    "write": ["~/.codex/hooks.json"],
+    "env": ["CODEX_THREAD_ID"]
+  },
+  "settings": [
+    {
+      "key": "bin",
+      "default": "codex",
+      "about": "the codex program a sweep asks for plan usage",
+      "env": "SKBD_CODEX_BIN",
+      "program": "codex"
+    }
+  ]
 }

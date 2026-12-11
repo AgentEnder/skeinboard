@@ -11,5 +11,14 @@
       { "find": "https://linear\\.app/[\\w-]+/issue/([A-Za-z][A-Za-z0-9]*-\\d+)", "id": "$1" }
     ],
     "facets": [{ "key": "team", "title": "Linear team", "find": "^([A-Za-z][A-Za-z0-9]*)-" }]
-  }
+  },
+  "settings": [
+    {
+      "key": "limit",
+      "kind": "number",
+      "default": 100,
+      "about": "tickets a sweep asks for",
+      "env": "SKBD_SCAN_LINEAR_LIMIT"
+    }
+  ]
 }

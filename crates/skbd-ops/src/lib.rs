@@ -14,6 +14,7 @@ macro_rules! bail {
 pub mod agents;
 pub mod edit;
 pub mod github;
+pub mod plugins;
 pub mod preview;
 pub use skbd_board::asks;
 pub use skbd_board::said;
@@ -198,7 +199,7 @@ pub struct Ops {
 /// reports is read by the patterns its manifest gives.
 pub(crate) fn ref_of_url(url: &str) -> Option<Ref> {
     refs::ref_of_url(url).or_else(|| {
-        let known = skbd_plugins::manifests(&config::dir().join("plugins"));
+        let known = config::manifests();
         let (named, kind) = skbd_scan::scan::links::written(url, &known)?;
         Some(Ref::new(named, kind, Some(url)))
     })
@@ -377,7 +378,7 @@ pub(crate) fn strip_github(r: &str) -> &str {
 /// says its ids are. An id is often typed in lowercase. What no plugin knows
 /// is given back as it was typed.
 pub(crate) fn ref_named(typed: &str) -> String {
-    let known = skbd_plugins::manifests(&config::dir().join("plugins"));
+    let known = config::manifests();
     let found = skbd_scan::scan::links::named(typed, &known);
     found.or_else(|| skbd_scan::scan::links::named(&typed.to_uppercase(), &known)).unwrap_or_else(|| typed.to_string())
 }
@@ -385,7 +386,7 @@ pub(crate) fn ref_named(typed: &str) -> String {
 /// The ref a bare number stands for: that number in the usual repo of the
 /// one provider that has one set, as `<provider>.defaultRepo`.
 fn numbered(number: &str) -> Result<String> {
-    let known = skbd_plugins::manifests(&config::dir().join("plugins"));
+    let known = config::manifests();
     let prefixes = known.iter().filter_map(|manifest| manifest.ids.as_ref()).map(|ids| ids.prefix.as_str());
     let usual = |prefix: &str| config::text(&format!("{prefix}.defaultRepo")).filter(|repo| !repo.is_empty());
     let named = prefixes.filter_map(|prefix| Some(format!("{prefix}:{}#{number}", usual(prefix)?))).next();

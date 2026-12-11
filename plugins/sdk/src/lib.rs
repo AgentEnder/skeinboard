@@ -78,6 +78,12 @@ pub fn env(name: &str) -> Option<String> {
     unsafe { skbd_env(name.to_string()) }.ok().filter(|value| !value.is_empty())
 }
 
+/// One of the settings the manifest lists under `settings`, as the person
+/// has it or as its default. Every kind arrives as text.
+pub fn setting(key: &str) -> Option<String> {
+    extism_pdk::config::get(key).ok().flatten().filter(|value| !value.is_empty())
+}
+
 /// Wait before trying something again. A plugin cannot sleep on its own, and
 /// the board ends one wait after thirty seconds.
 pub fn wait(milliseconds: u64) {

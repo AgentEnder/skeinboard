@@ -10,11 +10,7 @@ A setting with an environment variable takes its value from the variable when th
 
 | Setting | Kind | Default | Environment | What it is |
 | --- | --- | --- | --- | --- |
-| `github.org` | text | unset | `SKBD_SCAN_ORG` | The one org a sweep covers; unset sweeps everything of yours |
-| `github.limit` | number | `100` | `SKBD_SCAN_GH_LIMIT` | Issues and PRs a sweep asks for |
-| `github.bin` | text | `gh` | `SKBD_GH_BIN` | The gh program |
 | `feedback.ignore` | json | `[]` |  | Logins whose comments and reviews never count as review feedback, such as a CI bot |
-| `linear.limit` | number | `100` | `SKBD_SCAN_LINEAR_LIMIT` | Tickets a sweep asks for |
 | `ui.rescan` | duration | `5m` |  | How often the open board sweeps, such as 5m or 90s; "off" for never |
 | `ui.scan` | boolean | `true` |  | Whether the board sweeps once as it opens |
 
@@ -22,7 +18,6 @@ A setting with an environment variable takes its value from the variable when th
 
 | Setting | Kind | Default | Environment | What it is |
 | --- | --- | --- | --- | --- |
-| `github.defaultRepo` | text | unset | `SKBD_DEFAULT_REPO` | The owner/repo a bare issue or PR number means |
 | `checkouts` | json | `{}` | `SKBD_CHECKOUTS` | Owner/repo to {path, baseRef}: its main checkout, and the ref new work is cut from when pinned |
 | `reposDir` | path | unset | `SKBD_REPOS_DIR` | Where a repo not named in checkouts is looked for, as <reposDir>/<repo> |
 | `worktreeRoot` | path | unset |  | Worktrees are made at <worktreeRoot>/<repo>/<name> |
@@ -38,7 +33,6 @@ A setting with an environment variable takes its value from the variable when th
 | `work.reviewRounds` | number | `5` |  | How many reviews one reviewer gives a PR in a review loop, with a fix after each, before the loop stops and asks you; the count starts again when another agent takes the review over; 0 for no loop |
 | `work.fixCi` | text | `on` |  | Whether the board starts "fix CI" by itself when a PR of yours has failing checks, once for each commit: on or off |
 | `work.secondReviewer` | text | `auto` |  | Who reviews once more after a review loop passes: auto for the other installed agent (codex after claude), an agent's name, or off |
-| `claude.bin` | text | `claude` | `SKBD_CLAUDE_BIN` | The claude program a sweep asks for plan usage |
 | `herdr.bin` | text | `herdr` | `SKBD_HERDR_BIN` | The herdr program |
 | `herdr.space` | text | `skeinboard` | `SKBD_HERDR_SPACE` | The herdr workspace agents open in |
 | `tmux.bin` | text | `tmux` | `SKBD_TMUX_BIN` | The tmux program |
@@ -51,3 +45,38 @@ A setting with an environment variable takes its value from the variable when th
 | --- | --- | --- | --- | --- |
 | `store` | path | `~/.skeinboard` | `SKBD_STORE` | Where tasks, notes, the log and theme packs are kept |
 | `themesDir` | path | unset | `SKBD_THEMES_DIR` | Your theme packs |
+
+## Plugins
+
+| Setting | Kind | Default | Environment | What it is |
+| --- | --- | --- | --- | --- |
+| `plugins.off` | json | `[]` |  | The plugins that are turned off, by name |
+
+A plugin declares its own settings, and each is saved under the plugin's name. These are the settings of the plugins the board is built with. An installed plugin's settings are listed by `skbd config` and under the plugin in the settings window.
+
+### `github`
+
+| Setting | Kind | Default | Environment | What it is |
+| --- | --- | --- | --- | --- |
+| `github.org` | text | unset | `SKBD_SCAN_ORG` | The one org a sweep covers; unset sweeps everything of yours |
+| `github.defaultRepo` | text | unset | `SKBD_DEFAULT_REPO` | The owner/repo a bare issue or PR number means |
+| `github.limit` | number | `100` | `SKBD_SCAN_GH_LIMIT` | Issues and PRs a sweep asks for |
+| `github.bin` | text | `gh` | `SKBD_GH_BIN` | The gh program |
+
+### `linear`
+
+| Setting | Kind | Default | Environment | What it is |
+| --- | --- | --- | --- | --- |
+| `linear.limit` | number | `100` | `SKBD_SCAN_LINEAR_LIMIT` | Tickets a sweep asks for |
+
+### `claude`
+
+| Setting | Kind | Default | Environment | What it is |
+| --- | --- | --- | --- | --- |
+| `claude.bin` | text | `claude` | `SKBD_CLAUDE_BIN` | The claude program a sweep asks for plan usage |
+
+### `codex`
+
+| Setting | Kind | Default | Environment | What it is |
+| --- | --- | --- | --- | --- |
+| `codex.bin` | text | `codex` | `SKBD_CODEX_BIN` | The codex program a sweep asks for plan usage |
