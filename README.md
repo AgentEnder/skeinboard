@@ -1,16 +1,20 @@
 # Skeinboard
 
 One board over the three places a job lives. GitHub has issues and pull requests in one number
-space, Linear has tickets, and a single piece of work routinely spans several of each. This
-collapses that into **one task per job** and answers the only question worth asking at a glance,
-which is who it is waiting on.
+space, Linear has tickets, and a single piece of work routinely spans several of each. Skeinboard
+collapses that into **one task per job** and shows each task as a card in a native macOS app, in
+columns by who the task is waiting on.
 
 ```
-skbd scan  ->  <store>/tasks/*.md     ->  skbd ui  ->  one window
- providers      the store, one file       a native     columns by
- + their        per task                  macOS app    who is blocked
- own links
+GitHub and Linear  ->  the sweep  ->  <store>/tasks/*.md  ->  the board
+ issues, PRs,          groups them     the store, one        one window,
+ tickets and           into tasks      file per task         columns by
+ their own links                                             who is blocked
 ```
+
+You work from the board. A card's buttons and menu put an agent (Claude Code or Codex) on the task,
+take you to its terminal, review its pull request and merge it. The `skbd` command opens the board,
+and agents and scripts use it to reach the same tasks.
 
 ## Install
 
@@ -32,17 +36,25 @@ runner, and nothing else.
 ## Use
 
 ```bash
-skbd scan                        # one GraphQL round trip per provider
-skbd ui --scan --rescan 5m       # the board, sweeping every five minutes
-skbd board                       # the same thing in a terminal
+skbd                             # open the board; it sweeps as it opens and every five minutes
+```
+
+Everything else happens in the window. Press `?` for the keys, right-click a card for its menu, and
+open the settings with `cmd-,`. The guides in `docs/` start at `docs/getting-started.md`.
+
+Agents and scripts drive the same tasks from a terminal.
+
+```bash
+skbd board                       # the columns as text
 skbd agents                      # tasks with an agent, blocked first
+skbd scan                        # one sweep, without the board
 ```
 
 ## Why it is built this way
 
-- **Correlation comes only from records the providers keep** — GitHub's `closingIssuesReferences`
-  and Linear attachments. Scraping `Fixes #123` out of a body is a guess dressed as a fact, and a
-  wrong edge silently fuses two unrelated jobs into one row.
+- **Correlation comes only from records the providers keep.** Those are GitHub's
+  `closingIssuesReferences` and Linear attachments. Scraping `Fixes #123` out of a body is a guess,
+  and a wrong edge fuses two unrelated jobs into one row with nothing to show it happened.
 - **A ref's kind comes from its URL, never its grammar.** `nrwl/nx#36629` addresses an issue and a
   PR identically. Only `/pull/` versus `/issues/` tells them apart.
 - **Records are written only when the bytes change.** An unconditional write wakes the UI's file
@@ -64,10 +76,10 @@ skbd agents                      # tasks with an agent, blocked first
 | `crates/skbd-scan` | the sweep of GitHub and Linear |
 | `crates/skbd-board` | the board view, jobs and themes |
 | `crates/skbd-ops` | what each command does, as typed operations the CLI and the app both call |
-| `crates/skbd-daemon` | the daemon: its server and terminal host |
-| `crates/skbd-cli` | the `skbd` binary: arguments in, `skbd-ops` calls, text out |
-| `app/` | the board: a native macOS app in Rust, which reads and writes through `skbd-ops` |
-| `themes/` | theme packs: a manifest, images and sounds each (see `themes/README.md`) |
+| `crates/skbd-daemon` | the daemon, with its server and terminal host |
+| `crates/skbd-cli` | the `skbd` binary, which turns arguments into `skbd-ops` calls and prints text |
+| `app/` | the board, a native macOS app in Rust, which reads and writes through `skbd-ops` |
+| `themes/` | theme packs, each a manifest, images and sounds (see `themes/README.md`) |
 | `skills/skeinboard/` | the board skill, symlinked into `~/.claude/skills` |
 | `skills/work-assigned-issues/` | the skill that puts agents on issues, symlinked the same way |
 | `docs/` | the guides, one flat markdown file each |

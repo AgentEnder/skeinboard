@@ -92,11 +92,17 @@ pub fn mouse(
 }
 
 /// The bytes a key press sends, or `None` when the key means nothing to a
-/// terminal. Keys held with cmd belong to the app and are never sent.
+/// terminal. Keys held with cmd belong to the app, except the line-editing ones.
 pub fn bytes_for(stroke: &Keystroke, mode: Mode) -> Option<Vec<u8>> {
     let mods = stroke.modifiers;
     if mods.platform {
-        return None;
+        // A Mac terminal sends these as the control keys a line editor reads.
+        return match stroke.key.as_str() {
+            "backspace" => Some(vec![0x15]),
+            "left" => Some(vec![0x01]),
+            "right" => Some(vec![0x05]),
+            _ => None,
+        };
     }
     let key = stroke.key.as_str();
     let esc = |rest: &str| Some(format!("\x1b{rest}").into_bytes());
@@ -278,6 +284,13 @@ mod tests {
     fn a_key_held_with_cmd_is_the_apps() {
         assert_eq!(press("cmd-c"), None);
         assert_eq!(press("cmd-enter"), None);
+    }
+
+    #[test]
+    fn cmd_edits_the_line_as_it_does_in_a_mac_terminal() {
+        assert_eq!(press("cmd-backspace"), Some(vec![0x15]));
+        assert_eq!(press("cmd-left"), Some(vec![0x01]));
+        assert_eq!(press("cmd-right"), Some(vec![0x05]));
     }
 
     #[test]

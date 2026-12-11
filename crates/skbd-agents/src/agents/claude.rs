@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::transcripts::{head, text_of, truthy, walk};
-use super::{Adapter, ArgOpts, ID, Opening, Transcript};
+use super::{Adapter, ArgOpts, ID, Opening, Said, Transcript};
 use skbd_config::config;
 
 /// The Claude Code adapter, reading transcripts under `root`.
@@ -81,6 +81,47 @@ impl Adapter for Claude {
             .filter(|t| ID.is_match(&t.name))
             .map(|t| Transcript { id: t.name, file: t.file, born: t.born })
             .collect()
+    }
+
+    /// Claude marks skill text, summaries and the notifications of its own
+    /// background work apart from the turns somebody typed. A turn ends on the
+    /// message whose stop reason is `end_turn`.
+    fn said(&self, file: &Path) -> Vec<Said> {
+        use std::io::BufRead;
+        let Ok(file) = std::fs::File::open(file) else { return Vec::new() };
+        let mut out = Vec::new();
+        for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
+            // Most lines are tool output, and some run to megabytes, so only a likely line is parsed.
+            let (typed, ended) = (line.contains("\"type\":\"user\""), line.contains("\"stop_reason\":\"end_turn\""));
+            if !typed && !ended {
+                continue;
+            }
+            let Ok(l) = serde_json::from_str::<Value>(&line) else { continue };
+            let agent = match l["type"].as_str() {
+                // A session another program started has no origin on its prompts.
+                Some("user") if matches!(l["origin"]["kind"].as_str(), Some("human") | None) => false,
+                Some("assistant") if l["message"]["stop_reason"].as_str() == Some("end_turn") => true,
+                _ => continue,
+            };
+            if truthy(l.get("isMeta")) || truthy(l.get("isSidechain")) || truthy(l.get("isCompactSummary")) {
+                continue;
+            }
+            let text = match &l["message"]["content"] {
+                Value::String(text) => text.clone(),
+                Value::Array(blocks) => {
+                    let texts = blocks.iter().filter(|b| b["type"].as_str() == Some("text"));
+                    texts.filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n")
+                }
+                _ => continue,
+            };
+            // A turn of tool results has no text, and Claude's own commands and interruptions are in tags or brackets.
+            let own =
+                !agent && (text.trim().is_empty() || text.starts_with('<') || text.starts_with("[Request interrupted"));
+            if let (Some(at), false) = (l["timestamp"].as_str(), own) {
+                out.push(Said { at: at.to_string(), agent, text });
+            }
+        }
+        out
     }
 
     /// What was first said to a session, and where it ran.

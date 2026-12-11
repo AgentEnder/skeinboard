@@ -5,6 +5,7 @@ use anyhow::Result;
 use skbd_ops::Ops;
 use skbd_ops::agents::{
     self, Adopt, Adopted, Launch, LaunchAgent, Launched, Move, Planned, Review, Reviewed, Spawn, Spawned, TaskTree,
+    Tell, Told,
 };
 
 use super::view::pretty;
@@ -69,7 +70,11 @@ pub(super) fn worktree(ops: &Ops, argv: &[String]) -> Result<()> {
     if f.word(0) == Some("list") {
         return worktree_list(ops, &f);
     }
-    match agents::worktree(ops, word(&f, 0), f.on("dry-run"))? {
+    let tree = match f.text("repo") {
+        Some(repo) => agents::worktree_in(ops, word(&f, 0), repo, f.on("dry-run"))?,
+        None => agents::worktree(ops, word(&f, 0), f.on("dry-run"))?,
+    };
+    match tree {
         TaskTree::Would { id, plan } => println!("{id}  {plan}"),
         TaskTree::Ready { dir } => println!("{dir}"),
     }
@@ -138,9 +143,12 @@ pub(super) fn spawn(ops: &Ops, argv: &[String]) -> Result<()> {
         say: owned(f.text("say")),
         url: owned(f.text("url")),
         resume: f.on("resume"),
+        who: None,
+        mux: None,
         focus: f.on("focus"),
         force: f.on("force"),
         dry_run: f.on("dry-run"),
+        repos: f.text("repos").map(|repos| repos.split(',').map(str::to_string).collect()),
     };
     println!("{}", said(&told(ops, agents::spawn(ops, &args))?));
     Ok(())
@@ -207,6 +215,102 @@ pub(super) fn focus(ops: &Ops, argv: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Send the agent on another task a message.
+///
+///     skbd tell <id|url|owner/repo#N> "message" [--file <path>] [--from <id>]
+pub(super) fn tell(ops: &Ops, argv: &[String]) -> Result<()> {
+    let f = Flags::parse(argv);
+    let text = match f.text("file") {
+        Some(file) => std::fs::read_to_string(file)?,
+        None => f.words.iter().skip(1).cloned().collect::<Vec<_>>().join(" "),
+    };
+    let args = Tell { to: word(&f, 0).to_string(), text, from: owned(f.text("from")) };
+    match agents::tell(ops, &args)? {
+        Told::Sent { to, at, .. } => println!("{to} told  {at}"),
+        Told::Started { to, at, resumed, .. } => {
+            let how = if resumed {
+                "its agent came back in its session to read it"
+            } else {
+                "an agent was started to read it"
+            };
+            println!("{to} told  {at}  ({how})");
+        }
+        Told::Noted { to, why, .. } => println!("{to} not told: {why}. The message is kept in its record"),
+    }
+    Ok(())
+}
+
+/// Put a draft in front of the person and wait for what they make of it.
+///
+///     skbd preview <file> [--title "..."] [--on-accept "..."] [--wait 4h]
+///
+/// The outcome is the first line printed, and the notes and edits follow it. A preview
+/// that was read ends with success whatever was decided.
+pub(super) fn preview(ops: &Ops, argv: &[String]) -> Result<()> {
+    use skbd_ops::preview;
+    let f = Flags::parse(argv);
+    let Some(file) = f.word(0) else { anyhow::bail!("preview needs the draft's file") };
+    let wait = f.text("wait").unwrap_or("4h");
+    let Some(limit) = skbd_config::config::seconds(wait) else {
+        anyhow::bail!("{wait} is not a duration; try 30m, 4h or 900s")
+    };
+    let asked = preview::ask(ops, std::path::Path::new(file), f.text("title"), f.text("on-accept"))?;
+    eprintln!("skbd preview: waiting id={}  the board shows it under \"drafts to read\"", asked.id);
+    let outcome = preview::wait(&ops.store.dir, &asked.id, std::time::Duration::from_secs_f64(limit));
+    // The draft with the person's edits made is left beside the draft, which is not touched.
+    let applied = match &outcome {
+        preview::Outcome::Answered(told) => told.suggested.as_ref().and_then(|text| {
+            let beside = std::path::PathBuf::from(format!("{file}.suggested"));
+            std::fs::write(&beside, text).ok().map(|()| beside)
+        }),
+        _ => None,
+    };
+    println!("{}", preview::report(&outcome, applied.as_deref()));
+    Ok(())
+}
+
+/// `skbd ask-user`: put questions to the person in the board and wait for the answers.
+/// The outcome is the first line printed, and each question follows with its answer.
+pub(super) fn ask_user(ops: &Ops, argv: &[String]) -> Result<()> {
+    use skbd_board::asks::{self, Choice, Question};
+    let f = Flags::parse(argv);
+    let wait = f.text("wait").unwrap_or("4h");
+    let Some(limit) = skbd_config::config::seconds(wait) else {
+        anyhow::bail!("{wait} is not a duration; try 30m, 4h or 900s")
+    };
+    let questions = match (f.text("json"), f.word(0)) {
+        (Some(file), _) => {
+            let Ok(text) = std::fs::read_to_string(file) else { anyhow::bail!("cannot read the questions in {file}") };
+            asks::parse(&text)?
+        }
+        (None, Some(question)) => {
+            // Each --option is a choice, as "label" or "label: what it means".
+            let given = argv.windows(2).filter(|pair| pair[0] == "--option").map(|pair| pair[1].as_str());
+            let options = given
+                .map(|option| match option.split_once(": ") {
+                    Some((label, about)) => {
+                        Choice { label: label.trim().into(), description: Some(about.trim().into()) }
+                    }
+                    None => Choice { label: option.trim().into(), description: None },
+                })
+                .collect();
+            let header = f.text("header").map(str::to_string);
+            vec![Question { question: question.to_string(), header, options, multi_select: f.on("multi") }]
+        }
+        (None, None) => anyhow::bail!("ask-user needs a question, or --json <file> with several"),
+    };
+    let term = std::env::var(skbd_agents::mux::builtin::TERM_VAR).ok();
+    let task = term.as_deref().and_then(|term| asks::task_of_term(&ops.store, term)).or_else(|| agents::task_here(ops));
+    let Some(task) = task else {
+        anyhow::bail!("ask-user is for a task's agent, and no task's agent runs in this terminal. Ask in the terminal.")
+    };
+    let asked = asks::put(&ops.store.dir, &task, term.as_deref(), questions)?;
+    eprintln!("skbd ask-user: waiting id={}  the board shows it on {task}", asked.id);
+    let outcome = asks::wait(&ops.store.dir, &asked.id, std::time::Duration::from_secs_f64(limit));
+    println!("{}", asks::report(&outcome));
+    Ok(())
+}
+
 pub(super) fn agents(ops: &Ops, argv: &[String]) -> Result<()> {
     let f = Flags::parse(argv);
     let rows = agents::agents(ops)?;
@@ -219,12 +323,13 @@ pub(super) fn agents(ops: &Ops, argv: &[String]) -> Result<()> {
     }
     for r in &rows {
         println!(
-            "{} {} {} {} {}",
+            "{} {} {} {} {}{}",
             pad(r.status.as_deref().unwrap_or("gone"), 8),
             pad(&r.task, 22),
             pad(r.action.as_deref().unwrap_or("-"), 7),
             pad(&r.at, 22),
-            clip(&r.title, 50)
+            clip(&r.title, 50),
+            if r.prs.is_empty() { String::new() } else { format!("  [{}]", r.prs.join(" ")) }
         );
     }
     if rows.iter().any(|r| r.needs_look) {

@@ -4,32 +4,27 @@ Skeinboard sends each agent a brief, which is a fixed set of instructions for on
 
 Your instructions are added to the brief. They never replace it, because the brief's own steps (`skbd verdict`, `skbd set <id> pr-open`) are how the board hears that the work is done.
 
-## The command
+The briefs name no repo and no tool beyond `git`, `gh` and `skbd`. What one repo needs on top goes here. Examples are a sandbox to reproduce issues in, a required commit scope, or a service that PRs are opened through.
 
-```text
-skbd prompt [<owner/repo|*> <brief> ["text" | --file <path> | --clear]]
-```
+## Write your instructions
 
-```bash
-skbd prompt                                         # list what is set
-skbd prompt owner/repo review "Check the changelog entry."
-skbd prompt owner/repo rebase --file ~/prompts/rebase.md
-skbd prompt '*' all "Write commit messages in the imperative."
-skbd prompt owner/repo review --clear
-skbd prompt --json                                  # the whole setting as JSON
-```
+Open the settings with `cmd-,`, or **Skeinboard > Settings…**, and pick **Prompts** in the sidebar.
 
-The first argument is `owner/repo`, or `*` for every repo. Quote the `*` so your shell does not expand it. The second argument is a brief from the table below.
+1. Pick a repo, or **every repo**. The window offers the repos the board holds work for, and it opens on your default repo.
+2. Press a brief to open its instructions for typing. The box takes as many lines as you need.
+3. Press `cmd-enter`, or **save**, to save. Saving an empty box clears the entry, and so does **clear**.
 
-With no arguments, `skbd prompt` prints one line per entry with the repo, the brief and the first 90 characters of the text. An entry kept in a file is shown as `file <path>`.
+A brief with nothing set reads `(nothing added)`. A brief of one repo that also takes instructions set for every repo says so under its box.
+
+An entry kept in a file is shown by its path and is edited in that file. Only a command points an entry at a file. See [From the command line](#from-the-command-line).
 
 ## The briefs
 
 | Brief           | Sent when                                                               |
 | --------------- | ----------------------------------------------------------------------- |
 | `all`           | every brief below                                                       |
-| `work`          | "work it" on an issue, a ticket or a PR that needs a look               |
-| `ci`            | "fix CI"                                                                |
+| `work`          | **work it** on an issue or a ticket, or **look at it** on a PR          |
+| `ci`            | **fix CI**                                                              |
 | `rebase`        | a rebase                                                                |
 | `address`       | review feedback from GitHub or Linear is to be answered                 |
 | `review`        | any review                                                              |
@@ -39,7 +34,7 @@ With no arguments, `skbd prompt` prints one line per entry with the repo, the br
 | `start`         | a new task is started from the board, with no issue or ticket behind it |
 | `ask`           | you typed what to tell the agent                                        |
 
-"Work it" picks one of three briefs by what the card needs. A PR with a failed check takes `ci`. A PR with unanswered changes requested takes `address`. Everything else takes `work`.
+A card's job button picks one of three briefs by what the card needs. A PR with a failed check takes `ci`. A PR with unanswered changes requested takes `address`. Everything else takes `work`.
 
 A review takes two briefs. It takes `review`, and then `review-mine` for your PR or `review-theirs` for anybody else's.
 
@@ -47,8 +42,8 @@ A review takes two briefs. It takes `review`, and then `review-mine` for your PR
 
 Several entries can apply to one brief. Skeinboard joins them widest first, with a blank line between each:
 
-1. `*` and `all`
-2. `*` and the brief
+1. every repo and `all`
+2. every repo and the brief
 3. the repo and `all`
 4. the repo and the brief
 
@@ -62,30 +57,27 @@ The joined text is added at the end of the brief under this heading:
 These come from the person you are working for. Follow them along with the brief. Where they differ from it, they win, except that you still record the result on the task as the brief says.
 ```
 
-To see which instructions a brief would take, run a dry run.
+## Worked example
 
-```bash
-skbd spawn <id> --action review --dry-run
-```
+Suppose `owner/repo` has a `review-pr` skill that reads a PR inside a sandbox. That suits a stranger's code. For your own PR, the branch is already on your machine, and you want the reviewer to run the tests.
 
-The last line of the output names the briefs and the repo, as in `with your instructions for review and review-mine in owner/repo`.
+In **Prompts**, pick `owner/repo` and write three briefs.
 
-## Text and file entries
+| Brief           | Instructions                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------ |
+| `review`        | List every changed public API in the draft.                                                |
+| `review-mine`   | The branch is checked out in the task's worktree. Run its tests there before you judge it. |
+| `review-theirs` | Check that the PR links an issue. Say so in the draft when it does not.                    |
 
-An entry is either the text itself or a file.
+A review of your PR in `owner/repo` now gets the `review` text and then the `review-mine` text. This covers every review a [review loop](./reviews.md#the-review-loop) runs on your own PR.
 
-```bash
-skbd prompt owner/repo fix "Run the unit tests for every package you touch."
-skbd prompt owner/repo fix --file ~/prompts/fix.md
-```
+A review of anybody else's PR in `owner/repo` gets the `review` text and then the `review-theirs` text. It never sees the instruction to run tests.
 
-A file is read each time an agent is started, so you can edit it without running `skbd prompt` again. A path that starts with `~/` is under your home directory. Any other relative path is resolved from the directory that holds `config.json`.
-
-`skbd prompt --file` refuses a path that does not exist. If the file is removed later, starting an agent on that brief fails with the path it looked for.
+Reviews in other repos get none of the three. To reach them, pick **every repo** and write the `review` brief there, for example "End the draft with the three riskiest lines of the diff." That text now comes first in every review, ahead of anything `owner/repo` adds.
 
 ## Where they are stored
 
-Entries are kept under `prompts` in `config.json`, which is `~/.skeinboard/config.json` unless `SKBD_DIR` names another directory. The setting is keyed by repo and then by brief.
+Entries are kept under `prompts` in `config.json`, which is `~/.skeinboard/config.json` unless `SKBD_DIR` names another directory. The setting is keyed by repo and then by brief. `*` is every repo.
 
 ```json
 {
@@ -101,36 +93,39 @@ Entries are kept under `prompts` in `config.json`, which is `~/.skeinboard/confi
 }
 ```
 
-`skbd prompt --json` prints the same object. Clearing the last entry for a repo removes the repo, and clearing the last entry of all removes the setting. Every other setting is listed in [Settings](./settings.md).
+Clearing the last entry for a repo removes the repo, and clearing the last entry of all removes the setting. Every other setting is listed in [Settings](./settings.md).
 
-## Worked example
+## From the command line
 
-Suppose `owner/repo` has a `review-pr` skill that reads a PR inside a sandbox. That suits a stranger's code. For your own PR, the branch is already on your machine, and you want the reviewer to run the tests.
+`skbd prompt` writes the same setting. It also does two things the settings window cannot. It keeps an entry in a file, and a dry run shows which instructions a brief would take.
 
-```bash
-skbd prompt owner/repo review "List every changed public API in the draft."
-skbd prompt owner/repo review-mine "The branch is checked out in the task's worktree. Run its tests there before you judge it."
-skbd prompt owner/repo review-theirs "Check that the PR links an issue. Say so in the draft when it does not."
+```text
+skbd prompt [<owner/repo|*> <brief> ["text" | --file <path> | --clear]]
 ```
 
-A review of your PR in `owner/repo` now gets the `review` text and then the `review-mine` text. This covers every review a [review loop](./reviews.md#the-review-loop) runs, because a loop only reviews your own PR.
-
-A review of anybody else's PR in `owner/repo` gets the `review` text and then the `review-theirs` text. It never sees the instruction to run tests.
-
-Reviews in other repos get none of the three. To reach them, set the entry on `*`.
-
 ```bash
-skbd prompt '*' review "End the draft with the three riskiest lines of the diff."
+skbd prompt                                         # list what is set
+skbd prompt owner/repo review "Check the changelog entry."
+skbd prompt owner/repo rebase --file ~/prompts/rebase.md
+skbd prompt '*' all "Write commit messages in the imperative."
+skbd prompt owner/repo review --clear
+skbd prompt --json                                  # the whole setting as JSON
 ```
 
-That text now comes first in every review, ahead of anything `owner/repo` adds.
+The first argument is `owner/repo`, or `*` for every repo. Quote the `*` so your shell does not expand it. The second argument is a brief from the table above.
 
-## In the settings window
+With no arguments, `skbd prompt` prints one line per entry with the repo, the brief and the first 90 characters of the text. An entry kept in a file is shown as `file <path>`.
 
-Open the settings with `cmd-,`, or **Settings…** in the Skeinboard menu, and pick **Prompts** in the sidebar.
+### File entries
 
-1. Pick a repo, or every repo.
-2. Press a brief to open its instructions for typing. The box takes as many lines as you need.
-3. Press `cmd-enter` to save. Saving an empty box clears the entry.
+A file is read each time an agent is started, so you can edit it without running `skbd prompt` again. A path that starts with `~/` is under your home directory. Any other relative path is resolved from the directory that holds `config.json`.
 
-The window saves through `skbd prompt`, so it writes the same `config.json`. An entry kept in a file is shown by its path and is edited in that file.
+`skbd prompt --file` refuses a path that does not exist. If the file is removed later, starting an agent on that brief fails with the path it looked for.
+
+### See what a brief would take
+
+```bash
+skbd spawn <id> --action review --dry-run
+```
+
+The last line of the output names the briefs and the repo, as in `with your instructions for review and review-mine in owner/repo`.

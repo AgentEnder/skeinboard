@@ -15,7 +15,10 @@ use skbd_store::rate;
 
 static RATE_LIMIT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#""rateLimit":\s*(\{[^}]*\})"#).expect("a valid pattern"));
-static GATEWAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"HTTP 50[234]").expect("a valid pattern"));
+/// A failure on GitHub's side that a retry gets past: a gateway error, or an
+/// answer cut off before any of it arrived, which `gh` reports as bad JSON.
+static GATEWAY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"HTTP 50[234]|unexpected end of JSON input|unexpected EOF").expect("a valid pattern"));
 static REFUSED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""RATE_LIMIT(ED)?""#).expect("a valid pattern"));
 static STEP_TAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" \(.*| of .*").expect("a valid pattern"));
 
@@ -225,7 +228,7 @@ impl Gh {
         });
     }
 
-    /// `gh`, retried when GitHub answers with a gateway error.
+    /// `gh`, retried when GitHub answers with a gateway error or cuts its answer off.
     ///
     /// The sweep's query is heavy and GitHub occasionally answers it with a 502.
     /// That is the server having a moment, and one retry a few seconds later
@@ -421,6 +424,19 @@ mod tests {
         let mut gh = Gh { retry: Duration::from_millis(1), ..Gh::new(flaky) };
         assert_eq!(gh.query("github sweep", "{ viewer { login } }").unwrap(), json!({ "data": {} }));
         assert_eq!(std::fs::read_to_string(&count).unwrap().lines().count(), 3);
+
+        // An answer cut off on the way is retried the same way.
+        std::fs::remove_file(&count).unwrap();
+        let cut = script(
+            "cut",
+            &format!(
+                "echo x >> {0}\nif [ $(wc -l < {0}) -lt 2 ]; then echo 'unexpected end of JSON input' >&2; exit 1; fi\necho '{{\"data\":{{}}}}'",
+                count.display()
+            ),
+        );
+        let mut gh = Gh { retry: Duration::from_millis(1), ..Gh::new(cut) };
+        assert_eq!(gh.query("github sweep", "{ viewer { login } }").unwrap(), json!({ "data": {} }));
+        assert_eq!(std::fs::read_to_string(&count).unwrap().lines().count(), 2);
 
         let broken = script("broken", "echo 'gh: Not Found (HTTP 404)' >&2\necho 'more' >&2\nexit 1");
         let mut gh = Gh { retry: Duration::from_millis(1), ..Gh::new(broken) };

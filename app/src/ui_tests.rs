@@ -16,7 +16,7 @@ use skbd_ops::{Ops, Store};
 use skbd_worktrees::worktrees;
 
 use crate::menubar::{self, Command, Run, Shown};
-use crate::state::{PriorityFilter, Sort};
+use crate::state::{Facet, Sort};
 use crate::{BoardView, cli};
 
 /// The store is named by an environment variable, so one test runs at a time.
@@ -130,6 +130,133 @@ fn click(cx: &mut VisualTestContext, selector: &str) {
     cx.run_until_parked();
 }
 
+/// The fixture's four tasks in `o/r`, with one more in `acme/app` and one Linear ticket.
+fn faceted(name: &str) -> Fixture {
+    let store = Fixture::new(name);
+    store.new_task("https://github.com/acme/app/issues/1", "an acme issue");
+    store.new_task("https://linear.app/nxdev/issue/NXC-9/a-ticket", "a ticket");
+    store
+}
+
+fn option_click(cx: &mut VisualTestContext, selector: &str) {
+    let at = bounds(cx, selector).center();
+    cx.simulate_click(at, Modifiers::alt());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_filter_menu_turns_values_off_one_at_a_time(cx: &mut TestAppContext) {
+    let _store = faceted("facets");
+    let (view, cx) = open(cx);
+    let todo = |view: &Entity<BoardView>, cx: &mut VisualTestContext| {
+        let mut titles =
+            view.read_with(cx, |v, _| v.visible_tasks("todo").iter().map(|t| t.title.clone()).collect::<Vec<_>>());
+        titles.sort();
+        titles
+    };
+    let label = |view: &Entity<BoardView>, cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.filter_label());
+    assert_eq!(todo(&view, cx).len(), 5);
+    assert_eq!(label(&view, cx), "filter");
+
+    // The menu hangs under its button and stays inside the window.
+    click(cx, "btn-filters");
+    view.read_with(cx, |v, _| assert!(v.filter_menu));
+    let (menu, button) = (bounds(cx, "filter-menu"), bounds(cx, "btn-filters"));
+    let window = cx.update(|window, _| window.viewport_size());
+    assert!(menu.top() >= button.bottom() && menu.left() >= px(0.), "{menu:?} under {button:?}");
+    assert!(menu.right() <= window.width && menu.bottom() <= window.height, "{menu:?} in {window:?}");
+    assert!(cx.debug_bounds("filters-clear").is_none(), "nothing is off, so there is nothing to clear");
+
+    // A row goes off with a click, its cards go, and the menu stays open.
+    click(cx, "facet-org-acme");
+    assert_eq!(bounds(cx, "filter-menu"), menu, "the button's wording changed, and the menu stayed where it was");
+    view.read_with(cx, |v, _| {
+        assert!(v.filter_menu && v.filters.is_off(Facet::Org, "acme"));
+        assert_eq!(v.count_label("todo"), "4/5");
+    });
+    assert!(!todo(&view, cx).contains(&"an acme issue".to_string()));
+    assert_eq!(label(&view, cx), "filter \u{b7} 1 off");
+
+    // A task with no repository is not judged by the repositories.
+    click(cx, "facet-repo-o/r");
+    assert_eq!(todo(&view, cx), ["a ticket"]);
+    view.read_with(cx, |v, _| {
+        assert_eq!((v.count_label("review").as_str(), v.filter_label().as_str()), ("0/1", "filter \u{b7} 2 off"))
+    });
+    click(cx, "facet-team-NXC");
+    assert!(todo(&view, cx).is_empty());
+
+    // What is off is in the settings file, where the next launch reads it.
+    let saved = BoardView::saved_hidden(&crate::settings::Settings::load(cli::settings_file()));
+    view.read_with(cx, |v, _| assert_eq!((v.filters.off(), &saved), (3, &v.filters.hidden)));
+
+    click(cx, "filters-clear");
+    view.read_with(cx, |v, _| assert!(v.filter_menu && !v.filters_narrowed()));
+    assert_eq!(todo(&view, cx).len(), 5);
+    assert!(BoardView::saved_hidden(&crate::settings::Settings::load(cli::settings_file())).is_empty());
+
+    // A section's `none` and `all` set every row of it.
+    click(cx, "facet-none-github");
+    assert_eq!(todo(&view, cx), ["a ticket"]);
+    view.read_with(cx, |v, _| assert!(v.filters.is_off(Facet::Org, "o") && !v.filters.is_off(Facet::Repo, "o/r")));
+    click(cx, "facet-all-github");
+    assert_eq!(todo(&view, cx).len(), 5);
+
+    // Option-click leaves only that row of its facet on. A repository brings its organization back.
+    option_click(cx, "facet-org-acme");
+    assert_eq!(todo(&view, cx), ["a ticket", "an acme issue"]);
+    option_click(cx, "facet-repo-o/r");
+    view.read_with(cx, |v, _| {
+        assert!(!v.filters.is_off(Facet::Org, "o") && !v.filters.is_off(Facet::Org, "acme"));
+        assert!(v.filters.is_off(Facet::Repo, "acme/app") && !v.filters.is_off(Facet::Repo, "o/r"));
+    });
+    assert_eq!(todo(&view, cx).len(), 4);
+
+    // A press outside the menu closes it and keeps what was chosen.
+    cx.simulate_mouse_down(point(px(5.), px(300.)), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(!v.filter_menu && v.filters.off() == 1));
+
+    // In a window shorter than the menu, the menu ends inside it and its rows scroll.
+    cx.simulate_resize(gpui::size(px(1200.), px(240.)));
+    cx.run_until_parked();
+    click(cx, "btn-filters");
+    let (menu, rows) = (bounds(cx, "filter-menu"), bounds(cx, "filter-rows"));
+    assert!(menu.bottom() <= px(240.) && menu.right() <= px(1200.), "{menu:?}");
+    assert!(rows.size.height < px(150.) && rows.bottom() < menu.bottom(), "{rows:?} in {menu:?}");
+}
+
+#[gpui::test]
+fn the_filter_menu_takes_the_keys_while_it_is_open(cx: &mut TestAppContext) {
+    let _store = faceted("facet-keys");
+    let (view, cx) = open(cx);
+    cx.simulate_keystrokes("shift-f");
+    view.read_with(cx, |v, _| assert!(v.filter_menu && v.filter_at == 0));
+
+    // The first row is the PRs of yours. The keys step over a section's heading.
+    cx.simulate_keystrokes("enter");
+    view.read_with(cx, |v, _| assert!(v.filters.own_prs && v.filter_label() == "filter \u{b7} my prs"));
+    cx.simulate_keystrokes("enter j");
+    let row = view.read_with(cx, |v, _| v.filter_rows()[v.filter_at].clone());
+    assert!(matches!(&row, crate::filtermenu::Row::Value { facet: Facet::Org, value, .. } if value == "o"), "{row:?}");
+    cx.simulate_keystrokes("space");
+    view.read_with(cx, |v, _| assert!(v.filters.is_off(Facet::Org, "o") && !v.drawer && v.lane == "mine"));
+    cx.simulate_keystrokes("k k");
+    let last = view.read_with(cx, |v, _| (v.filter_at, v.filter_rows().len()));
+    assert_eq!(last.0, last.1 - 1, "stepping up from the top wraps to the last row");
+
+    // Option-enter shows only the row the keys are on.
+    cx.simulate_keystrokes("alt-enter");
+    view.read_with(cx, |v, _| assert!(!v.filters.is_off(Facet::Team, "NXC") && v.filters.off() == 1));
+
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(!v.filter_menu && v.filters.is_off(Facet::Org, "o"), "escape only closes"));
+    cx.simulate_keystrokes("shift-f shift-f");
+    view.read_with(cx, |v, _| assert!(!v.filter_menu, "the key that opens it shuts it"));
+    cx.simulate_keystrokes("shift-f /");
+    view.read_with(cx, |v, _| assert!(!v.filter_menu && v.filtering, "`/` leaves the menu for the search box"));
+}
+
 #[gpui::test]
 fn keys_move_the_selection_and_change_the_filters(cx: &mut TestAppContext) {
     let _store = Fixture::new("keys");
@@ -184,27 +311,6 @@ fn keys_move_the_selection_and_change_the_filters(cx: &mut TestAppContext) {
     assert!(ids(&view, cx, "todo").is_empty());
     assert_eq!(ids(&view, cx, "review"), ["t-o-r-4"]);
     cx.simulate_keystrokes("a");
-
-    // `p` opens the priority dropdown, and the keys choose in it. Nothing
-    // here has a priority.
-    cx.simulate_keystrokes("p");
-    view.read_with(cx, |v, _| assert_eq!(v.choosing_priority, Some(0)));
-    cx.simulate_keystrokes("down enter");
-    view.read_with(cx, |v, _| {
-        assert_eq!(v.filters.priority.label(), "urgent");
-        assert!(v.choosing_priority.is_none());
-    });
-    assert!(ids(&view, cx, "todo").is_empty());
-    // The button opens it too, and a row picks with a click.
-    click(cx, "btn-priority");
-    click(cx, "priority-any priority");
-    view.read_with(cx, |v, _| {
-        assert_eq!(v.filters.priority.label(), "any priority");
-        assert!(v.choosing_priority.is_none());
-    });
-    // Escape closes it and changes nothing.
-    cx.simulate_keystrokes("p down escape");
-    view.read_with(cx, |v, _| assert!(v.choosing_priority.is_none() && v.filters.priority.label() == "any priority"));
 
     cx.simulate_keystrokes("o");
     view.read_with(cx, |v, _| assert_eq!(v.filters.sort.label(), "last update"));
@@ -290,9 +396,10 @@ fn clicks_select_open_the_menu_and_run_its_actions(cx: &mut TestAppContext) {
     view.read_with(cx, |v, _| assert!(v.detail.is_none() && v.selected.is_some()));
 
     // Header buttons.
-    click(cx, "btn-ownprs");
-    view.read_with(cx, |v, _| assert!(v.filters.own_prs));
-    click(cx, "btn-ownprs");
+    click(cx, "btn-filters");
+    view.read_with(cx, |v, _| assert!(v.filter_menu));
+    click(cx, "btn-filters");
+    view.read_with(cx, |v, _| assert!(!v.filter_menu, "a press on the button shuts the open menu"));
     click(cx, "btn-sort");
     view.read_with(cx, |v, _| assert_eq!(v.filters.sort.label(), "last update"));
     click(cx, "btn-help");
@@ -584,10 +691,15 @@ fn menu_items_run_the_boards_commands(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
     install_menus(&view, cx);
 
-    cx.dispatch_action(Run(Command::Priority(PriorityFilter::High)));
     cx.dispatch_action(Run(Command::Order(Sort::Updated)));
-    view.read_with(cx, |v, _| assert_eq!((v.filters.priority, v.filters.sort), (PriorityFilter::High, Sort::Updated)));
-    cx.dispatch_action(Run(Command::Priority(PriorityFilter::Any)));
+    view.read_with(cx, |v, _| assert_eq!(v.filters.sort, Sort::Updated));
+    cx.dispatch_action(Run(Command::Filters));
+    view.read_with(cx, |v, _| assert!(v.filter_menu));
+    cx.dispatch_action(Run(Command::Filters));
+    view.update(cx, |v, _| v.toggle_value(Facet::Org, "o"));
+    cx.dispatch_action(Run(Command::OwnPrs));
+    cx.dispatch_action(Run(Command::ClearFilters));
+    view.read_with(cx, |v, _| assert!(!v.filter_menu && !v.filters_narrowed()));
 
     cx.dispatch_action(Run(Command::Themes));
     view.read_with(cx, |v, _| assert!(v.picking));
@@ -636,19 +748,18 @@ fn menu_wording_follows_the_board(cx: &mut TestAppContext) {
     install_menus(&view, cx);
 
     let words = wording(&view, cx);
-    for expected in ["Priority: any priority", "Order: smart order", "Show Only My PRs", "Show Done", "Quit Skeinboard"]
-    {
+    for expected in ["Filters\u{2026}", "Order: smart order", "Show Only My PRs", "Show Done", "Quit Skeinboard"] {
         assert!(words.iter().any(|w| w == expected), "no item reads {expected:?} in {words:?}");
     }
 
     let muted = view.read_with(cx, |v, _| v.audio.muted());
-    cx.dispatch_action(Run(Command::Priority(PriorityFilter::High)));
+    view.update(cx, |v, _| v.toggle_value(Facet::Org, "o"));
     cx.dispatch_action(Run(Command::OwnPrs));
     cx.dispatch_action(Run(Command::Drawer));
     cx.dispatch_action(Run(Command::Mute));
     let words = wording(&view, cx);
     let sound = if muted { "Mute Sound" } else { "Unmute Sound" };
-    for expected in ["Priority: high and up", "Show Everyone's Tasks", "Hide Done", sound] {
+    for expected in ["Filters\u{2026} (my prs \u{b7} 1 off)", "Show Everyone's Tasks", "Hide Done", sound] {
         assert!(words.iter().any(|w| w == expected), "no item reads {expected:?} in {words:?}");
     }
 }
@@ -806,6 +917,8 @@ fn a_pasted_pr_link_becomes_a_task_to_review(cx: &mut TestAppContext) {
     view.read_with(cx, |v, _| {
         let waiting = v.task("t-o-r-77").and_then(|t| t.request.as_ref()).map(|r| r.action.clone());
         assert_eq!(waiting.as_deref(), Some("review"), "the card shows it is queued");
+        let chip = v.wait_on(v.task("t-o-r-77").unwrap()).map(|(chip, _)| chip);
+        assert_eq!(chip.as_deref(), Some("review queued"), "and says the queue is not moving");
     });
 
     // With herdr back the board tries to open the tab. It cannot here, and a
@@ -1238,32 +1351,85 @@ fn the_details_have_a_tab_for_each_agent_in_a_built_in_terminal(cx: &mut TestApp
         let tabs: Vec<(String, &str)> = v.detail_tabs(cx).into_iter().map(|tab| (tab.label, tab.state)).collect();
         assert_eq!(
             tabs,
-            [("work \u{b7} claude".to_string(), "working"), ("review \u{b7} codex".to_string(), "asking")]
-        );
-        // Every agent has a row, the one in herdr included.
-        assert_eq!(
-            v.agent_rows(v.task("t-o-r-1").unwrap(), cx),
             [
-                "working \u{b7} work \u{b7} claude \u{b7} in builtin",
-                "blocked \u{b7} review \u{b7} codex \u{b7} in builtin",
-                "its tab is gone \u{b7} rebase \u{b7} claude \u{b7} in herdr",
+                ("work \u{b7} claude".to_string(), "working"),
+                ("review \u{b7} codex".to_string(), "asking"),
+                // The one in herdr has a tab too.
+                ("rebase \u{b7} claude".to_string(), "gone"),
             ]
         );
     });
-    for shown in ["detail-tab-details", "detail-tab-1", "detail-tab-2", "select-fact-agent-2"] {
+    for shown in ["detail-tab-details", "detail-tab-1", "detail-tab-2", "detail-tab-3"] {
         bounds(cx, shown);
     }
-    assert!(cx.debug_bounds("detail-tab-3").is_none(), "an agent in another multiplexer has no terminal tab");
-    assert!(cx.debug_bounds("terminal").is_none(), "the details tab shows no terminal");
-    let narrow = bounds(cx, "detail-box").size.width;
+    assert!(cx.debug_bounds("select-fact-agent-0").is_none(), "the details list no agents");
 
-    // A tab shows its terminal, in a box as big as the window allows.
+    // The tab of an agent in another multiplexer shows the way there and no terminal.
+    click(cx, "detail-tab-3");
+    view.read_with(cx, |v, cx| {
+        assert_eq!(v.detail_tab.as_deref(), Some("agent-2"));
+        assert_eq!(v.tab_terminal(cx), None);
+    });
+    // Nothing answers for it and it left no session, so there is nothing to press.
+    assert!(cx.debug_bounds("btn-detail-open-elsewhere").is_none());
+    assert!(cx.debug_bounds("btn-detail-resume-here").is_none());
+
+    // While it answers, the tab offers the way to it.
+    let far = |view: &mut BoardView, change: fn(&mut crate::model::Herdr)| {
+        let tasks = view.board.groups.values_mut().flatten();
+        change(tasks.flat_map(|t| &mut t.agents).find(|a| a.name.as_deref() == Some("far")).unwrap());
+    };
+    view.update(cx, |view, cx| {
+        far(view, |a| a.status = Some("idle".into()));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    bounds(cx, "btn-detail-open-elsewhere");
+
+    // Gone with a session, it can be resumed in the multiplexer picked, the chosen one first.
+    view.update(cx, |view, cx| {
+        far(view, |a| (a.status, a.resumable) = (None, true));
+        view.board.herdr.drivers = vec!["builtin".into(), "herdr".into()];
+        view.board.herdr.driver = "builtin".into();
+        view.can_spawn = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    bounds(cx, "btn-detail-resume-here");
+    assert!(cx.debug_bounds("btn-detail-open-elsewhere").is_none());
+    click(cx, "detail-resume-mux-1");
+    view.read_with(cx, |v, _| assert_eq!(v.resume_mux.as_deref(), Some("herdr")));
+
+    // A right click on a tab opens that agent's menu, and a press outside closes it.
+    let at = bounds(cx, "detail-tab-3").center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    for row in ["agent-menu-resume", "agent-menu-detach"] {
+        bounds(cx, row);
+    }
+    assert!(cx.debug_bounds("agent-menu-end").is_none(), "it has no terminal here to end");
+    cx.simulate_mouse_down(gpui::point(px(5.), px(5.)), MouseButton::Left, Modifiers::none());
+    view.read_with(cx, |v, _| assert!(v.agent_menu.is_none() && v.detail.is_some()));
+    let at = bounds(cx, "detail-tab-1").center();
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    bounds(cx, "agent-menu-end");
+    cx.simulate_mouse_down(gpui::point(px(5.), px(5.)), MouseButton::Left, Modifiers::none());
+    click(cx, "detail-tab-details");
+    assert!(cx.debug_bounds("terminal").is_none(), "the details tab shows no terminal");
+    let before = bounds(cx, "detail-box").size;
+
+    // A tab shows its terminal, and the box stays the size it was.
     click(cx, "detail-tab-2");
     view.read_with(cx, |v, _| assert_eq!(v.detail_tab.as_deref(), Some("term-second")));
     bounds(cx, "terminal");
     let (wide, window) = (bounds(cx, "detail-box").size, cx.update(|window, _| window.viewport_size()));
-    assert!(wide.width > narrow && wide.width == window.width - px(20.), "the box fills the window: {wide:?}");
+    assert_eq!(wide, before, "changing tabs does not resize the box");
+    assert_eq!(wide.width, window.width - px(20.), "the box fills the window: {wide:?}");
     assert_eq!(wide.height, window.height - px(90.));
+    let (tab, terminal) = (bounds(cx, "detail-tab-2"), bounds(cx, "terminal"));
+    assert!(tab.right() <= terminal.left(), "the tabs are a column beside the terminal");
+    assert!(bounds(cx, "detail-tab-1").bottom() <= tab.top(), "one under another");
 
     // A task with no agent in a built-in terminal has no tabs at all.
     click(cx, "detail-tab-details");
@@ -1289,16 +1455,16 @@ fn focusing_an_agent_opens_its_tab_and_typing_reaches_only_its_terminal(cx: &mut
         assert_eq!((v.detail.as_deref(), v.detail_tab.as_deref()), (Some("t-o-r-1"), Some("term-second")));
     });
 
-    // Typed keys go to the program. `/` would open the filter, `w` would work
-    // the task, and escape would close the details.
+    // Typed keys go to the program. `/` would open the filter and `w` would
+    // work the task. Shift-escape is the program's escape.
     cx.simulate_input("ls /");
-    cx.simulate_keystrokes("enter ctrl-c up escape w");
+    cx.simulate_keystrokes("enter ctrl-c up shift-escape w");
     cx.run_until_parked();
     assert_eq!(typed(&second), b"ls /\r\x03\x1b[A\x1bw");
     assert!(typed(&lead).is_empty(), "the other terminal heard nothing");
     view.read_with(cx, |v, _| {
         assert!(!v.filtering && v.starting.is_empty(), "the board heard a key meant for the terminal");
-        assert_eq!(v.detail_tab.as_deref(), Some("term-second"), "escape is the program's");
+        assert_eq!(v.detail_tab.as_deref(), Some("term-second"), "shift-escape is the program's");
     });
     assert_eq!(store.status("t-o-r-1"), "triaged");
 
@@ -1338,13 +1504,18 @@ fn keys_move_between_the_tabs_of_the_details(cx: &mut TestAppContext) {
     assert_eq!(tab(&view, cx), (true, Some("term-second".into())));
     cx.simulate_input("b");
     cx.simulate_keystrokes("cmd-shift-]");
+    assert_eq!(tab(&view, cx), (true, Some("agent-2".into())), "the agent in herdr has the last tab");
+    cx.simulate_keystrokes("cmd-shift-]");
     assert_eq!(tab(&view, cx), (true, None), "stepping wraps round to the details");
-    cx.simulate_keystrokes("cmd-shift-[");
+    cx.simulate_keystrokes("cmd-shift-[ cmd-shift-[");
     assert_eq!(tab(&view, cx), (true, Some("term-second".into())));
     cx.simulate_keystrokes("cmd-2");
     assert_eq!(tab(&view, cx), (true, Some("term-lead".into())));
     cx.simulate_keystrokes("cmd-9");
     assert_eq!(tab(&view, cx), (true, Some("term-lead".into())), "a number past the last tab does nothing");
+    cx.simulate_keystrokes("cmd-4 escape");
+    assert_eq!(tab(&view, cx), (false, None), "escape closes the details from a tab with no terminal");
+    click(cx, "card-t-o-r-1");
     cx.simulate_keystrokes("cmd-3");
     cx.simulate_input("c");
     cx.simulate_keystrokes("cmd-1");
@@ -1356,6 +1527,32 @@ fn keys_move_between_the_tabs_of_the_details(cx: &mut TestAppContext) {
     assert_eq!(tab(&view, cx), (false, None));
     cx.simulate_keystrokes("/");
     view.read_with(cx, |v, _| assert!(v.filtering, "the board has the keyboard back"));
+}
+
+#[gpui::test]
+fn escape_closes_a_terminal_tab_and_shift_escape_goes_to_its_program(cx: &mut TestAppContext) {
+    let store = Fixture::new("tab-escape");
+    three_agents(&store);
+    let (view, cx) = open(cx);
+    let lead = seed(&view, cx, "lead", Some("working"));
+    seed(&view, cx, "second", Some("blocked"));
+    let tab = |view: &Entity<BoardView>, cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        view.read_with(cx, |v, _| (v.detail.is_some(), v.detail_tab.clone()))
+    };
+
+    click(cx, "card-t-o-r-1");
+    cx.simulate_keystrokes("cmd-shift-]");
+    assert_eq!(tab(&view, cx), (true, Some("term-lead".into())));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(tab(&view, cx), (false, None), "escape closes the details from a terminal tab");
+    assert!(typed(&lead).is_empty(), "the program did not hear the escape");
+
+    click(cx, "card-t-o-r-1");
+    cx.simulate_keystrokes("cmd-shift-]");
+    cx.simulate_keystrokes("shift-escape");
+    assert_eq!(tab(&view, cx), (true, Some("term-lead".into())), "shift-escape leaves the details open");
+    assert_eq!(typed(&lead), b"\x1b");
 }
 
 #[gpui::test]
@@ -1483,6 +1680,18 @@ fn the_terminal_pane_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContex
     assert_eq!(*session.typed.lock().unwrap(), b"ls /\r\x03\x1b[A");
     view.update(cx, |view, _| assert!(!view.filtering, "the board heard a key meant for the terminal"));
 
+    // Shift-escape is the program's escape. Plain escape hides the pane and the program hears nothing.
+    cx.simulate_keystrokes("shift-escape");
+    cx.run_until_parked();
+    assert_eq!(*session.typed.lock().unwrap(), b"ls /\r\x03\x1b[A\x1b");
+    view.update(cx, |view, cx| assert!(view.terminals.read(cx).open));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(*session.typed.lock().unwrap(), b"ls /\r\x03\x1b[A\x1b");
+    view.update(cx, |view, cx| assert!(!view.terminals.read(cx).open, "escape hides it"));
+    cx.simulate_keystrokes("cmd-j");
+    cx.run_until_parked();
+
     // The grid was fitted to the pane, and the program told.
     let frame_cols = session.frame_size().0;
     assert!(frame_cols > 60 && frame_cols != 80, "the grid follows the pane's width: {frame_cols}");
@@ -1553,4 +1762,247 @@ fn the_settings_list_each_repos_checkouts_and_let_one_be_made_main(cx: &mut Test
     click(cx, "btn-checkout-forget-o/r");
     cx.run_until_parked();
     assert!(named().is_null());
+}
+
+#[gpui::test]
+fn work_it_asks_which_repos_the_work_needs(cx: &mut TestAppContext) {
+    let _store = Fixture::new("work-in");
+    let (view, cx) = open(cx);
+
+    // With no multiplexer the work is queued, and nothing is asked.
+    view.update(cx, |v, cx| {
+        v.selected = Some("t-o-r-1".into());
+        assert!(!v.asks_repos("t-o-r-1"));
+        v.can_spawn = true;
+        v.board.repos = vec!["o/web".into(), "o/r".into(), "o/api".into()];
+        cx.notify();
+    });
+    cx.simulate_keystrokes("w");
+    cx.run_until_parked();
+    bounds(cx, "work-in-box");
+    let picked = |v: &BoardView| v.working_in.as_ref().map(|ask| ask.repos.clone());
+    view.read_with(cx, |v, _| assert_eq!(picked(v), Some(vec!["o/r".to_string()]), "the issue's repo is picked"));
+
+    // Typing finds a repo, and enter adds the match.
+    cx.simulate_input("ap");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert_eq!(v.working_in.as_ref().and_then(|ask| ask.at), Some(0)));
+    bounds(cx, "work-in-match-o/api");
+    view.read_with(cx, |v, _| {
+        let found = v.working_in.as_ref().map(|ask| ask.matches(&v.board.repos));
+        assert_eq!(found, Some(vec!["o/api".to_string()]), "only what matches is offered");
+    });
+    cx.simulate_keystrokes("enter");
+    view.read_with(cx, |v, _| assert_eq!(picked(v), Some(vec!["o/r".to_string(), "o/api".to_string()])));
+    view.read_with(cx, |v, _| {
+        assert!(v.working_in.as_ref().is_some_and(|ask| ask.text.is_empty() && ask.at.is_none()))
+    });
+
+    // A click on a match adds it too. Backspace in the empty box takes picks back, but never the issue's repo.
+    click(cx, "work-in-match-o/web");
+    view.read_with(cx, |v, _| assert_eq!(picked(v).map(|repos| repos.len()), Some(3)));
+    cx.simulate_keystrokes("backspace backspace backspace");
+    view.read_with(cx, |v, _| assert_eq!(picked(v), Some(vec!["o/r".to_string()])));
+
+    // Tab moves on to the instructions, where typing is kept for the brief and enter is a new line.
+    cx.simulate_keystrokes("tab");
+    cx.simulate_input("small diff");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("ap");
+    cx.run_until_parked();
+    bounds(cx, "work-in-say");
+    view.read_with(cx, |v, _| {
+        let ask = v.working_in.as_ref().unwrap();
+        assert_eq!(ask.say.text(), "small diff\nap");
+        assert!(ask.text.is_empty() && ask.repos.len() == 1, "the repos are left alone");
+    });
+    // Tab goes back, and a click on the instructions returns to them.
+    cx.simulate_keystrokes("tab");
+    view.read_with(cx, |v, _| assert!(!v.working_in.as_ref().unwrap().saying));
+    click(cx, "work-in-say");
+    view.read_with(cx, |v, _| assert!(v.working_in.as_ref().unwrap().saying));
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(v.working_in.is_none() && v.starting.is_empty(), "esc starts nothing"));
+
+    // A task with an open PR is past its first start, so its work asks nothing.
+    view.read_with(cx, |v, _| assert!(!v.asks_repos("t-o-r-4")));
+}
+
+#[gpui::test]
+fn a_draft_put_up_for_a_read_is_noted_on_and_answered(cx: &mut TestAppContext) {
+    use skbd_ops::preview::{self, Preview};
+    let store = Fixture::new("draft");
+    let (view, cx) = open(cx);
+    view.read_with(cx, |v, _| assert!(v.drafts.is_empty()));
+
+    // An agent puts a draft up, and the header says one waits.
+    let source = store.dir.join("body.md");
+    std::fs::write(&source, "first line\nsecond line\nthird\n").unwrap();
+    let asked = store.run(|ops| preview::ask(ops, &source, Some("PR body"), Some("post it as you")));
+    view.update(cx, |v, cx| v.reload(cx));
+    cx.run_until_parked();
+    click(cx, "drafts");
+    bounds(cx, "draft-box");
+    bounds(cx, "draft-on-accept");
+    view.read_with(cx, |v, _| assert_eq!(v.reading.as_deref(), Some(asked.id.as_str())));
+
+    // Typing edits the draft, and the edit is kept as a suggestion beside what the agent wrote.
+    cx.simulate_input("A ");
+    // Shift-arrows select, and cmd-k starts a note on what is selected.
+    cx.simulate_keystrokes(
+        "left left down shift-right shift-right shift-right shift-right shift-right shift-right cmd-k",
+    );
+    cx.simulate_input("which one?");
+    cx.simulate_keystrokes("cmd-enter");
+    // Shift-cmd-k starts a note on the whole draft, and esc drops one being written.
+    cx.simulate_keystrokes("shift-cmd-k");
+    cx.simulate_input("close");
+    cx.simulate_keystrokes("cmd-enter shift-cmd-k");
+    cx.simulate_input("never mind");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    bounds(cx, "draft-note-1");
+    bounds(cx, "draft-edit-0");
+    view.read_with(cx, |v, _| {
+        let reading = &v.drafts[0];
+        let edits: Vec<_> = reading.edits().into_iter().map(|e| (e.lines, e.old, e.new)).collect();
+        assert_eq!(edits, [((1, 1), "first line".to_string(), "A first line".to_string())]);
+        let noted: Vec<_> = reading.notes.iter().map(|n| (n.lines, n.quote.as_deref(), n.text.as_str())).collect();
+        assert_eq!(noted, [(None, None, "close"), (Some((2, 2)), Some("second"), "which one?")]);
+    });
+
+    // Esc puts the draft away without answering, and it is still there to come back to.
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(v.reading.is_none() && v.drafts[0].notes.len() == 2));
+    click(cx, "drafts");
+
+    // With notes or edits on it, cmd-enter asks for changes, and whoever waits is told.
+    cx.simulate_keystrokes("cmd-enter");
+    view.read_with(cx, |v, _| assert!(v.reading.is_none() && v.drafts.is_empty()));
+    let told: Preview = preview::read(&store.dir, &asked.id).unwrap();
+    assert_eq!(told.verdict.as_deref(), Some("changes"));
+    assert_eq!(told.notes.len(), 2);
+    assert_eq!(told.edits.len(), 1);
+    assert_eq!(told.suggested.as_deref(), Some("A first line\nsecond line\nthird\n"));
+}
+
+#[gpui::test]
+fn what_an_agent_asks_is_answered_in_its_tasks_details(cx: &mut TestAppContext) {
+    use skbd_ops::asks::{self, Choice, Question};
+    let store = Fixture::new("asks");
+    store.new_task("https://github.com/o/r/issues/7", "Pick a base");
+    let (view, cx) = open(cx);
+    let task = view.read_with(cx, |v, _| v.board.groups.values().flatten().next().unwrap().id.clone());
+
+    // The task's agent asks two questions: one with choices, one to type an answer to.
+    let choice = |label: &str| Choice { label: label.into(), description: Some(format!("go on {label}")) };
+    let base = Question {
+        question: "Which base?".into(),
+        header: Some("Base".into()),
+        options: vec![choice("master"), choice("release")],
+        multi_select: false,
+    };
+    let skip = Question { question: "Anything to skip?".into(), ..Question::default() };
+    let asked = asks::put(&store.dir, &task, None, vec![base, skip]).unwrap();
+    view.update(cx, |v, cx| v.reload(cx));
+    cx.run_until_parked();
+    // The card is yours to answer, and the header says a question waits.
+    view.read_with(cx, |v, _| {
+        let card = v.shown_task(&task).unwrap();
+        assert_eq!(card.lane, "mine");
+        assert!(card.reasons.iter().any(|why| why.contains("its agent asks: Which base?")), "{:?}", card.reasons);
+    });
+    click(cx, "asks");
+    bounds(cx, "ask-form");
+    bounds(cx, "ask-0-question");
+
+    // Sending with a question unanswered is refused.
+    click(cx, "ask-0-choice-1");
+    click(cx, "ask-send");
+    assert!(asks::read(&store.dir, &asked.id).unwrap().replies.is_none());
+
+    // A press in the box gives it the keyboard, and cmd-enter there sends.
+    click(cx, "ask-text-1");
+    cx.simulate_input("the e2e suite");
+    cx.simulate_keystrokes("cmd-enter");
+    let told = asks::read(&store.dir, &asked.id).unwrap().replies.unwrap();
+    assert_eq!(told[0].picked, ["release"]);
+    assert_eq!(told[1].text.as_deref(), Some("the e2e suite"));
+    view.read_with(cx, |v, _| assert!(v.asks.is_empty() && v.answering.is_none()));
+}
+
+#[gpui::test]
+fn the_inbox_shows_each_task_as_a_thread_with_what_waits_on_you_first(cx: &mut TestAppContext) {
+    use skbd_ops::asks::{self, Question};
+    let store = Fixture::new("inbox");
+    store.new_task("https://github.com/o/r/issues/7", "Quiet task");
+    store.new_task(
+        "https://github.com/o/r/issues/8",
+        "feat: control which parent options are inherited by subcommands of a command",
+    );
+    let (view, cx) = open(cx);
+    let id_of =
+        |title: &str, v: &BoardView| v.board.groups.values().flatten().find(|t| t.title == title).unwrap().id.clone();
+    let (quiet, asking) = view.read_with(cx, |v, _| {
+        (
+            id_of("Quiet task", v),
+            id_of("feat: control which parent options are inherited by subcommands of a command", v),
+        )
+    });
+
+    // Nothing has been read or written yet.
+    view.update(cx, |v, _| v.inbox_seen = Some(Default::default()));
+
+    // An agent notes something on one task and asks a question on the other.
+    store.run(|ops| edit::note(ops, &quiet, "Rebased onto main."));
+    store.run(|ops| edit::note(ops, &asking, "Found two bases."));
+    asks::put(&store.dir, &asking, None, vec![Question { question: "Which base?".into(), ..Question::default() }])
+        .unwrap();
+    view.update(cx, |v, cx| v.reload(cx));
+    cx.run_until_parked();
+
+    // The inbox opens in place of the columns, with the task that asks at the top and open.
+    cx.simulate_keystrokes("i");
+    bounds(cx, "inbox-view");
+    let top = |cx: &mut VisualTestContext, id: &str| bounds(cx, &format!("thread-{id}")).origin.y;
+    assert!(top(cx, &asking) < top(cx, &quiet), "what waits on an answer comes first");
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.inbox_count(), 2, "one asks, and the other has a note nobody has read");
+    });
+    click(cx, &format!("thread-{asking}"));
+    // A message is as wide as the thread allows, and only as tall as its text.
+    let message = bounds(cx, "message-0");
+    assert!(message.size.width > px(300.) && message.size.height < px(80.), "{message:?}");
+    // A second note from the same sender follows the first without naming the sender again.
+    store.run(|ops| edit::note(ops, &asking, "Trying master first."));
+    view.update(cx, |v, cx| v.reload(cx));
+    cx.run_until_parked();
+    let (first, second) = (bounds(cx, "message-0"), bounds(cx, "message-1"));
+    assert!(second.size.height < first.size.height, "{first:?} {second:?}");
+    bounds(cx, "ask-form");
+    // A long title has the width the buttons beside it leave, and wraps to a few lines at most.
+    let title = bounds(cx, "thread-title");
+    assert!(title.size.width > px(300.) && title.size.height < px(70.), "{title:?}");
+
+    // What happened to the task shows between its messages, as a line of its own.
+    skbd_ops::timeline::note(&store.dir, &asking, "2999-01-01T00:00:00Z", &[("CI failed on o/r#9".into(), None)]);
+    click(cx, &format!("thread-{asking}"));
+    assert!(bounds(cx, "event-0").origin.y > bounds(cx, "message-0").origin.y);
+
+    // Opening the other thread reads it, and j and k move between threads.
+    cx.simulate_keystrokes("j");
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.inbox_at.as_deref(), Some(quiet.as_str()));
+        assert_eq!(v.inbox_count(), 1, "the note has been read now");
+    });
+    cx.simulate_keystrokes("k");
+    view.read_with(cx, |v, _| assert_ne!(v.inbox_at.as_deref(), Some(quiet.as_str())));
+    click(cx, &format!("thread-{asking}"));
+
+    // r starts a message to the thread's agent, and esc leaves the box, then the inbox.
+    cx.simulate_keystrokes("r");
+    cx.simulate_input("try master first");
+    view.read_with(cx, |v, _| assert!(v.inbox_typing && v.inbox_say.text() == "try master first"));
+    cx.simulate_keystrokes("escape escape");
+    view.read_with(cx, |v, _| assert!(!v.inbox));
 }

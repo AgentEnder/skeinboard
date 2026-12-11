@@ -5,16 +5,16 @@
 use gpui::{Action, AnyWindowHandle, App, ClipboardItem, Context, Entity, KeyBinding, Menu, MenuItem, SystemMenuType};
 
 use crate::BoardView;
-use crate::state::{PriorityFilter, Sort};
+use crate::state::Sort;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Scan,
     Reload,
     Find,
-    Priority(PriorityFilter),
-    /// Open the priority dropdown.
-    PickPriority,
+    /// Open the filter menu, or close it.
+    Filters,
+    ClearFilters,
     Order(Sort),
     NextOrder,
     OwnPrs,
@@ -38,6 +38,8 @@ pub enum Command {
     Mixer,
     Backdrop,
     Mute,
+    Notices,
+    Inbox,
     Drawer,
     Help,
     Minimize,
@@ -56,10 +58,12 @@ pub struct Run(pub Command);
 /// What the menus say that depends on the board.
 #[derive(Clone, PartialEq)]
 pub struct Shown {
-    priority: PriorityFilter,
+    filter: String,
     sort: Sort,
     own_prs: bool,
     muted: bool,
+    notices: bool,
+    inbox: bool,
     backdrop: bool,
     drawer: bool,
     theme: String,
@@ -73,10 +77,12 @@ pub struct Shown {
 impl Shown {
     pub fn of(view: &BoardView) -> Self {
         Self {
-            priority: view.filters.priority,
+            filter: view.filter_label(),
             sort: view.filters.sort,
             own_prs: view.filters.own_prs,
             muted: view.audio.muted(),
+            notices: view.notices,
+            inbox: view.inbox,
             backdrop: view.backdrop_on,
             drawer: view.drawer,
             theme: view.pack.as_ref().map(|p| p.manifest.name.clone()).unwrap_or_default(),
@@ -125,15 +131,19 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
                 item("Reload", Command::Reload),
                 MenuItem::separator(),
                 item("Find\u{2026}", Command::Find),
-                MenuItem::submenu(Menu {
-                    name: format!("Priority: {}", shown.priority.label()).into(),
-                    items: PriorityFilter::ALL.iter().map(|p| item(p.label(), Command::Priority(*p))).collect(),
-                }),
+                item(
+                    match shown.filter.split_once(" \u{b7} ") {
+                        Some((_, narrowed)) => format!("Filters\u{2026} ({narrowed})"),
+                        None => "Filters\u{2026}".to_string(),
+                    },
+                    Command::Filters,
+                ),
                 MenuItem::submenu(Menu {
                     name: format!("Order: {}", shown.sort.label()).into(),
                     items: Sort::ALL.iter().map(|s| item(s.label(), Command::Order(*s))).collect(),
                 }),
                 item(either(shown.own_prs, "Show Everyone's Tasks", "Show Only My PRs"), Command::OwnPrs),
+                item("Clear Filters", Command::ClearFilters),
                 MenuItem::separator(),
                 item("Draft a Slack Message for My Reviews\u{2026}", Command::Slack),
                 item("New Task\u{2026}", Command::NewTask),
@@ -174,7 +184,9 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
                 item(either(shown.backdrop, "Hide Backdrop", "Show Backdrop"), Command::Backdrop),
                 item(either(shown.muted, "Unmute Sound", "Mute Sound"), Command::Mute),
                 item("Sound Mixer\u{2026}", Command::Mixer),
+                item(either(shown.notices, "Turn Notifications Off", "Turn Notifications On"), Command::Notices),
                 MenuItem::separator(),
+                item(either(shown.inbox, "Show Board", "Show Inbox"), Command::Inbox),
                 item(either(shown.drawer, "Hide Done", "Show Done"), Command::Drawer),
             ],
         },
@@ -260,11 +272,13 @@ impl BoardView {
                 self.close_overlays();
                 self.filtering = true;
             }
-            Command::Priority(priority) => {
-                self.filters.priority = priority;
-                self.settings.set("priorityFilter", Some(priority.label()));
+            Command::Filters if free => {
+                let open = !self.filter_menu;
+                self.close_overlays();
+                self.filter_menu = open;
+                self.filter_at = 0;
             }
-            Command::PickPriority => self.toggle_priority_menu(),
+            Command::ClearFilters => self.clear_filters(),
             Command::Order(sort) => {
                 self.filters.sort = sort;
                 self.settings.set("sort", Some(sort.label()));
@@ -311,6 +325,8 @@ impl BoardView {
             }
             Command::Backdrop => self.toggle_backdrop(),
             Command::Mute => self.toggle_mute(cx),
+            Command::Notices => self.toggle_notices(cx),
+            Command::Inbox => self.toggle_inbox(cx),
             Command::Drawer => self.toggle_drawer(),
             Command::Help if free => {
                 let open = !self.help;
@@ -344,7 +360,7 @@ impl BoardView {
         }
     }
 
-    fn close_overlays(&mut self) {
+    pub(crate) fn close_overlays(&mut self) {
         self.menu = None;
         self.picking = false;
         self.mixing = false;
@@ -352,6 +368,6 @@ impl BoardView {
         self.help = false;
         self.filtering = false;
         self.close_detail();
-        self.choosing_priority = None;
+        self.filter_menu = false;
     }
 }

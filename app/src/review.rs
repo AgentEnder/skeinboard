@@ -47,11 +47,12 @@ pub const CI_AT_ONCE: usize = 2;
 /// until the command has been typed into it.
 const SETTLING_SECS: i64 = 90;
 
-/// The queued review to open next, if fewer than [`AT_ONCE`] are working.
+/// The reviews waiting for a place, in the order they will be taken, and how
+/// many places are held.
 ///
 /// A blocked or idle agent is not working, so it does not hold a place.
 /// `starting` is how many tabs are being opened right now.
-pub fn next_queued<'a>(tasks: impl Iterator<Item = &'a Task>, starting: usize, now: i64) -> Option<String> {
+pub fn queue<'a>(tasks: impl Iterator<Item = &'a Task>, starting: usize, now: i64) -> (Vec<String>, usize) {
     let mut working = starting;
     let mut queued: Vec<&Task> = Vec::new();
     for t in tasks {
@@ -65,14 +66,36 @@ pub fn next_queued<'a>(tasks: impl Iterator<Item = &'a Task>, starting: usize, n
             }
         }
     }
-    if working >= AT_ONCE {
-        return None;
-    }
     queued.sort_by_key(|t| {
         let r = t.request.as_ref();
         (r.and_then(|r| r.at.clone()), r.and_then(|r| r.order), t.id.clone())
     });
-    queued.first().map(|t| t.id.clone())
+    (queued.iter().map(|t| t.id.clone()).collect(), working)
+}
+
+/// The queued review to open next, if fewer than [`AT_ONCE`] are working.
+pub fn next_queued<'a>(tasks: impl Iterator<Item = &'a Task>, starting: usize, now: i64) -> Option<String> {
+    let (waiting, working) = queue(tasks, starting, now);
+    waiting.into_iter().next().filter(|_| working < AT_ONCE)
+}
+
+/// What a card says about a step the board owes its task, as a chip and the
+/// chip's tooltip.
+pub fn wait_of(at: Option<usize>, waiting: usize, working: usize, can_spawn: bool) -> Option<(String, String)> {
+    let at = at?;
+    if !can_spawn {
+        let why = "No agent can be opened right now, so no review will start.";
+        return Some(("review queued".to_string(), why.to_string()));
+    }
+    if at == 0 && working < AT_ONCE {
+        return Some(("review starting".to_string(), "Its review is next, and a place is free.".to_string()));
+    }
+    let why = format!(
+        "{} of {AT_ONCE} review places are taken. This review is number {} of {waiting} waiting, and it starts when a place comes free.",
+        working.min(AT_ONCE),
+        at + 1
+    );
+    Some((format!("review queued {}/{waiting}", at + 1), why))
 }
 
 /// Whether the task's review loop is owed this step now. An agent still
@@ -88,6 +111,19 @@ fn job(id: &str, action: &str) -> Spawn {
 }
 
 impl BoardView {
+    /// What the card of `t` says about a review or a fix the board owes it.
+    pub fn wait_on(&self, t: &Task) -> Option<(String, String)> {
+        if let Some(action) = self.starting.get(&t.id) {
+            return Some((format!("{action} starting"), format!("The board is sending its agent the {action} now.")));
+        }
+        if owed(t, "fix") && self.can_spawn {
+            let why = "The review asked for changes, and its agent is about to be sent to make them.";
+            return Some(("fix starting".to_string(), why.to_string()));
+        }
+        let (waiting, working) = &self.review_queue;
+        wait_of(waiting.iter().position(|id| *id == t.id), waiting.len(), *working, self.can_spawn)
+    }
+
     /// Send each task whose review asked for changes back to its agent to fix
     /// them. A fix goes to the task's own agent, so it takes no review place.
     fn drain_fixes(&mut self, cx: &mut Context<Self>) {
@@ -180,12 +216,18 @@ impl BoardView {
     /// Open the next queued review if there is room for it. Called after
     /// every load, so a review that finishes or blocks lets the next one in.
     pub fn drain_reviews(&mut self, cx: &mut Context<Self>) {
+        let starting = self.starting.values().filter(|action| **action == "review").count();
+        let tasks = crate::model::COLUMNS.iter().flat_map(|lane| self.board.lane(lane));
+        let seen = queue(tasks.filter(|t| !self.starting.contains_key(&t.id)), starting, crate::derive::now());
+        if seen != self.review_queue {
+            self.review_queue = seen;
+            self.remeasure = true;
+        }
         if !self.can_spawn {
             return;
         }
         self.drain_fixes(cx);
         self.drain_ci(cx);
-        let starting = self.starting.values().filter(|action| **action == "review").count();
         let tasks = crate::model::COLUMNS.iter().flat_map(|lane| self.board.lane(lane));
         let Some(id) =
             next_queued(tasks.filter(|t| !self.starting.contains_key(&t.id)), starting, crate::derive::now())
@@ -438,6 +480,18 @@ mod tests {
         );
         assert!(owed(&Task { next: Some("fix".into()), ..Task::default() }, "fix"), "an agent that is gone is resumed");
         assert!(!owed(&looping("idle"), "fix"));
+    }
+
+    #[test]
+    fn a_waiting_review_says_where_it_is_in_the_queue() {
+        let chip = |at, waiting, working| wait_of(at, waiting, working, true).map(|(chip, _)| chip);
+        assert_eq!(chip(None, 2, 3), None, "a task with no review owed says nothing");
+        assert_eq!(chip(Some(0), 2, 1).as_deref(), Some("review starting"));
+        assert_eq!(chip(Some(1), 2, 1).as_deref(), Some("review queued 2/2"), "only the first takes the free place");
+        assert_eq!(chip(Some(0), 2, 3).as_deref(), Some("review queued 1/2"));
+        let (chip, why) = wait_of(Some(0), 1, 0, false).unwrap();
+        assert_eq!(chip, "review queued");
+        assert!(why.contains("No agent can be opened"));
     }
 
     #[test]

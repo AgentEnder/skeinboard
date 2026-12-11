@@ -1122,3 +1122,64 @@ fn times_are_read_and_written_as_records_write_them() {
     assert!(is_terminal("dismissed") && !is_terminal("pr-open"));
     assert_eq!(statuses().len(), LIVE.len() + TERMINAL.len());
 }
+
+#[test]
+fn a_review_loop_keeps_its_task_in_motion_between_steps() {
+    let own = || pr("github:o/r#5", json!({}));
+    let looped = |last: &str, reviews: Value| {
+        let sent = "2026-12-01T02:00:00Z";
+        front(
+            json!({ "refs": [own()], "reviews": reviews, "loop": { "round": 0, "max": 5, "last": last, "sentAt": sent } }),
+        )
+    };
+    let asked = |at: &str| json!({ "github:o/r#5": { "verdict": "changes-needed", "at": at } });
+
+    assert_eq!(
+        lane(&front(json!({ "refs": [own()] }))),
+        "review",
+        "an open PR of yours with no loop waits on a reviewer"
+    );
+    assert_eq!(lane(&looped("work", json!({}))), "active", "a loop just started owes a review");
+    assert_eq!(lane(&looped("fix", json!({}))), "active", "a fix is followed by a review");
+    assert_eq!(lane(&looped("review", json!({}))), "mine", "a review that stopped with no verdict is yours");
+    assert_eq!(
+        lane(&looped("review", asked("2026-12-01T03:00:00Z"))),
+        "active",
+        "a review that asked for changes owes a fix"
+    );
+    assert_eq!(lane(&looped("review", asked("2026-12-01T01:00:00Z"))), "mine", "an older review does not answer it");
+}
+
+#[test]
+fn a_failure_does_not_hold_a_task_whose_work_has_landed() {
+    let merged = || pr("github:o/r#5", json!({ "state": "merged" }));
+    let open = || pr("github:o/r#5", json!({}));
+    assert_eq!(lane(&front(json!({ "status": "failed", "refs": [open()] }))), "mine");
+    assert_eq!(lane(&front(json!({ "status": "failed", "refs": [merged()] }))), "done");
+    assert_eq!(
+        lane(&front(json!({ "status": "needs-input", "refs": [merged()] }))),
+        "mine",
+        "a question still waits for its answer"
+    );
+}
+
+#[test]
+fn a_review_that_stopped_without_a_verdict_is_your_move() {
+    let pr = json!({ "ref": "github:o/r#1", "kind": "pr", "state": "open", "ci": "passing" });
+    let looping = |status: &str, at: &str| {
+        front(json!({
+            "status": status,
+            "refs": [pr],
+            "loop": { "round": 1, "max": 5, "last": "review", "sentAt": "2026-01-01T00:10:00Z" },
+            "reviews": { "github:o/r#1": { "verdict": "passed", "at": at } },
+        }))
+    };
+    // The only verdict is from before the review was sent, and nobody is reviewing.
+    let lost = looping("pr-open", "2026-01-01T00:09:00Z");
+    assert!(review_lost(&lost));
+    assert_eq!(lane_of(Some(&lost), &Stack::default()), "mine");
+    assert!(reasons_of(Some(&lost), &Stack::default(), true).iter().any(|why| why.contains("without a verdict")));
+    // A review in progress keeps the task running, and a verdict since it was sent answers it.
+    assert!(!review_lost(&looping("running", "2026-01-01T00:09:00Z")));
+    assert!(!review_lost(&looping("pr-open", "2026-01-01T00:11:00Z")));
+}

@@ -202,6 +202,9 @@ review found changes needed. The card shows `review loop 2/5` while it runs, and
 - A loop's review counts against the three reviews allowed at once, and waits until the task's
   agent has stopped working. A fix goes to the task's lead agent, live or resumed. A fix changes
   code, so it makes the task's worktree when the task has none, and later reviews run in it.
+- **A second repo.** When the work also needs a change in another repo, run
+  `skbd worktree <id> --repo <owner>/<repo>`. It makes a worktree of that repo on the task's
+  branch, records it on the task and prints its path. Change that repo only there.
 - A review inside a loop is told nobody is watching: it takes the stricter answer to any
   question the review skill would ask, and says so in the draft.
 - The reviewer records where it saved the draft (`skbd verdict … --draft <path>`), which is what
@@ -278,7 +281,7 @@ Measured on the live queue 2026-11-18: 90 todo, 11 waiting on me, 15 in review.
 
 `j` `k` move down and up a column, `h` `l` and `1`-`4` move between columns, `enter` opens the
 PR (or the issue if there is none), `w` works it, `b` rebases it, `f` focuses its agent, `c`
-copies the task id, `t` changes theme, `m` mutes, `/` filters by text, `p` opens the priority dropdown (arrows and enter choose in it), `a` keeps only tasks with a PR you authored, `g` scans, `r` reloads, `d` opens the done drawer, `?` lists all
+copies the task id, `t` changes theme, `m` mutes, `/` searches by text, `F` opens the filter menu (arrows and enter choose in it), `a` keeps only tasks with a PR you authored, `g` scans, `r` reloads, `d` opens the done drawer, `?` lists all
 of them. Selection survives a refetch, so a scan landing mid-read does not move your place.
 
 The macOS menu bar carries the same commands under **Board**, **Task**, **View**, **Window** and
@@ -379,7 +382,7 @@ terminal. Closing the board ends no agent, because the daemon owns the PTYs.
 Each agent's terminal is a tab of its task's details. The strip of tabs under the title has the
 details first and then one tab for each agent in a built-in terminal, named by its action and
 kind and showing its state. A terminal tab makes the details fill the window and has the
-keyboard, so `esc` goes to its program. `cmd-shift-]` and `cmd-shift-[` step through the tabs,
+keyboard, but `esc` closes the details and `shift-esc` goes to its program. `cmd-shift-]` and `cmd-shift-[` step through the tabs,
 `cmd-1` to `cmd-9` pick one, `cmd-v` pastes, a drag selects and `cmd-c` copies, and the wheel
 scrolls back through 10,000 lines. A terminal whose program ended keeps its last screen and shows
 ✕ to forget it. `cmd-j` or the `terminals` chip in the footer opens the details of the task whose
@@ -651,11 +654,75 @@ you wrote or asked for changes on is still open there, or another unfinished iss
 still yours. Somebody else's open PR does not keep it. It comes back by itself if the issue is
 assigned to you again. A task with an agent on it stays where it is.
 
+### The inbox
+
+`i` swaps the columns for an inbox: every task as a thread, ordered by what waits on the
+person (a question from an agent, a draft to read, their move, unread messages, then the
+rest). A thread is the task's record read as messages: `skbd note` entries from its agent,
+`skbd tell` messages from other agents, what the person sent, and the questions and drafts
+they answered. Quiet lines between them mark CI results, review feedback and PR state
+changes, which the store logs to `<store>/timeline/<task>.jsonl` as it writes each task.
+So a note you write with `skbd note` is what the person reads in your thread: say what you
+found or did in plain sentences, and lead with the part they need.
+
+### Asking the person a question
+
+When you are an agent on a task and need a decision, ask with `skbd ask-user`. The person
+answers in a form under your terminal, and the board tells them it is waiting.
+
+```bash
+skbd ask-user "Which base should this go on?" --option "master: the default" --option "release: ships sooner"
+skbd ask-user --json /tmp/questions.json     # up to four, as {"questions": [...]}
+```
+
+Run it in the background and end your turn, because it waits up to `--wait` (4h). The first
+line of stdout is `skbd ask-user: status=answered`, `status=cancelled` or `status=timeout`,
+and each `Q:` follows with its `A:` (a choice) and `A (typed):` (their own words). A typed
+answer can replace or add to a choice, so read both. `cancelled` and `timeout` are not
+answers: carry on with a sensible default only if the task allows one, and say which you took.
+
+In a built-in terminal, Claude Code's `AskUserQuestion` tool is refused by a hook that names
+this command and the file your questions were saved to. Run that command as it is given.
+
+### Showing the person a draft
+
+Every terminal the board runs has `SKBD_TERM` set. That is how you know the board is
+there to show a draft in.
+
+When you have written something another person will read (a PR body, a comment, a Slack
+message), put it in front of the person you work for before it goes anywhere:
+
+```bash
+skbd preview /tmp/draft.md --title "PR body for owner/repo#12" --on-accept "post it as you"
+```
+
+It blocks until they decide, for up to `--wait` (4h), so run it in the background and read its
+output when it ends. The board shows the draft in a window where they note on lines or on the
+words they select, and edit the text in place as suggestions. **The first line of stdout is the
+outcome:**
+
+| first line | what to do |
+| --- | --- |
+| `skbd preview: status=approved …` | approval. Do what `--on-accept` named, after reading any notes and taking any edits |
+| `skbd preview: status=changes …` | read the notes, revise, and show it again |
+| `skbd preview: status=rejected …` | do not send it. Read the notes and ask what they want instead |
+| `skbd preview: status=cancelled` | they took it down. Leave the draft alone and ask |
+| `skbd preview: status=timeout` | nobody decided. Not approval. Ask, and offer to show it again |
+
+Notes follow, one block each. `review` is a note on the whole draft. `draft.md:5` and
+`draft.md:1-3` are the draft's own line numbers, and a line starting `>` quotes the words they
+selected. A block headed `draft.md:9 edit` is an edit they made: the `-` lines are yours and the
+`+` lines are what they want there. When there are edits, the second line of stdout names a
+file holding the whole draft with every edit made (`<file>.suggested`); your file is not
+touched. Take their edits as written unless one breaks a fact, and say so if it does. Set `--on-accept` whenever approving does something that cannot be undone, because
+they see that line as they decide. Without it, approval means the text is fine and nothing more.
+A nonzero exit means the preview broke, and is never an answer about the prose.
+
 ### The look
 
 The board picks **one theme pack per load**. A pack is a directory of plain files — a
 `theme.json`, images and sounds — so themes ship separately from the board and install without
-a rebuild. Four are built in: Ocarina of Time, Banjo-Kazooie, Super Mario 64, Metroid Prime.
+a rebuild. Two are built in: Skein and Slate.
 
 ```bash
 skbd themes                     # packs found, and anything broken
@@ -667,7 +734,7 @@ behind translucent columns. One backdrop is picked at random with the theme. A v
 unless its entry says otherwise, and one that plays once settles on a still when it ends. Each
 column can have its own sound, played as the cursor enters it and meant to match its icon. A pack controls the palette, the icons, which icons move, the hint lines, the six sounds,
 and two layout choices: selection style and density. Column order is fixed in every theme,
-because where a column sits is muscle memory. Metroid runs compact; Mario 64 selects with an outline instead of Z-target brackets. The
+because where a column sits is muscle memory. Slate runs compact and selects with an outline, and Skein is roomier and selects with a glow. The
 format is in `themes/README.md`.
 
 The current theme's name sits in the bottom bar; clicking it opens the picker. Packs are down
@@ -725,6 +792,7 @@ got, so the board can take you back to it.
 ```bash
 skbd spawn 37815 --action work     # or --action rebase, --action address
 skbd agents                        # every agent of every task, blocked first
+skbd tell <id|pr-url> "message"    # send the agent on another task a message, named as from your task
 skbd focus 37815                   # jump to the agent that needs you
 skbd focus 37815 --agent 2         # jump to the second agent in its list
 ```
@@ -920,7 +988,7 @@ What each file is for:
 | `cli.rs`, `settings.rs` | the bridge to the `skbd-ops` library and the daemon; what the app remembers in `~/.nx-work/app-settings.json` |
 
 Launch switches for looking at the app without touching it: `SKBD_SHOW=help,menu,select,review,picker,
-mixer,slack,drawer` opens overlays at launch, `SKBD_MUTE=1` silences one launch,
+mixer,slack,drawer,filters` opens overlays at launch, `SKBD_MUTE=1` silences one launch,
 `SKBD_BACKGROUND=1` leaves focus where it is, `SKBD_FLOAT=1` keeps the window above
 the others, and `SKBD_PERF=1` prints frame timings.
 

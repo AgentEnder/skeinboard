@@ -65,7 +65,7 @@ fn usage(store: &Store) {
   launch "what to do" [--repos owner/a,owner/b] [--title "..."] [--no-spawn] [--dry-run]
                                         a new task with no issue or ticket behind it, a worktree in
                                         each repo named, and an agent told what to do
-  spawn  <id> [--action work|rebase|review|ask|address|fix|start] [--agent claude|codex] [--say=<text>] [--focus] [--force] [--dry-run]
+  spawn  <id> [--action work|rebase|review|ask|address|fix|start] [--agent claude|codex] [--say=<text>] [--repos owner/a,owner/b] [--focus] [--force] [--dry-run]
                                         put a Claude on it, in a tab or session of its own;
                                         a live agent of the task is sent the job, and --force
                                         starts a fresh agent beside it
@@ -88,7 +88,22 @@ fn usage(store: &Store) {
   mux    [builtin|herdr|tmux|orca|<name>|auto]
                                         show which multiplexer hosts new agents, or choose one;
                                         auto goes by where the board was started
-  agents [--json]                       every agent of every task, blocked first
+  agents [--json]                       every agent of every task with its open PRs, blocked first
+  tell   <id|url|owner/repo#N> "message" [--file <path>] [--from <id>]
+                                        send the agent on another task a message, named as from the task
+                                        whose agent runs it; a task with no agent gets its agent back, or a
+                                        fresh one, to read it; an agent waiting on an answer is left alone,
+                                        and the message is kept in the task's record
+  preview <file> [--title "..."] [--on-accept "..."] [--wait 4h]
+                                        show the person a draft on the board and wait for their verdict.
+                                        The first line printed is status=approved, changes, rejected,
+                                        cancelled or timeout, and their notes follow, each under the
+                                        lines of the draft it points at. --on-accept says what approving
+                                        lets you do, and they see it as they decide
+  ask-user "question" [--option "label: what it means"]... [--multi] [--header "..."] [--wait 4h]
+  ask-user --json <file>                ask the person in the board and wait for the answer. A task's
+                                        agent runs it. The first line printed is status=answered,
+                                        cancelled or timeout, and each question follows with its answer.
   hooks codex [--remove]                add the hook that has a Codex in a built-in terminal report whether
                                         it is working, asking or idle, or take it out. Codex asks you to
                                         trust a new hook: run /hooks in Codex once. Claude needs no setup
@@ -100,6 +115,9 @@ fn usage(store: &Store) {
   checkout <id>                         the directory its agent starts in; nothing is made
   worktree <id> [--dry-run]             print the task's worktree, making it when there is none;
                                         --dry-run says what it would make
+  worktree <id> --repo <owner>/<repo> [--dry-run]
+                                        make the task a worktree in another repo its fix needs, on the task's
+                                        branch, record it on the task and print it
   worktree list [--json]                every task's worktree, with its branch and whether it is still there
   cleanup [--dry-run] [--json]          close the agent tabs and remove the worktrees of finished tasks
   hold   <id> [--note "..."]            park it as waiting on the community;
@@ -365,6 +383,9 @@ fn dispatch(ctx: &Ops, cmd: &str, rest: &[String]) -> Option<Result<i32>> {
         "adopt" => done(agents::adopt(ctx, rest)),
         "mux" => done(agents::mux(ctx, rest)),
         "agents" => done(agents::agents(ctx, rest)),
+        "tell" => done(agents::tell(ctx, rest)),
+        "preview" => done(agents::preview(ctx, rest)),
+        "ask-user" => done(agents::ask_user(ctx, rest)),
         "hooks" => done(agents::hooks(rest)),
         "move" => done(agents::r#move(ctx, rest)),
         "checkout" => done(agents::checkout(ctx, rest)),

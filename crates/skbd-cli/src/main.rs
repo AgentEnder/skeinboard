@@ -28,7 +28,25 @@ fn hook(args: &[String]) -> Result<()> {
     match (agent, args.get(1)) {
         (Some("codex-state"), _) => builtin::codex_state_hook(&event, &config::store_dir(), term.as_deref()),
         (_, Some(file)) => tmux::claude_state_hook(&event, Some(Path::new(file))),
-        (_, None) => builtin::claude_state_hook(&event, &config::store_dir(), term.as_deref()),
+        (_, None) => {
+            turn_away_a_question(&event, term.as_deref());
+            builtin::claude_state_hook(&event, &config::store_dir(), term.as_deref())
+        }
+    }
+}
+
+/// In a task's built-in terminal, Claude's own question tool is refused and the
+/// agent is told to run `skbd ask-user`, so the question shows in the board.
+fn turn_away_a_question(event: &str, term: Option<&str>) {
+    use skbd_board::asks;
+    if !event.contains(asks::CLAUDE_TOOL) {
+        return;
+    }
+    let store = skbd_store::store::Store::at(config::store_dir());
+    let Some(_task) = term.and_then(|term| asks::task_of_term(&store, term)) else { return };
+    let skbd = skbd_daemon_client::daemon::skbd_bin().to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+    if let Some(refusal) = asks::refusal(event, &skbd, &std::env::temp_dir()) {
+        println!("{refusal}");
     }
 }
 

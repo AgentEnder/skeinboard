@@ -5,6 +5,7 @@ pub mod rate;
 pub mod reconcile;
 pub mod refs;
 pub mod store;
-pub mod usage;
 #[cfg(test)]
 mod store_tests;
+pub mod timeline;
+pub mod usage;

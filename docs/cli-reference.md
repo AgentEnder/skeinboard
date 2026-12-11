@@ -144,7 +144,7 @@ A new task with no issue or ticket behind it, a worktree in each repo named, and
 ## `skbd spawn`
 
 ```text
-skbd spawn <id> [--action work|rebase|review|ask|address|fix|start] [--agent claude|codex] [--say=<text>] [--focus] [--force] [--dry-run]
+skbd spawn <id> [--action work|rebase|review|ask|address|fix|start] [--agent claude|codex] [--say=<text>] [--repos owner/a,owner/b] [--focus] [--force] [--dry-run]
 skbd spawn <id> --resume [--focus] [--dry-run]
 ```
 
@@ -190,7 +190,32 @@ Show which multiplexer hosts new agents, or choose one; auto goes by where the b
 skbd agents [--json]
 ```
 
-Every agent of every task, blocked first.
+Every agent of every task with its open PRs, blocked first.
+
+## `skbd tell`
+
+```text
+skbd tell <id|url|owner/repo#N> "message" [--file <path>] [--from <id>]
+```
+
+Send the agent on another task a message, named as from the task whose agent runs it; a task with no agent gets its agent back, or a fresh one, to read it; an agent waiting on an answer is left alone, and the message is kept in the task's record.
+
+## `skbd preview`
+
+```text
+skbd preview <file> [--title "..."] [--on-accept "..."] [--wait 4h]
+```
+
+Show the person a draft on the board and wait for their verdict. The first line printed is status=approved, changes, rejected, cancelled or timeout, and their notes follow, each under the lines of the draft it points at. --on-accept says what approving lets you do, and they see it as they decide.
+
+## `skbd ask-user`
+
+```text
+skbd ask-user "question" [--option "label: what it means"]... [--multi] [--header "..."] [--wait 4h]
+skbd ask-user --json <file>
+```
+
+Ask the person in the board and wait for the answer. A task's agent runs it. The first line printed is status=answered, cancelled or timeout, and each question follows with its answer.
 
 ## `skbd hooks`
 
@@ -220,10 +245,13 @@ The directory its agent starts in; nothing is made.
 
 ```text
 skbd worktree <id> [--dry-run]
+skbd worktree <id> --repo <owner>/<repo> [--dry-run]
 skbd worktree list [--json]
 ```
 
 Print the task's worktree, making it when there is none; --dry-run says what it would make.
+
+Make the task a worktree in another repo its fix needs, on the task's branch, record it on the task and print it.
 
 Every task's worktree, with its branch and whether it is still there.
 

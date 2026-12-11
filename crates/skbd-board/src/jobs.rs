@@ -74,7 +74,7 @@ fn shown_text(text: &Option<String>) -> &str {
 }
 
 /// What was typed on the board, trimmed and cut to 8000 UTF-16 units.
-fn clip(say: &str) -> String {
+pub fn clip(say: &str) -> String {
     let mut used = 0;
     say.trim().chars().take_while(|c| (used += c.len_utf16(), used <= 8000).1).collect()
 }
@@ -179,8 +179,9 @@ fn repo_and_number(pr: &Ref) -> (String, String) {
 /// brief only says that it is there.
 fn worktree_step(front: &Front) -> String {
     let at = filled(&front.worktree).map(|worktree| format!(", {worktree}")).unwrap_or_default();
+    let id = &front.id;
     format!(
-        "You are already in the task's worktree{at}, on the right commit. Make every change there, and do not make another worktree or switch branches in it."
+        r#"You are already in the task's worktree{at}, on the right commit. Make every change to this repo there, and do not make another worktree of this repo or switch branches in it. If the work also needs a change in another repo, run "skbd worktree {id} --repo <owner>/<repo>". It makes a worktree of that repo on this task's branch, records it on the task and prints its path. Change that repo only in that worktree."#
     )
 }
 
@@ -212,7 +213,38 @@ fn checkouts_hint(places: &Places) -> String {
 /// A ticket does not say which repo it belongs to, so the agent works that out
 /// and cuts its own worktree. Nothing is written to Linear. The PR's reference
 /// to the ticket is what links them.
-fn ticket_task(places: &Places, id: &str, key: &str, url: &str) -> String {
+fn ticket_task(places: &Places, id: &str, key: &str, url: &str, front: &Front) -> String {
+    let trees = skbd_worktrees::worktrees::trees_of(Some(front));
+    if !trees.is_empty() {
+        let listed: Vec<String> = trees
+            .iter()
+            .map(|tree| match &tree.repo {
+                Some(repo) => format!("{repo} at {}", tree.path),
+                None => tree.path.clone(),
+            })
+            .collect();
+        return [
+            format!("Task {id}: work Linear ticket {key} ({url}). "),
+            "Read the ticket and its comments with the Linear tools before anything else. ".to_string(),
+            format!(
+                r#"If the ticket is unclear, or is not something a code change settles, write what you found with "skbd note {id} ..." and stop. "#
+            ),
+            format!(
+                "A worktree on the branch {} is ready for this task: {}. Make every change there, and do not switch branches in any checkout. ",
+                shown_text(&front.branch),
+                listed.join(", ")
+            ),
+            format!(
+                r#"If the ticket turns out to need another repo, run "skbd worktree {id} --repo <owner>/<repo>" and work in the path it prints. "#
+            ),
+            "Make the smallest change that settles the ticket, with a test where the repo has tests, and run that repo's checks. ".to_string(),
+            format!(
+                "Open a DRAFT pull request whose body names {key}, never mark it ready, and do not comment on or change the ticket in Linear. "
+            ),
+            format!(r#"Finish with "skbd finish {id} --pr <pr-url>"."#),
+        ]
+        .concat();
+    }
     let wt = join(&[&places.worktree_root, "<repo>", &key.to_lowercase()]);
     [
         format!("Task {id}: work Linear ticket {key} ({url}). "),
@@ -335,6 +367,11 @@ pub fn context_of(front: &Front, body: &str, text_of: impl Fn(&str) -> Option<St
             ),
             line(""),
         ]);
+    }
+    if !front.worktrees.is_empty() {
+        out.extend([line("## Worktrees"), line("")]);
+        out.extend(front.worktrees.iter().map(|t| format!("- {}: {}", shown(t.get("repo")), shown(t.get("path")))));
+        out.extend([line(""), line("Each is ready on the task's branch. Change those repos only there."), line("")]);
     }
     if !body.trim().is_empty() {
         out.extend([line("## Notes already on this task"), line(""), body.trim().to_string(), line("")]);
@@ -1022,7 +1059,7 @@ pub fn prompt_for_in(places: &Places, action: &str, ask: &Ask) -> Result<String>
     if action == "ask" {
         let asked = clip(ask.say);
         return Ok([
-            format!("You are the agent for task {id} on Skeinboard, started by hand from its card."),
+            format!("You are the agent for task {id} on Skeinboard."),
             String::new(),
             "## What you were asked".to_string(),
             String::new(),
@@ -1073,7 +1110,7 @@ pub fn prompt_for_in(places: &Places, action: &str, ask: &Ask) -> Result<String>
             let url = ticket.and_then(|t| t.url.as_deref()).filter(|url| TICKET_URL.is_match(url));
             let key = ticket.and_then(|t| ticket_key(&t.r#ref));
             let (Some(url), Some(key)) = (url, key) else { bail!("{id} has a Linear ticket with no usable URL") };
-            Ok(ticket_task(places, id, key, url))
+            Ok(ticket_task(places, id, key, url, front))
         }
         "review" => address_brief(id, front, comments_of, ask.waiting),
         "issue" => Ok(format!(r#"Work task {id}: run "skbd show {id}" and fix the issue it describes."#)),

@@ -1,21 +1,52 @@
 # Tasks and records
 
-A task is one job, however many issues, tickets and pull requests it spans. Each task is one markdown file in the store. The sweep, the agents, the CLI and the app all read and write those files, so you can open one with `cat` and edit it by hand.
+A task is one job, however many issues, tickets and pull requests it spans. On the board a task is one card. On disk it is one markdown file in the store. The sweep, the agents and the board all read and write those files.
 
-A record has a fixed format, and a small set of commands changes it. [The sweep](./scan.md) explains how records are made from GitHub and Linear, and [The board](./board.md) explains how a record becomes a card in a column.
+[The sweep](./scan.md) explains how records are made from GitHub and Linear, and [The board](./board.md) explains how a record becomes a card in a column.
+
+## See a task
+
+Click a card to open its details. The details show the task's id, status, agents, priority, projects, labels, branch, worktree and note, then every linked ticket, issue and PR, then the notes written on the record. **copy** beside the id copies it, and `c` on a card does the same.
+
+A finished task leaves the columns. Press `d`, or **done N** in the footer, to open the done drawer, and click a row there to open that task's details.
+
+## Change a task from the board
+
+| To                                     | Do this                                                                                                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| mark a task done, dismissed or triaged | right-click the card and pick **mark done**, **mark dismissed** or **mark triaged**                      |
+| set the same statuses from the details | press the status pill, then **done**, **dismissed** or **triaged**                                       |
+| say a task waits on somebody else      | pick **waiting on the community** in the card menu, or **hand to the community** in the details          |
+| take a held task back                  | pick **take it back** in the card menu or the details                                                    |
+| bring one task up to date              | pick **refetch** in the card menu, or press **refetch** at the foot of the details                       |
+| start a task with no issue behind it   | press **+ new task** in the header. See [Worktrees and new tasks](./worktrees.md)                        |
+| make a task for somebody's PR          | press **review a pr** in the header and paste the link. See [Reviews](./reviews.md)                      |
+| put an agent on a task                 | press the card's job button, such as **work it**. See [Agents](./agents.md#start-an-agent-on-a-task)     |
+| set aside waiting review comments      | pick **not review feedback** in the card menu or the details. See [The sweep](./scan.md#review-feedback) |
+
+Marking a task done or dismissed also closes its agent's terminal, as a sweep would.
+
+The other statuses belong to agents. An agent sets `running`, `needs-input`, `pr-open` and `failed` as it works, and the board shows each change about a second later.
+
+## Hold a task
+
+A hold says that you looked and the task is waiting on somebody else. A held task sits in **with others**. Its details read `the community, until their branch moves` beside **waiting on**.
+
+The hold records the last commit of each open PR and lapses when one of them gets a new commit, so the card comes back when the other person acts. A task whose agent stopped to ask, or failed, stays in **your move** even while held.
 
 ## Where records live
 
 The store is `~/.skeinboard` unless the `store` setting names another directory. The settings file is `~/.skeinboard/config.json`. Set `SKBD_DIR` to move both.
 
-| Path                          | What it holds                                          |
-| ----------------------------- | ------------------------------------------------------ |
-| `<store>/tasks/<id>.md`       | one live task                                          |
-| `<store>/tasks/.done/<id>.md` | one finished task                                      |
-| `<store>/events.jsonl`        | the journal of record changes                          |
-| `<store>/briefs/<id>.md`      | the brief the task's agent was last given              |
-| `<store>/tickets/<KEY>.md`    | the text of a Linear ticket, as the last sweep read it |
-| `<store>/feedback/`           | what other people said on each ref                     |
+| Path                            | What it holds                                          |
+| ------------------------------- | ------------------------------------------------------ |
+| `<store>/tasks/<id>.md`         | one live task                                          |
+| `<store>/tasks/.done/<id>.md`   | one finished task                                      |
+| `<store>/events.jsonl`          | the journal of record changes                          |
+| `<store>/briefs/<id>.md`        | the brief the task's agent was last given              |
+| `<store>/briefs/<id>.review.md` | the brief its reviewer was last given                  |
+| `<store>/tickets/<KEY>.md`      | the text of a Linear ticket, as the last sweep read it |
+| `<store>/feedback/`             | what other people said on each ref                     |
 
 The status decides which directory a record is in. A write that gives a record a terminal status moves it to `.done`, and a write that makes it live again moves it back.
 
@@ -57,15 +88,15 @@ Reproduced on the latest release. The daemon drops the watcher.
 | `refs`                            | the issues, tickets and PRs the task holds, each with the state the last sweep saw |
 | `branch`, `worktree`, `worktrees` | where the work happens on disk. See [Worktrees and new tasks](./worktrees.md)      |
 | `agents`                          | the task's agents in order, lead first. See [Agents](./agents.md#a-tasks-agents)   |
-| `note`                            | one line shown on the card, set with `--note`                                      |
-| `confidence`                      | `high`, `medium` or `low`. The `todo` lane sorts by it                             |
+| `note`                            | one line shown on the card and in the details                                      |
+| `confidence`                      | `high`, `medium` or `low`. The **to start** column sorts by it                     |
 | `request`                         | a job queued for a drainer                                                         |
 | `hold`                            | a manual hold                                                                      |
 | `reviews`, `loop`                 | review verdicts and the review loop. See [Reviews](./reviews.md)                   |
 
-`agents` is an ordered list. Each entry has a `name`, a `mux` block for the agent's terminal and a `session` to resume. The first entry is the task's lead agent. A record that still has `mux`, `agent`, `agentSession` or `reviewer` is read as the same list, and is written back with `agents:` only.
+`agents` is an ordered list. Each entry has a `name`, a `mux` block for the agent's terminal and a `session` to resume. The first entry is the task's lead agent. A record that has `mux`, `agent`, `agentSession` or `reviewer` is read as the same list, and is written back with `agents:` only.
 
-A record whose YAML does not parse is not dropped. It lands in the `broken` lane, and commands that need it tell you to fix the file by hand.
+A record whose YAML does not parse is not dropped. The board lists it in a red banner across the top, and you fix the file by hand.
 
 ## Task ids
 
@@ -73,29 +104,13 @@ A task id is `t-` followed by a slug of the ref the task is named after. `github
 
 An id is assigned once and never recomputed. A branch, a worktree and an agent's tab are named after it, so an issue's task keeps its id when a PR joins it.
 
-A task started with [`skbd launch`](./worktrees.md#start-a-task-with-no-issue-behind-it) has no ref, so its id is `t-` and a slug of its title.
+A task started with [**+ new task**](./worktrees.md#start-a-task-with-no-issue-behind-it) has no ref, so its id is `t-` and a slug of its title.
 
 ## Refs
 
 A ref is `<provider>:<id>`, such as `github:owner/repo#123` or `linear:ENG-42`. Each ref on a record has a `kind`, which is `issue` or `pr`. A Linear ticket is an `issue`.
 
 The kind comes from the URL. `owner/repo#123` addresses an issue and a pull request the same way, and only `/pull/` or `/issues/` in the link says which one it is. Commands that add a ref take a URL for that reason. A GitHub discussion link is refused.
-
-## Naming a task on the command line
-
-Most commands take whatever you have:
-
-```bash
-skbd show t-owner-repo-123                          # the task id
-skbd show https://github.com/owner/repo/pull/130    # a URL
-skbd show owner/repo#130                            # a ref
-skbd show 123                                       # a bare number
-skbd show ENG-42                                    # a Linear key
-```
-
-A bare number needs `github.defaultRepo`, and is refused without it. A PR and the issue it closes resolve to the same task. A ref that two tasks hold is refused, and the message names both.
-
-`skbd spawn` is stricter and takes a task id only.
 
 ## Statuses
 
@@ -112,113 +127,15 @@ A bare number needs `github.defaultRepo`, and is refused without it. A PR and th
 | `done`             | finished                                          | yes      |
 | `dismissed`        | set aside, by you or by a sweep                   | yes      |
 
-A status is one input to the lane a card sits in, and the task's PRs are the other. `list --lane` takes `todo`, `community`, `active`, `mine`, `review`, `ready`, `done` and `broken`. [The board](./board.md) describes each lane.
+A status is one input to the lane a card sits in, and the task's PRs are the other. [The board](./board.md) describes each lane.
 
-A `not-reproducible` task stays in the `mine` lane while it holds an open GitHub issue of yours, because somebody still has to close the issue.
+A `not-reproducible` task stays in **your move** while it holds an open GitHub issue of yours, because somebody still has to close the issue. Its card has a **close issue** button.
 
-## Read tasks
+## Jobs queued while agents are off
 
-```bash
-skbd list                    # every live task
-skbd list --all              # finished ones too
-skbd list --lane mine        # one lane, in the board's order
-skbd board                   # every lane, grouped
-skbd show 123                # one task, its file path and its body
-```
+When agents are turned off, or no multiplexer is reachable, the board cannot start work itself. A card's job button then records a request on the task, and the card shows a `queued: work` chip. The button reads **cancel**, and a press takes the request back.
 
-`list`, `board` and `show` take `--json`.
-
-## Create a task and change its refs
-
-```bash
-skbd new https://github.com/owner/repo/issues/123 --title "Watcher drops events"
-skbd attach 123 https://github.com/owner/repo/pull/130
-skbd detach 123 github:owner/repo#130
-```
-
-`new` also takes `--status` and `--confidence`. It makes nothing when a task already holds the ref, and prints that task's id.
-
-`attach` takes `--state` and `--title` for the new ref. It refuses a ref that another task holds. `detach` refuses to remove a task's last ref, so use `rm` for that.
-
-A sweep puts a ref back when GitHub or Linear still links it to the task. That happens when a follow-up ticket cites the PR that exposed it, because Linear records the citation as a link to the PR. `split` moves the ref to a task of its own and remembers the link in `<store>/apart.json`, so no sweep follows it again:
-
-```sh
-skbd split t-nxc-5002 linear:NXC-5503
-```
-
-`skbd links <id>` lists what each of a task's Linear tickets links to and whether a sweep reads each link as the ticket's work or as a citation. It needs `LINEAR_TOKEN`.
-
-## Change status, fields and notes
-
-```bash
-skbd set 123 done --note "fixed by the upgrade"
-skbd field 123 --branch fix/issue-123 --worktree ~/work/issue-123
-skbd note 123 "reproduced on the latest release"
-```
-
-`set` takes any status from the table. Setting a terminal status also closes the task's agent tabs, as a sweep would.
-
-`field` writes one or more of `title`, `confidence`, `branch`, `worktree`, `session`, `sessionUrl`, `agent`, `note` and `fixLocation`. `--agent` sets the lead agent's `name`.
-
-`note` appends the text to the record body under a timestamp heading. The body is what an agent reads when it picks the task up later.
-
-## Claim a task and hand it back
-
-`start` and `finish` each do in one write what would otherwise take a `set` and several `field` calls.
-
-```bash
-skbd start 123 --agent tab-4 --branch fix/issue-123 --worktree ~/work/issue-123
-skbd finish 123 --pr https://github.com/owner/repo/pull/130
-```
-
-`start` sets `running`, stamps `startedAt` and clears any queued request. It takes `--agent`, `--branch`, `--worktree`, `--session` and `--sessionUrl`. `--agent` sets the lead agent's `name`.
-
-`finish --pr` attaches the pull request and sets `pr-open`. Without `--pr` it sets `done`. `--status` names a different status and `--note` sets the note.
-
-## Queue work for a drainer
-
-When agents are turned off, the board cannot start work itself. It records a request on the task, and a process you run takes requests off the queue.
-
-```bash
-skbd request 123 work        # work, rebase, review or address
-skbd request 123 --clear     # take it back
-skbd requests --json         # every pending request, oldest first
-skbd take --json             # claim the oldest and clear it
-skbd take 123                # claim one task's request
-```
-
-`take` clears the request in the same write. A second drainer then sees an empty queue and cannot pick up the same task. `--by` records who asked.
-
-## Hold a task
-
-A hold says that you looked and the task is waiting on somebody else.
-
-```bash
-skbd hold 123 --note "waiting on the author's rebase"
-skbd release 123
-```
-
-A held task sits in the `community` lane. The hold records the last commit of each open PR and lapses when one of them gets a new commit, so the card comes back when the other person acts. A task whose agent stopped to ask, or failed, stays in `mine` even while held.
-
-## Remove, archive and repair records
-
-| Command               | What it does                                                               |
-| --------------------- | -------------------------------------------------------------------------- |
-| `skbd rm <id>`        | deletes the record file                                                    |
-| `skbd prune`          | moves every record with a terminal status into `.done`                     |
-| `skbd recover`        | moves each record to the directory its status calls for, after a hand edit |
-| `skbd recover --list` | lists the live and archived files and changes nothing                      |
-
-## Follow changes from a terminal
-
-```bash
-skbd watch                   # print a task when its status or lane changes
-skbd watch --interval=5      # check every 5 seconds, not every 20
-skbd watch --once            # check once and exit
-skbd monitor                 # like watch, and exit once nothing is in the active lane
-```
-
-`monitor` checks every 30 seconds unless `--interval` says otherwise.
+A process you run takes requests off the queue with `skbd take`. The commands are below.
 
 ## The events journal
 
@@ -233,4 +150,124 @@ Every write that changes a record appends one line of JSON to `<store>/events.js
 }
 ```
 
-`skbd rm` appends `{"task": "<id>", "removed": true}`. A write that leaves the file's bytes unchanged appends nothing. A record write never fails because the journal cannot be written.
+A removed record appends `{"task": "<id>", "removed": true}`. A write that leaves the file's bytes unchanged appends nothing. A record write never fails because the journal cannot be written.
+
+## From the command line
+
+Agents and scripts change records with `skbd`. Several of these operations have no place on the board, so the command is the only way to do them. The [CLI reference](./cli-reference.md) has every flag.
+
+### Name a task
+
+Most commands take whatever you have.
+
+```bash
+skbd show t-owner-repo-123                          # the task id
+skbd show https://github.com/owner/repo/pull/130    # a URL
+skbd show owner/repo#130                            # a ref
+skbd show 123                                       # a bare number
+skbd show ENG-42                                    # a Linear key
+```
+
+A bare number needs `github.defaultRepo`, and is refused without it. A PR and the issue it closes resolve to the same task. A ref that two tasks hold is refused, and the message names both. `skbd spawn` is stricter and takes a task id only.
+
+### Read tasks
+
+```bash
+skbd list                    # every live task
+skbd list --all              # finished ones too
+skbd list --lane mine        # one lane, in the board's order
+skbd board                   # every lane, grouped
+skbd show 123                # one task, its file path and its body
+```
+
+`list`, `board` and `show` take `--json`. `--lane` takes `todo`, `community`, `active`, `mine`, `review`, `ready`, `done` and `broken`.
+
+### Create a task and change its refs
+
+The board makes a task from a sweep, from **+ new task** and from a PR link. Only a command makes one from an issue link or changes a task's refs.
+
+```bash
+skbd new https://github.com/owner/repo/issues/123 --title "Watcher drops events"
+skbd attach 123 https://github.com/owner/repo/pull/130
+skbd detach 123 github:owner/repo#130
+```
+
+`new` also takes `--status` and `--confidence`. It makes nothing when a task already holds the ref, and prints that task's id.
+
+`attach` takes `--state` and `--title` for the new ref. It refuses a ref that another task holds. `detach` refuses to remove a task's last ref, so use `rm` for that.
+
+A sweep puts a ref back when GitHub or Linear still links it to the task. That happens when a follow-up ticket cites the PR that exposed it, because Linear records the citation as a link to the PR. `split` moves the ref to a task of its own and remembers the link in `<store>/apart.json`, so no sweep follows it again.
+
+```sh
+skbd split t-nxc-5002 linear:NXC-5503
+```
+
+`skbd links <id>` lists what each of a task's Linear tickets links to and whether a sweep reads each link as the ticket's work or as a citation. It needs `LINEAR_TOKEN`.
+
+### Change status, fields and notes
+
+The board sets `done`, `dismissed` and `triaged`. A command sets any status, writes a field and adds a note.
+
+```bash
+skbd set 123 done --note "fixed by the upgrade"
+skbd field 123 --branch fix/issue-123 --worktree ~/work/issue-123
+skbd note 123 "reproduced on the latest release"
+```
+
+`set` takes any status from the table. Setting a terminal status also closes the task's agent tabs, as a sweep would.
+
+`field` writes one or more of `title`, `confidence`, `branch`, `worktree`, `session`, `sessionUrl`, `agent`, `note` and `fixLocation`. `--agent` sets the lead agent's `name`.
+
+`note` appends the text to the record body under a timestamp heading. The body is what an agent reads when it picks the task up later.
+
+### Claim a task and hand it back
+
+`start` and `finish` each do in one write what would otherwise take a `set` and several `field` calls. Agents run them as they work.
+
+```bash
+skbd start 123 --agent tab-4 --branch fix/issue-123 --worktree ~/work/issue-123
+skbd finish 123 --pr https://github.com/owner/repo/pull/130
+```
+
+`start` sets `running`, stamps `startedAt` and clears any queued request. It takes `--agent`, `--branch`, `--worktree`, `--session` and `--sessionUrl`. `--agent` sets the lead agent's `name`.
+
+`finish --pr` attaches the pull request and sets `pr-open`. Without `--pr` it sets `done`. `--status` names a different status and `--note` sets the note.
+
+### Drain the queue
+
+```bash
+skbd request 123 work        # work, rebase, review or address
+skbd request 123 --clear     # take it back
+skbd requests --json         # every pending request, oldest first
+skbd take --json             # claim the oldest and clear it
+skbd take 123                # claim one task's request
+```
+
+`take` clears the request in the same write. A second drainer then sees an empty queue and cannot pick up the same task. `--by` records who asked.
+
+### Hold a task
+
+```bash
+skbd hold 123 --note "waiting on the author's rebase"
+skbd release 123
+```
+
+### Remove, archive and repair records
+
+| Command               | What it does                                                               |
+| --------------------- | -------------------------------------------------------------------------- |
+| `skbd rm <id>`        | deletes the record file                                                    |
+| `skbd prune`          | moves every record with a terminal status into `.done`                     |
+| `skbd recover`        | moves each record to the directory its status calls for, after a hand edit |
+| `skbd recover --list` | lists the live and archived files and changes nothing                      |
+
+### Follow changes from a terminal
+
+```bash
+skbd watch                   # print a task when its status or lane changes
+skbd watch --interval=5      # check every 5 seconds, not every 20
+skbd watch --once            # check once and exit
+skbd monitor                 # like watch, and exit once nothing is in the active lane
+```
+
+`monitor` checks every 30 seconds unless `--interval` says otherwise.

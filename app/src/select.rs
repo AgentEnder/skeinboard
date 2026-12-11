@@ -49,7 +49,7 @@ pub fn word_at(text: &str, at: usize) -> Range<usize> {
 /// Colour runs and a selection as the non-overlapping highlights gpui wants.
 fn highlights(
     len: usize,
-    tints: &[(Range<usize>, Hsla)],
+    tints: &[(Range<usize>, HighlightStyle)],
     selected: Option<Range<usize>>,
     wash: Hsla,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
@@ -63,10 +63,15 @@ fn highlights(
         .filter_map(|pair| {
             let span = pair[0]..pair[1];
             let inside = |r: &Range<usize>| r.start <= span.start && span.end <= r.end;
-            let color = tints.iter().find(|(r, _)| inside(r)).map(|(_, c)| *c);
-            let background_color = selected.as_ref().filter(|r| inside(r)).map(|_| wash);
-            (color.is_some() || background_color.is_some())
-                .then(|| (span, HighlightStyle { color, background_color, ..Default::default() }))
+            // Styles that overlap are laid over each other, and the selection over them all.
+            let mut style: Option<HighlightStyle> = None;
+            for (_, add) in tints.iter().filter(|(r, _)| inside(r)) {
+                style = Some(style.map_or(*add, |had| had.highlight(*add)));
+            }
+            if selected.as_ref().is_some_and(inside) {
+                style.get_or_insert_with(Default::default).background_color = Some(wash);
+            }
+            style.map(|style| (span, style))
         })
         .collect()
 }
@@ -89,6 +94,21 @@ impl BoardView {
         key: impl Into<String>,
         text: impl Into<SharedString>,
         tints: &[(Range<usize>, Hsla)],
+        cx: &Context<Self>,
+    ) -> Stateful<gpui::Div> {
+        let styles: Vec<(Range<usize>, HighlightStyle)> = tints
+            .iter()
+            .map(|(r, color)| (r.clone(), HighlightStyle { color: Some(*color), ..Default::default() }))
+            .collect();
+        self.selectable_styled(key, text, &styles, cx)
+    }
+
+    /// The same, with some ranges drawn in their own style.
+    pub fn selectable_styled(
+        &self,
+        key: impl Into<String>,
+        text: impl Into<SharedString>,
+        tints: &[(Range<usize>, HighlightStyle)],
         cx: &Context<Self>,
     ) -> Stateful<gpui::Div> {
         let (key, text): (String, SharedString) = (key.into(), text.into());
@@ -179,6 +199,7 @@ mod tests {
     fn a_selection_splits_a_tinted_run() {
         let ink = gpui::red();
         let wash = gpui::blue();
+        let ink = HighlightStyle { color: Some(ink), ..Default::default() };
         let made = highlights(10, &[(0..6, ink)], Some(4..8), wash);
         let spans: Vec<_> =
             made.iter().map(|(r, h)| (r.clone(), h.color.is_some(), h.background_color.is_some())).collect();

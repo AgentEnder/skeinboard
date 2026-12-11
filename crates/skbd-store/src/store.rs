@@ -221,9 +221,15 @@ impl Store {
         let stale = self.file_path(id, !archived);
         let next = render(front, body);
 
-        let changed = std::fs::read_to_string(&target).map_or(true, |had| had != next);
+        let in_place = std::fs::read_to_string(&target).ok();
+        let changed = in_place.as_deref() != Some(next.as_str());
+        // A record moving between live and archived was last written where it is leaving.
+        let had = in_place.or_else(|| std::fs::read_to_string(&stale).ok());
         if changed {
             std::fs::write(&target, &next)?;
+            // What this write changed goes on the task's timeline.
+            let was = had.as_deref().and_then(|had| parse(had).front);
+            crate::timeline::note(&self.dir, id, &now(), &crate::timeline::changes(was.as_ref(), front));
         }
         if stale.exists() {
             std::fs::remove_file(&stale)?;
@@ -751,6 +757,35 @@ pub fn note_addressing(front: &mut Front, at: &str) {
     }
 }
 
+/// True while a review loop owes the task its next step. Work and a fix are
+/// each followed by a review, and a review that asked for changes by a fix.
+/// A loop waiting on its reviewer's verdict owes nothing.
+fn loop_owes(front: &Front) -> bool {
+    let Some(active) = front.r#loop.as_ref() else { return false };
+    let from = ["pr-open", "triaged"].contains(&front.status.as_str());
+    let pr = front.open_prs().find(|r| !r.theirs).or_else(|| front.open_prs().find(|r| !r.read_only));
+    let (true, None, Some(pr)) = (from, &front.request, pr) else { return false };
+    if active.last.as_deref() != Some("review") {
+        return true;
+    }
+    let (sent, review) = (time(active.sent_at.as_deref()), front.reviews.get(&pr.r#ref));
+    review.is_some_and(|v| v.verdict == "changes-needed" && sent != 0 && time(v.at.as_deref()) >= sent)
+}
+
+/// True when a review loop sent a review and the reviewer stopped without a
+/// verdict. A review in progress keeps its task `running`, so a task that is
+/// back to waiting with no verdict since the review was sent has lost it.
+pub fn review_lost(front: &Front) -> bool {
+    let Some(active) = front.r#loop.as_ref() else { return false };
+    let waiting = ["pr-open", "triaged"].contains(&front.status.as_str()) && front.request.is_none();
+    if !waiting || active.last.as_deref() != Some("review") {
+        return false;
+    }
+    let sent = time(active.sent_at.as_deref());
+    let answered = |r: &Ref| front.reviews.get(&r.r#ref).is_some_and(|v| time(v.at.as_deref()) >= sent);
+    sent != 0 && !front.open_prs().any(answered)
+}
+
 /// Which column a task belongs in.
 ///
 /// `mine` is the only lane that is a to-do list. The split matters because a PR
@@ -764,7 +799,8 @@ pub fn lane_of(front: Option<&Front>, stack: &Stack) -> &'static str {
     if is_terminal(&front.status) {
         return "done";
     }
-    let stopped = front.status == "needs-input" || front.status == "failed";
+    // A failure on a task with nothing left open is over with the work.
+    let stopped = front.status == "needs-input" || (front.status == "failed" && !settled(front));
     // An agent that stopped to ask outranks a hold. Nothing else does.
     if !stopped && hold_of(front).is_some() {
         return "community";
@@ -780,6 +816,14 @@ pub fn lane_of(front: Option<&Front>, stack: &Stack) -> &'static str {
     // `reproduced` is a worker's midpoint: it has seen the bug and is on the fix.
     if ["running", "queued", "reproduced"].contains(&front.status.as_str()) {
         return "active";
+    }
+    // A loop about to send its agent a review or a fix is work in motion too,
+    // before that agent has started.
+    if loop_owes(front) {
+        return "active";
+    }
+    if review_lost(front) {
+        return "mine";
     }
     if !verdicts_owed(front).is_empty() {
         return "mine";
@@ -1086,6 +1130,9 @@ pub fn reasons_of(front: Option<&Front>, stack: &Stack, beyond_rows: bool) -> Ve
         out.push(format!("held: waiting on the community{note}"));
     } else if front.hold.is_some() {
         out.push("the hold lapsed: the branch moved".to_string());
+    }
+    if review_lost(front) {
+        out.push("its review stopped without a verdict: review it again or stop the loop".to_string());
     }
     for (r, verdict) in verdicts_owed(front) {
         let found = if verdict == "passed" { "passed" } else { "found changes needed" };

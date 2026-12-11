@@ -205,8 +205,9 @@ fn a_sweep_makes_one_task_of_an_issue_and_the_pr_that_closes_it() {
     assert_eq!(said.items[0].author.as_deref(), Some("ada"));
 
     let calls = fx.calls();
-    assert!(calls.contains("-F issues=assignee:@me is:issue is:open -F prs=author:@me is:pr is:open"));
-    assert!(calls.contains("-F n=100"));
+    for search in ["assignee:@me is:issue is:open", "author:@me is:pr is:open", "assignee:@me is:pr is:open"] {
+        assert!(calls.contains(&format!("-f q={search} -F n=25")), "each search is its own call: {search}");
+    }
     assert!(calls.contains("rateLimit { cost remaining limit resetAt }"), "the sweep is priced");
 
     let kept = rate::read(&fx.env.store).unwrap();
@@ -478,4 +479,23 @@ fn a_task_with_nothing_to_ask_about_says_so() {
     fx.keep(Front { adhoc: true, ..task("t-adhoc", "triaged", "2026-01-01", vec![]) }, "");
     let out = fx.run(&["--task", "t-adhoc", "--no-linear"]);
     assert_eq!(out.stdout, "t-adhoc holds nothing to refetch\n  ! linear skipped (--no-linear)\n");
+}
+
+#[test]
+fn a_sweep_reads_each_search_a_page_at_a_time() {
+    let page = |prs: Vec<Value>, next: Option<&str>| {
+        Answer::Prints(json!({ "data": {
+            "viewer": { "login": "me" },
+            "prs": { "pageInfo": { "hasNextPage": next.is_some(), "endCursor": next }, "nodes": prs },
+        } }))
+    };
+    let fx = fixture(&[
+        ("after=c1", page(vec![pr_node(3, "me", None)], None)),
+        ("prs: search", page(vec![pr_node(2, "me", None)], Some("c1"))),
+    ]);
+    assert_eq!(fx.run(&[]).code, 0);
+    let held: Vec<String> =
+        fx.env.store.list(false).iter().flat_map(|rec| rec.front.clone().unwrap().ref_keys()).collect();
+    assert!(held.contains(&"github:o/r#2".to_string()) && held.contains(&"github:o/r#3".to_string()), "{held:?}");
+    assert_eq!(fx.calls().matches("prs: search").count(), 2, "the second page is asked for by its cursor");
 }

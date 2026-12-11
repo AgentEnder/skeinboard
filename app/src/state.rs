@@ -2,45 +2,71 @@
 //!
 //! None of this touches the window, so it can be tested on its own.
 
-use crate::derive::epoch_of;
-use crate::model::{Board, COLUMNS, Task};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PriorityFilter {
-    #[default]
-    Any,
-    Urgent,
-    High,
-    Medium,
-    Set,
-    Unset,
+use crate::derive::epoch_of;
+use crate::model::{Board, COLUMNS, Ref, Task};
+
+/// One way to slice the board. A task carries some values in each, or none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Facet {
+    Org,
+    Repo,
+    Team,
+    Priority,
+    Project,
+    Label,
 }
 
-impl PriorityFilter {
-    pub const ALL: [Self; 6] = [Self::Any, Self::Urgent, Self::High, Self::Medium, Self::Set, Self::Unset];
+impl Facet {
+    pub const ALL: [Self; 6] = [Self::Org, Self::Repo, Self::Team, Self::Priority, Self::Project, Self::Label];
 
-    pub fn label(self) -> &'static str {
+    /// Its name in the settings file and in selectors.
+    pub fn key(self) -> &'static str {
         match self {
-            Self::Any => "any priority",
-            Self::Urgent => "urgent",
-            Self::High => "high and up",
-            Self::Medium => "medium and up",
-            Self::Set => "has a priority",
-            Self::Unset => "no priority",
+            Self::Org => "org",
+            Self::Repo => "repo",
+            Self::Team => "team",
+            Self::Priority => "priority",
+            Self::Project => "project",
+            Self::Label => "label",
         }
     }
 
-    pub fn passes(self, t: &Task) -> bool {
-        let rank = t.priority.as_ref().map(|p| p.rank);
-        let ceiling = match self {
-            Self::Any => return true,
-            Self::Unset => return rank.is_none(),
-            Self::Urgent => 1,
-            Self::High => 2,
-            Self::Medium => 3,
-            Self::Set => 4,
+    /// What the empty value is called, in the facets that give a task without a value one.
+    fn none(self) -> Option<&'static str> {
+        match self {
+            Self::Priority => Some("no priority"),
+            Self::Project => Some("no project"),
+            Self::Label => Some("no label"),
+            Self::Org | Self::Repo | Self::Team => None,
+        }
+    }
+
+    /// A value as a row shows it.
+    pub fn name(self, value: &str) -> &str {
+        if value.is_empty() { self.none().unwrap_or_default() } else { value }
+    }
+
+    /// A task's values, each once. Priority, project and label give a task
+    /// with none the empty value, so it can be hidden too.
+    pub fn values(self, t: &Task) -> Vec<String> {
+        let refs = || t.issues.iter().chain(&t.prs);
+        let mut found: Vec<String> = match self {
+            Self::Org => refs().filter_map(Ref::repo).filter_map(|r| r.split_once('/')).map(|r| r.0.into()).collect(),
+            Self::Repo => refs().filter_map(Ref::repo).map(str::to_string).collect(),
+            Self::Team => refs().filter_map(Ref::team).map(str::to_string).collect(),
+            Self::Priority => t.priority.iter().map(|p| p.name.clone()).collect(),
+            Self::Project => t.projects.clone(),
+            Self::Label => t.labels.clone(),
         };
-        rank.is_some_and(|r| r <= ceiling)
+        if found.is_empty() && self.none().is_some() {
+            found.push(String::new());
+        }
+        found.sort();
+        found.dedup();
+        found
     }
 }
 
@@ -91,7 +117,8 @@ impl Sort {
 #[derive(Debug, Clone, Default)]
 pub struct Filters {
     pub text: String,
-    pub priority: PriorityFilter,
+    /// The values turned off, by facet. A facet with nothing off has no entry.
+    pub hidden: BTreeMap<Facet, BTreeSet<String>>,
     pub own_prs: bool,
     pub sort: Sort,
 }
@@ -110,11 +137,73 @@ fn haystack(t: &Task) -> String {
 }
 
 impl Filters {
+    /// Whether a task is shown.
+    ///
+    /// The text must match. Then each facet is asked in turn, and every one
+    /// must pass. A facet passes a task when any of the task's values in it
+    /// is on, and also when the task has no value in it. So a task with only
+    /// a Linear ticket passes the repository facet whatever is off there.
+    /// What is stored is what is off, so a value first seen after a sweep is on.
     pub fn keeps(&self, t: &Task) -> bool {
         let q = self.text.trim().to_lowercase();
         (q.is_empty() || haystack(t).contains(&q))
-            && self.priority.passes(t)
+            && self.hidden.iter().all(|(facet, off)| {
+                let values = facet.values(t);
+                values.is_empty() || values.iter().any(|v| !off.contains(v))
+            })
             && (!self.own_prs || t.prs.iter().any(|r| !r.theirs))
+    }
+
+    pub fn is_off(&self, facet: Facet, value: &str) -> bool {
+        self.hidden.get(&facet).is_some_and(|off| off.contains(value))
+    }
+
+    pub fn toggle(&mut self, facet: Facet, value: &str) {
+        let off = self.hidden.entry(facet).or_default();
+        if !off.remove(value) {
+            off.insert(value.to_string());
+        }
+        self.hidden.retain(|_, off| !off.is_empty());
+    }
+
+    /// Turn off exactly these values of a facet. None of them turns the whole facet on.
+    pub fn hide(&mut self, facet: Facet, values: impl IntoIterator<Item = String>) {
+        self.hidden.insert(facet, values.into_iter().collect());
+        self.hidden.retain(|_, off| !off.is_empty());
+    }
+
+    /// Leave one value of a facet on and turn every other one off.
+    pub fn only(&mut self, board: &Board, facet: Facet, value: &str) {
+        let others = self.tally(board, facet).into_iter().map(|row| row.0).filter(|v| v != value);
+        self.hide(facet, others.collect::<Vec<_>>());
+    }
+
+    /// How many values are off, over every facet.
+    pub fn off(&self) -> usize {
+        self.hidden.values().map(BTreeSet::len).sum()
+    }
+
+    /// A facet's values with how many tasks carry each, done ones included.
+    /// The most common comes first, priorities go by rank, and the empty
+    /// value is last. A value that is off stays listed when no task has it.
+    pub fn tally(&self, board: &Board, facet: Facet) -> Vec<(String, usize)> {
+        let mut counts: BTreeMap<String, usize> =
+            self.hidden.get(&facet).into_iter().flatten().map(|v| (v.clone(), 0)).collect();
+        let mut ranks: HashMap<&str, u8> = HashMap::new();
+        for t in COLUMNS.iter().chain(&["done"]).flat_map(|lane| board.lane(lane)) {
+            for value in facet.values(t) {
+                *counts.entry(value).or_default() += 1;
+            }
+            if let Some(p) = &t.priority {
+                ranks.insert(&p.name, p.rank);
+            }
+        }
+        let mut rows: Vec<(String, usize)> = counts.into_iter().collect();
+        rows.sort_by_key(|(value, count)| {
+            let rank = if facet == Facet::Priority { ranks.get(value.as_str()).copied().unwrap_or(u8::MAX) } else { 0 };
+            (value.is_empty(), rank, Reverse(*count), value.clone())
+        });
+        rows
     }
 
     /// One column's cards, filtered and in the chosen order.
@@ -171,12 +260,117 @@ mod tests {
         b
     }
 
+    fn on(provider: &str, label: &str) -> Ref {
+        Ref { provider: provider.into(), label: label.into(), theirs: true, ..Ref::default() }
+    }
+
+    /// A task with these refs, and a priority when a rank is given.
+    fn held(id: &str, refs: &[(&str, &str)], rank: Option<u8>) -> Task {
+        let names = ["urgent", "high", "medium", "low"];
+        Task {
+            id: id.into(),
+            priority: rank.map(|rank| Priority { rank, name: names[usize::from(rank) - 1].into() }),
+            issues: refs.iter().map(|(provider, label)| on(provider, label)).collect(),
+            ..Task::default()
+        }
+    }
+
     #[test]
-    fn priority_filters_use_the_rank_as_a_ceiling() {
-        let (urgent, low, none) = (task("a", Some(1), None), task("b", Some(4), None), task("c", None, None));
-        assert!(PriorityFilter::High.passes(&urgent) && !PriorityFilter::High.passes(&low));
-        assert!(PriorityFilter::Set.passes(&low) && !PriorityFilter::Set.passes(&none));
-        assert!(PriorityFilter::Unset.passes(&none) && !PriorityFilter::Unset.passes(&urgent));
+    fn a_task_has_the_values_of_its_refs_and_of_its_record() {
+        let mut t = held("t", &[("github", "nrwl/nx#1"), ("github", "nrwl/nx#2"), ("linear", "NXC-9")], Some(2));
+        t.prs = vec![on("github", "nrwl/ocean#7"), on("github", "me/dotfiles#3")];
+        t.labels = vec!["bug".into()];
+        assert_eq!(Facet::Org.values(&t), ["me", "nrwl"]);
+        assert_eq!(Facet::Repo.values(&t), ["me/dotfiles", "nrwl/nx", "nrwl/ocean"]);
+        assert_eq!(Facet::Team.values(&t), ["NXC"]);
+        assert_eq!(Facet::Priority.values(&t), ["high"]);
+        assert_eq!(Facet::Label.values(&t), ["bug"]);
+        assert_eq!(Facet::Project.values(&t), [""], "no project is a value of its own");
+
+        let bare = Task::default();
+        assert!(Facet::Org.values(&bare).is_empty() && Facet::Repo.values(&bare).is_empty());
+        assert!(Facet::Team.values(&bare).is_empty());
+        assert_eq!(
+            (Facet::Priority.values(&bare), Facet::Label.values(&bare)),
+            (vec![String::new()], vec![String::new()])
+        );
+        assert_eq!((Facet::Label.name(""), Facet::Label.name("bug")), ("no label", "bug"));
+    }
+
+    #[test]
+    fn a_tally_counts_tasks_and_keeps_what_is_off() {
+        let mut b = board(vec![
+            held("a", &[("github", "nrwl/nx#1")], Some(4)),
+            held("b", &[("github", "nrwl/nx#2"), ("github", "nrwl/nx#3")], Some(1)),
+            held("c", &[("github", "acme/app#1")], None),
+        ]);
+        b.groups.insert("done".into(), vec![held("d", &[("linear", "NXC-1")], Some(1))]);
+        let mut f = Filters::default();
+        let row = |value: &str, count: usize| (value.to_string(), count);
+        assert_eq!(f.tally(&b, Facet::Org), [row("nrwl", 2), row("acme", 1)], "a task counts once per value");
+        assert_eq!(f.tally(&b, Facet::Repo), [row("nrwl/nx", 2), row("acme/app", 1)]);
+        assert_eq!(f.tally(&b, Facet::Team), [row("NXC", 1)], "done tasks count");
+        assert_eq!(f.tally(&b, Facet::Priority), [row("urgent", 2), row("low", 1), row("", 1)]);
+        assert!(f.tally(&Board::default(), Facet::Org).is_empty());
+
+        f.toggle(Facet::Org, "gone");
+        assert_eq!(f.tally(&b, Facet::Org), [row("nrwl", 2), row("acme", 1), row("gone", 0)]);
+    }
+
+    #[test]
+    fn a_facet_passes_a_task_with_any_value_on_or_with_none_and_the_facets_all_have_to_pass() {
+        let b = board(vec![
+            held("nx", &[("github", "nrwl/nx#1")], Some(1)),
+            held("both", &[("github", "nrwl/nx#2"), ("github", "acme/app#2")], None),
+            held("app", &[("github", "acme/app#1")], Some(1)),
+            held("ticket", &[("linear", "NXC-1")], None),
+        ]);
+        let ids = |f: &Filters| f.lane(&b, "mine").iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+        let mut f = Filters::default();
+        assert_eq!(ids(&f).len(), 4);
+
+        // One value on is enough, and a task with no repository is not judged by them.
+        f.toggle(Facet::Repo, "acme/app");
+        assert_eq!(ids(&f), ["nx", "both", "ticket"]);
+        assert!(f.is_off(Facet::Repo, "acme/app") && !f.is_off(Facet::Repo, "nrwl/nx"));
+        f.toggle(Facet::Repo, "nrwl/nx");
+        assert_eq!(ids(&f), ["ticket"]);
+        assert_eq!(f.off(), 2);
+
+        // An organization that is off hides its repositories' tasks, whatever the repositories say.
+        f.hide(Facet::Repo, []);
+        f.toggle(Facet::Org, "nrwl");
+        assert_eq!(ids(&f), ["both", "app", "ticket"]);
+
+        // Every facet has to pass.
+        f.toggle(Facet::Priority, "");
+        assert_eq!(ids(&f), ["app"]);
+        f.toggle(Facet::Priority, "");
+        f.toggle(Facet::Team, "NXC");
+        assert_eq!(ids(&f), ["both", "app"]);
+
+        // A value nobody has turned off is on, so a new one shows.
+        let fresh = held("new", &[("github", "fresh/repo#1")], None);
+        assert!(f.keeps(&fresh));
+
+        f.toggle(Facet::Org, "nrwl");
+        f.toggle(Facet::Team, "NXC");
+        assert!(f.hidden.is_empty() && f.off() == 0, "a facet with nothing off leaves no entry behind");
+    }
+
+    #[test]
+    fn only_leaves_one_value_of_a_facet_on() {
+        let b = board(vec![
+            held("nx", &[("github", "nrwl/nx#1")], None),
+            held("app", &[("github", "acme/app#1")], None),
+            held("lib", &[("github", "acme/lib#1")], None),
+        ]);
+        let mut f = Filters::default();
+        f.toggle(Facet::Repo, "acme/app");
+        f.only(&b, Facet::Repo, "acme/app");
+        let ids: Vec<_> = f.lane(&b, "mine").iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["app"]);
+        assert_eq!(f.off(), 2);
     }
 
     #[test]
@@ -191,7 +385,7 @@ mod tests {
         assert_eq!(ids(&f).len(), 3);
         f.own_prs = true;
         assert_eq!(ids(&f), ["t-1", "t-3"]);
-        f.priority = PriorityFilter::Urgent;
+        f.toggle(Facet::Priority, "");
         assert_eq!(ids(&f), ["t-1"]);
         f.text = "  TITLE OF T-2 ".into();
         assert!(ids(&f).is_empty());

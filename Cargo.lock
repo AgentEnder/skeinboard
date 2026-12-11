@@ -5693,6 +5693,8 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
+ "block",
+ "chrono",
  "core-foundation 0.10.0",
  "core-video",
  "futures",

@@ -78,12 +78,11 @@ pub fn ci_of(rollup: &Value) -> Ci {
 }
 
 /// Open issues assigned to you, open PRs you wrote and open PRs assigned to you.
-pub const GH_QUERY: &str = r#"
-query($issues: String!, $prs: String!, $assigned: String!, $n: Int!) {
-  viewer { login }
-  issues: search(query: $issues, type: ISSUE, first: $n) {
-    nodes {
-      ... on Issue {
+/// What each of the sweep's three searches asks of the items it finds.
+const SWEEP_PARTS: [(&str, &str); 3] = [
+    (
+        "issues",
+        r#"... on Issue {
         url title state updatedAt
         assignees(first: 10) { nodes { login } }
         repository { nameWithOwner }
@@ -91,26 +90,39 @@ query($issues: String!, $prs: String!, $assigned: String!, $n: Int!) {
         closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {
           nodes { ...Pr }
         }
-      }
-    }
-  }
-  prs: search(query: $prs, type: ISSUE, first: $n) {
-    nodes {
-      ... on PullRequest {
+      }"#,
+    ),
+    ("prs", OWN_PR),
+    ("assigned", OWN_PR),
+];
+
+const OWN_PR: &str = r#"... on PullRequest {
         ...Pr
         closingIssuesReferences(first: 20) { nodes { url } }
-      }
-    }
-  }
-  assigned: search(query: $assigned, type: ISSUE, first: $n) {
-    nodes {
-      ... on PullRequest {
-        ...Pr
-        closingIssuesReferences(first: 20) { nodes { url } }
-      }
-    }
-  }
+      }"#;
+
+/// How many items one call of the sweep asks for. GitHub answers a heavier
+/// page with a 502 often enough to fail whole sweeps.
+const SWEEP_PAGE: i64 = 25;
+
+/// One page of one of the sweep's searches.
+fn sweep_query(name: &str, fields: &str) -> String {
+    format!(
+        r#"
+query($q: String!, $n: Int!, $after: String) {{
+  viewer {{ login }}
+  {name}: search(query: $q, type: ISSUE, first: $n, after: $after) {{
+    pageInfo {{ hasNextPage endCursor }}
+    nodes {{
+      {fields}
+    }}
+  }}
+}}
+{PR_FRAGMENT}"#
+    )
 }
+
+const PR_FRAGMENT: &str = r#"
 fragment Pr on PullRequest {
   url title state isDraft updatedAt mergedAt
   mergeable mergeStateStatus reviewDecision headRefName baseRefName
@@ -133,7 +145,7 @@ fragment Pr on PullRequest {
 }"#;
 
 fn pr_fragment() -> &'static str {
-    &GH_QUERY[GH_QUERY.find("fragment Pr").unwrap_or(0)..]
+    PR_FRAGMENT
 }
 
 /// When changes were asked for, by whom, and whether the branch moved since.
@@ -672,23 +684,57 @@ pub fn fetch_refs<S: AsRef<str>>(gh: &mut Gh, what: &str, refs: &[S]) -> Result<
     Ok(found)
 }
 
-/// The sweep asks for everything open that is yours in one query.
+/// The sweep asks for everything open that is yours: issues assigned to you,
+/// PRs you opened and PRs assigned to you. Each is its own search, read a
+/// page at a time up to `limit` items, so no single call is heavy.
 pub fn scan_github(gh: &mut Gh, org: Option<&str>, limit: i64) -> Result<Scanned> {
     let scope = org.filter(|o| !o.is_empty()).map(|o| format!(" org:{o}")).unwrap_or_default();
-    let args = [
-        "-f".to_string(),
-        format!("query={GH_QUERY}"),
-        "-F".to_string(),
-        format!("issues=assignee:@me is:issue is:open{scope}"),
-        "-F".to_string(),
-        format!("prs=author:@me is:pr is:open{scope}"),
-        "-F".to_string(),
-        format!("assigned=assignee:@me is:pr is:open{scope}"),
-        "-F".to_string(),
-        format!("n={limit}"),
-    ];
-    let answer = gh.graphql("github sweep", &args)?;
-    Ok(parse_github(&answer["data"]))
+    let searches = ["assignee:@me is:issue is:open", "author:@me is:pr is:open", "assignee:@me is:pr is:open"];
+    let mut all = Map::new();
+    for ((name, fields), search) in SWEEP_PARTS.iter().zip(searches) {
+        let query = sweep_query(name, fields);
+        let (mut after, mut asked) = (None::<String>, 0);
+        while asked < limit {
+            let n = SWEEP_PAGE.min(limit - asked);
+            let mut args = vec![
+                "-f".to_string(),
+                format!("query={query}"),
+                "-f".to_string(),
+                format!("q={search}{scope}"),
+                "-F".to_string(),
+                format!("n={n}"),
+            ];
+            if let Some(cursor) = &after {
+                args.extend(["-f".to_string(), format!("after={cursor}")]);
+            }
+            let answer = gh.graphql("github sweep", &args)?;
+            keep_page(&mut all, &answer["data"]);
+            let page = &answer["data"][*name]["pageInfo"];
+            asked += n;
+            after = page["endCursor"].as_str().filter(|_| page["hasNextPage"] == true).map(str::to_string);
+            if after.is_none() {
+                break;
+            }
+        }
+    }
+    Ok(parse_github(&Value::Object(all)))
+}
+
+/// Add one page's items to what the sweep has read so far.
+fn keep_page(all: &mut Map<String, Value>, data: &Value) {
+    for (key, value) in data.as_object().into_iter().flatten() {
+        if key == "viewer" {
+            all.insert(key.clone(), value.clone());
+            continue;
+        }
+        let nodes = list(&value["nodes"]).to_vec();
+        match all.get_mut(key).and_then(|had| had["nodes"].as_array_mut()) {
+            Some(had) => had.extend(nodes),
+            None => {
+                all.insert(key.clone(), json!({ "nodes": nodes }));
+            }
+        }
+    }
 }
 
 #[cfg(test)]

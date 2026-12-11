@@ -63,6 +63,12 @@ pub fn clock(epoch: i64) -> String {
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}Z", secs / 3600, secs % 3600 / 60, secs % 60)
 }
 
+/// A stamp in the time of this machine: `Dec 21 2026, 2:00 PM`.
+pub fn local(iso: &str) -> String {
+    let Some(at) = epoch_of(iso).and_then(|at| chrono::DateTime::from_timestamp(at, 0)) else { return String::new() };
+    at.with_timezone(&chrono::Local).format("%b %-d %Y, %-I:%M %p").to_string()
+}
+
 /// `now`, `12m`, `3h`, `5d`.
 pub fn rel(iso: Option<&str>, now: i64) -> String {
     iso.and_then(epoch_of).map_or_else(String::new, |at| rel_secs(now - at))
@@ -224,6 +230,13 @@ pub fn priority_glyph(rank: u8) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stamp_reads_as_a_date_and_a_time_of_day() {
+        let said = local("2026-12-21T19:00:00.000Z");
+        assert!(said.contains("2026, ") && (said.ends_with("AM") || said.ends_with("PM")), "{said}");
+        assert_eq!(local("yesterday"), "");
+    }
 
     #[test]
     fn a_column_keeps_its_place_when_its_cards_change() {

@@ -140,7 +140,7 @@ pub fn themes() -> Result<Vec<Pack>> {
 }
 
 /// Where the store is, read from the settings now, as the CLI reads it.
-fn store_dir() -> PathBuf {
+pub fn store_dir() -> PathBuf {
     skbd_config::config::store_dir()
 }
 

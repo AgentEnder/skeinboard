@@ -93,7 +93,7 @@ pub fn tip(
     move |_, cx| cx.new(|_| Tip { text: text.clone(), panel, line, ink }).into()
 }
 
-pub const KEYS: [(&str, &str); 25] = [
+pub const KEYS: [(&str, &str); 27] = [
     ("j k", "move down / up the column"),
     ("h l", "move between columns"),
     ("1 \u{2013} 6", "jump to a column"),
@@ -104,21 +104,23 @@ pub const KEYS: [(&str, &str); 25] = [
     ("\u{2318}J", "open the terminal of the agent that most needs a look"),
     ("c", "copy the task id"),
     ("right-click", "a card's menu: open, refetch, work, rebase, mark"),
-    ("/", "filter; esc clears"),
-    ("p", "open the priority filter"),
+    ("/", "search the cards by text; esc clears"),
+    ("F", "open the filter menu: organizations, repositories, teams and more"),
     ("a", "only tasks with a PR you authored"),
     ("g", "scan GitHub and Linear now"),
     ("r", "reload from disk"),
     ("d", "show what is done"),
     ("t", "another game"),
     ("m", "sound and music on / off"),
+    ("i", "the inbox: every task as a thread, or back to the board"),
     ("v", "backdrop on / off"),
     ("o", "order: smart, last update, last commit, priority"),
     ("s", "draft a Slack message asking for review"),
     ("R", "review a pull request: paste its link"),
     ("n", "start a new task with no issue or ticket behind it"),
     ("?", "this"),
-    ("esc", "close whatever is open"),
+    ("esc", "close whatever is open, a terminal tab too"),
+    ("\u{21e7}esc", "send escape to the program in a terminal"),
 ];
 
 impl BoardView {

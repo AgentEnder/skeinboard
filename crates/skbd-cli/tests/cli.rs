@@ -913,6 +913,103 @@ fn checkout_with_a_pr(s: &Sandbox) -> (PathBuf, String) {
     (nx, head)
 }
 
+/// A checkout of a second repo, `ai-agents-config`, beside the first.
+fn second_checkout(s: &Sandbox) {
+    let other = s.path("repos").join("ai-agents-config");
+    std::fs::create_dir_all(&other).unwrap();
+    git(&other, &["init", "-q", "-b", "main"]);
+    std::fs::write(other.join("readme.md"), "config").unwrap();
+    git(&other, &["add", "."]);
+    git(&other, &["commit", "-q", "-m", "init"]);
+    let origin = s.path("other-origin.git");
+    git(&other, &["clone", "-q", "--bare", ".", &origin.to_string_lossy()]);
+    git(&other, &["remote", "add", "origin", &origin.to_string_lossy()]);
+    git(&other, &["fetch", "-q", "origin"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn work_on_a_ticket_starts_in_a_worktree_of_each_repo_picked() {
+    let s = Sandbox::new();
+    checkout_with_a_pr(&s);
+    second_checkout(&s);
+    let repos = s.path("repos").to_string_lossy().into_owned();
+    let log = s.path("herdr-calls.log");
+    let herdr = fake_herdr(&s, &log);
+    let run = |args: &[&str]| s.run(&[("SKBD_REPOS_DIR", &repos), ("SKBD_HERDR_BIN", &herdr)], args);
+    s.work(&["new", TICKET, "--title", "a ticket in two repos"]);
+    let id = "t-nxc-4730";
+
+    let refused = run(&["spawn", id, "--action", "ask", "--say", "hm", "--repos", "nrwl/nx"]);
+    assert!(refused.code != 0 && refused.err.contains("--repos is for starting work"), "{}", refused.err);
+    let bad = run(&["spawn", id, "--repos", "nope"]);
+    assert!(bad.code != 0 && bad.err.contains("is not owner/repo"), "{}", bad.err);
+
+    let started = run(&["spawn", id, "--repos", "nrwl/nx,nrwl/ai-agents-config", "--say", "keep the diff small"]);
+    assert_eq!(started.code, 0, "{}", started.err);
+    let trees = s.json(&["worktree", "list"]);
+    let rows = trees.as_array().unwrap();
+    let of = |at: usize, key: &str| rows[at][key].as_str().unwrap_or_default().to_string();
+    assert_eq!(rows.len(), 2, "one worktree for each repo picked: {trees}");
+    assert_eq!((of(0, "repo"), of(1, "repo")), ("nrwl/nx".to_string(), "nrwl/ai-agents-config".to_string()));
+    assert_eq!((of(0, "branch"), of(1, "branch")), ("skbd/nxc-4730".to_string(), "skbd/nxc-4730".to_string()));
+    assert!(
+        logged(&log).contains(&format!("--cwd {}", of(0, "path"))),
+        "its agent starts in the first: {}",
+        logged(&log)
+    );
+    let brief = s.read(&s.store().join("briefs").join(format!("{id}.md")));
+    assert!(
+        brief.contains("A worktree on the branch skbd/nxc-4730 is ready")
+            && brief.contains(&of(1, "path"))
+            && !brief.contains("Work out which repo it belongs in"),
+        "{brief}"
+    );
+    let said = brief.find("# Instructions for this task").map(|at| &brief[at..]);
+    assert!(said.is_some_and(|said| said.contains("keep the diff small")), "what was typed is in the brief: {brief}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_gets_a_worktree_in_another_repo_its_fix_needs() {
+    let s = Sandbox::new();
+    checkout_with_a_pr(&s);
+    second_checkout(&s);
+    let repos = s.path("repos").to_string_lossy().into_owned();
+    let run = |args: &[&str]| s.run(&[("SKBD_REPOS_DIR", &repos)], args);
+    let id = "t-nrwl-nx-7";
+    s.work(&["new", "https://github.com/nrwl/nx/pull/7", "--title", "a fix in two repos"]);
+    s.edit(id, |text| text.replace("- ref: github:nrwl/nx#7", "- ref: github:nrwl/nx#7\n  theirs: true"));
+    let own = run(&["worktree", id]).out;
+
+    let at = s.store().join("worktrees").join("ai-agents-config").join("skbd-nrwl-nx-7");
+    let dry = run(&["worktree", id, "--repo", "nrwl/ai-agents-config", "--dry-run"]);
+    assert!(
+        dry.out.contains(&at.to_string_lossy().into_owned()) && !at.exists(),
+        "a dry run makes nothing: {}",
+        dry.out
+    );
+    let made = run(&["worktree", id, "--repo", "nrwl/ai-agents-config"]);
+    assert_eq!((made.code, made.out.as_str()), (0, &*at.to_string_lossy()), "{}", made.err);
+    assert_eq!(git(&at, &["rev-parse", "--abbrev-ref", "HEAD"]), "skbd/nrwl-nx-7", "on a branch of the task's name");
+    assert_eq!(
+        s.json(&["worktree", "list"]),
+        json!([
+            { "task": id, "repo": "nrwl/nx", "path": own, "branch": null, "exists": true },
+            { "task": id, "repo": "nrwl/ai-agents-config", "path": at, "branch": "skbd/nrwl-nx-7", "exists": true },
+        ]),
+        "the task records both"
+    );
+    assert_eq!(
+        run(&["worktree", id, "--repo", "nrwl/ai-agents-config"]).out,
+        at.to_string_lossy(),
+        "asked again, the same one"
+    );
+    assert_eq!(run(&["worktree", id]).out, own, "and its own worktree is still its own");
+    let bad = run(&["worktree", id, "--repo", "nope"]);
+    assert!(bad.code != 0 && bad.err.contains("is not owner/repo"), "{}", bad.err);
+}
+
 #[cfg(unix)]
 #[test]
 fn every_job_on_a_task_runs_in_its_one_worktree() {
@@ -948,7 +1045,7 @@ fn every_job_on_a_task_runs_in_its_one_worktree() {
     assert!(!worktree.exists(), "and no worktree is made for it");
     assert_eq!(git(&nx, &["worktree", "list"]).lines().count(), 1);
     assert_eq!(s.show(id)["worktree"], Value::Null, "or recorded");
-    let brief = s.read(&s.store().join("briefs").join(format!("{id}.md")));
+    let brief = s.read(&s.store().join("briefs").join(format!("{id}.review.md")));
     assert!(brief.contains("Do not check it out here") && !brief.contains("already in the task's worktree"), "{brief}");
     s.edit(id, |text| sub(&sub(&text, r"\nagents:\n([- ] .*\n)+", "\n"), r"status: \w+", "status: triaged"));
     std::fs::write(&log, "").unwrap();
@@ -989,7 +1086,11 @@ fn every_job_on_a_task_runs_in_its_one_worktree() {
     assert_eq!(review.code, 0, "{}", review.err);
     assert!(logged(&log).contains(&format!("--cwd {at}")), "its agent starts there: {}", logged(&log));
     assert_eq!(git(&nx, &["worktree", "list"]).lines().count(), 2, "and no second worktree is made");
-    let brief = s.read(&s.store().join("briefs").join(format!("{id}.md")));
+    let brief = s.read(&s.store().join("briefs").join(format!("{id}.review.md")));
+    assert!(
+        !s.read(&s.store().join("briefs").join(format!("{id}.md"))).starts_with("# Review"),
+        "the review's brief leaves the brief of the task's own agent alone"
+    );
     assert!(
         brief.contains("You are already in the task's worktree, at the PR's head")
             && !brief.contains("git worktree add"),
@@ -1543,7 +1644,8 @@ fn agents_are_listed_and_a_broken_record_is_survived() {
             "driver",
             "at",
             "agent",
-            "startedAt"
+            "startedAt",
+            "prs"
         ]
     );
     assert!(s.work(&["agents"]).out.starts_with("gone"), "the text view shows it as gone");
@@ -1815,4 +1917,71 @@ fn records_are_watched_pruned_and_recovered() {
     let mux = s.work(&["mux"]).out;
     assert!(mux.contains("* herdr    not reachable  (SKBD_MUX)"));
     assert_eq!(s.work(&["cleanup"]).out, "no finished task has a worktree or an agent");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_agent_tells_the_agent_on_another_task() {
+    let s = Sandbox::new();
+    let log = s.path("herdr-calls.log");
+    let bin = fake_herdr(&s, &log);
+    let run = |pane: &[(&str, &str)], args: &[&str]| {
+        let mut env = vec![NX, ("SKBD_HERDR_BIN", bin.as_str())];
+        env.extend_from_slice(pane);
+        s.run(&env, args)
+    };
+    for (n, status) in [(1, "running"), (2, "running"), (5, "running")] {
+        with_tab(&s, n, status);
+    }
+    s.work(&["new", "https://github.com/nrwl/nx/issues/41030", "--title", "nobody on it"]);
+    let body = |id: &str| s.show(id)["body"].as_str().unwrap_or_default().to_string();
+
+    // From the lead's pane of one task to the working agent of another.
+    let told = run(IN_PANE_1, &["tell", "41002", "I moved parse() into utils.ts"]);
+    assert_eq!(told.out.trim(), "t-nrwl-nx-41002 told  herdr tab w1:t2", "{}", told.err);
+    let sent = logged(&log);
+    assert!(sent.contains("Message from the agent on task t-nrwl-nx-41001"), "it says who it is from: {sent}");
+    assert!(sent.contains("I moved parse() into utils.ts"));
+    assert!(sent.contains(r#"skbd tell t-nrwl-nx-41001 "...""#), "and how to answer");
+    assert!(body("t-nrwl-nx-41002").contains("I moved parse() into utils.ts"), "the record keeps it");
+
+    // An agent waiting on its person is not typed at, and neither is a task with no agent.
+    std::fs::write(&log, "").unwrap();
+    let waiting = run(IN_PANE_1, &["tell", "41005", "rebase when you can"]);
+    assert!(waiting.out.contains("not told: its agent is waiting on an answer"), "{}", waiting.out);
+    assert!(!logged(&log).contains("rebase when you can"), "nothing was typed into a terminal");
+    assert!(body("t-nrwl-nx-41005").contains("rebase when you can"));
+
+    // A task with no agent gets one to read it. Where none can start, the record still has it.
+    let nowhere = run(IN_PANE_1, &["tell", "41030", "rebase when you can"]);
+    assert!(nowhere.out.contains("not told: no agent is on it, and none could be started"), "{}", nowhere.out);
+    assert!(body("t-nrwl-nx-41030").contains("rebase when you can"));
+    let checkout = s.path("checkout");
+    assert!(Command::new("git").args(["init", "-q"]).arg(&checkout).status().unwrap().success());
+    let mapping = json!({ "nrwl/nx": { "path": checkout.to_string_lossy() } }).to_string();
+    let placed: Vec<(&str, &str)> = IN_PANE_1.iter().copied().chain([("SKBD_CHECKOUTS", mapping.as_str())]).collect();
+    let started = run(&placed, &["tell", "41030", "rebase when you can"]);
+    assert_eq!(
+        started.out.trim(),
+        "t-nrwl-nx-41030 told  herdr tab w1:t9  (an agent was started to read it)",
+        "{}",
+        started.err
+    );
+    let brief = std::fs::read_to_string(s.path("store").join("briefs").join("t-nrwl-nx-41030.md")).unwrap();
+    assert!(brief.contains("No person asked this") && brief.contains("rebase when you can"), "{brief}");
+    assert!(brief.contains(r#"skbd tell t-nrwl-nx-41001 "...""#), "the new agent can answer");
+
+    // A finished task gets no agent.
+    s.work(&["new", "https://github.com/nrwl/nx/issues/41031", "--title", "finished"]);
+    s.work(&["set", "41031", "done"]);
+    assert!(run(&placed, &["tell", "41031", "too late"]).out.contains("not told: the task is finished"));
+
+    // Its own task is refused, and a pane no task holds sends with no return address.
+    assert!(run(IN_PANE_1, &["tell", "41001", "hello"]).err.contains("is your own task"));
+    std::fs::write(&log, "").unwrap();
+    assert_eq!(run(IN_PANE_3, &["tell", "41002", "hello"]).code, 0);
+    let sent = logged(&log);
+    assert!(sent.contains("Message from somebody at a command line") && !sent.contains("skbd tell t-"), "{sent}");
+    assert!(run(IN_PANE_3, &["tell", "41002", "hello", "--from", "41001"]).out.contains("told"));
+    assert!(run(IN_PANE_1, &["tell", "41002"]).err.contains("tell needs"));
 }

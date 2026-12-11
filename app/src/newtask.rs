@@ -95,32 +95,38 @@ impl BoardView {
         .detach();
     }
 
+    /// A repo to pick for a worktree, as a chip that shows whether it is picked.
+    pub fn repo_chip(&self, id: String, label: &str, on: bool) -> gpui::Stateful<gpui::Div> {
+        let p = self.palette;
+        div()
+            .id(SharedString::from(id.clone()))
+            .debug_selector(move || id)
+            .px(px(9.))
+            .py(px(3.))
+            .rounded(px(12.))
+            .border_1()
+            .border_color(if on { p.accent } else { p.line })
+            .bg(if on { mix(p.accent, CLEAR, 0.18) } else { CLEAR })
+            .font_family(MONO)
+            .text_size(px(11.))
+            .text_color(if on { p.accent_lt } else { p.ink_dim })
+            .cursor_pointer()
+            .hover(move |chip| chip.border_color(p.accent))
+            .child(SharedString::from(if on { format!("\u{2713} {label}") } else { label.to_string() }))
+    }
+
     pub fn new_task_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let new = self.creating.as_ref()?;
         let p = self.palette;
         let lines = self.textbox("new-task", &new.draft, |view| view.creating.as_mut().map(|new| &mut new.draft), cx);
         let repos = self.board.repos.iter().map(|repo| {
-            let on = new.repos.contains(repo);
-            let (id, picked) = (format!("new-task-repo-{repo}"), repo.clone());
-            div()
-                .id(SharedString::from(id.clone()))
-                .debug_selector(move || id)
-                .px(px(9.))
-                .py(px(3.))
-                .rounded(px(12.))
-                .border_1()
-                .border_color(if on { p.accent } else { p.line })
-                .bg(if on { mix(p.accent, CLEAR, 0.18) } else { CLEAR })
-                .font_family(MONO)
-                .text_size(px(11.))
-                .text_color(if on { p.accent_lt } else { p.ink_dim })
-                .cursor_pointer()
-                .hover(|chip| chip.border_color(p.accent))
-                .on_click(cx.listener(move |view, _, _, cx| {
+            let picked = repo.clone();
+            self.repo_chip(format!("new-task-repo-{repo}"), repo, new.repos.contains(repo)).on_click(cx.listener(
+                move |view, _, _, cx| {
                     cx.stop_propagation();
                     view.pick_repo(&picked, cx);
-                }))
-                .child(SharedString::from(if on { format!("\u{2713} {repo}") } else { repo.clone() }))
+                },
+            ))
         });
         let note = match (new.busy, new.repos.len(), self.can_spawn) {
             (true, _, _) => "Making the task and its worktrees\u{2026}".to_string(),

@@ -247,6 +247,15 @@ pub fn group_of(key: &str) -> &'static str {
 
 /// The home directory: `HOME` when it is set, else what the system says,
 /// else the current directory.
+/// The `Contents` directory of the app bundle this program runs from, when it
+/// runs from one. An installed copy finds the board and its packs there.
+pub fn bundle_dir() -> Option<PathBuf> {
+    let me = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let contents = me.parent()?.parent()?;
+    let bundled = me.parent()?.ends_with("MacOS") && contents.ends_with("Contents");
+    bundled.then(|| contents.to_path_buf())
+}
+
 pub fn home_dir() -> PathBuf {
     let named = std::env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
     named.or_else(std::env::home_dir).unwrap_or_else(|| PathBuf::from("."))

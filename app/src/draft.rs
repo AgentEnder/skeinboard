@@ -8,10 +8,20 @@ use std::rc::Rc;
 
 use crate::slack::ReviewPr;
 
+/// How a character stands against the text a tracked draft began as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mark {
+    #[default]
+    Kept,
+    Added,
+    Removed,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ch {
     pub c: char,
     pub url: Option<Rc<str>>,
+    pub mark: Mark,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -20,6 +30,9 @@ pub struct Draft {
     pub cursor: usize,
     /// Where a selection began. The selection runs from here to the cursor.
     pub anchor: Option<usize>,
+    /// Edits are kept as suggestions: what is typed is marked as added, and
+    /// what is deleted stays in place, marked as removed.
+    pub tracked: bool,
 }
 
 /// A stretch of one line that is drawn as one piece.
@@ -28,6 +41,7 @@ pub struct Run {
     pub text: String,
     pub url: Option<Rc<str>>,
     pub selected: bool,
+    pub mark: Mark,
     /// Where the run ends in the draft, which is where a click on it puts the cursor.
     pub end: usize,
 }
@@ -87,7 +101,8 @@ impl Draft {
         let was: Vec<char> = crate::slack::default_ask(before).chars().collect();
         let first = self.line_end(0);
         if before != after && self.chars[..first].iter().map(|ch| ch.c).eq(was.iter().copied()) {
-            let ask: Vec<Ch> = crate::slack::default_ask(after).chars().map(|c| Ch { c, url: None }).collect();
+            let ask: Vec<Ch> =
+                crate::slack::default_ask(after).chars().map(|c| Ch { c, url: None, mark: Mark::Kept }).collect();
             self.chars.splice(..first, ask);
         }
         self.anchor = None;
@@ -95,7 +110,7 @@ impl Draft {
     }
 
     fn push(&mut self, text: &str, url: Option<Rc<str>>) {
-        self.chars.extend(text.chars().map(|c| Ch { c, url: url.clone() }));
+        self.chars.extend(text.chars().map(|c| Ch { c, url: url.clone(), mark: Mark::Kept }));
     }
 
     pub fn selection(&self) -> Option<(usize, usize)> {
@@ -107,11 +122,23 @@ impl Draft {
         self.selection().map(|(a, b)| self.chars[a..b].iter().map(|ch| ch.c).collect()).unwrap_or_default()
     }
 
-    fn delete_selection(&mut self) -> bool {
-        let Some((a, b)) = self.selection() else { return false };
-        self.chars.drain(a..b);
+    /// Take out the characters from `a` to `b` and leave the cursor at `a`.
+    /// A tracked draft keeps the ones it began with, marked as removed.
+    fn cut(&mut self, a: usize, b: usize) {
+        if self.tracked {
+            let cut: Vec<Ch> = self.chars.drain(a..b).filter(|ch| ch.mark != Mark::Added).collect();
+            let struck = cut.into_iter().map(|ch| Ch { mark: Mark::Removed, ..ch });
+            self.chars.splice(a..a, struck);
+        } else {
+            self.chars.drain(a..b);
+        }
         self.cursor = a;
         self.anchor = None;
+    }
+
+    fn delete_selection(&mut self) -> bool {
+        let Some((a, b)) = self.selection() else { return false };
+        self.cut(a, b);
         true
     }
 
@@ -119,13 +146,18 @@ impl Draft {
     /// at either end does not.
     pub fn insert(&mut self, text: &str) {
         self.delete_selection();
+        // What is typed goes after what was struck out there.
+        while self.tracked && self.chars.get(self.cursor).is_some_and(|ch| ch.mark == Mark::Removed) {
+            self.cursor += 1;
+        }
         let before = self.cursor.checked_sub(1).and_then(|i| self.chars[i].url.clone());
         let after = self.chars.get(self.cursor).and_then(|ch| ch.url.clone());
         let url = match (before, after) {
             (Some(a), Some(b)) if a == b => Some(a),
             _ => None,
         };
-        let added: Vec<Ch> = text.chars().filter(|c| *c != '\r').map(|c| Ch { c, url: url.clone() }).collect();
+        let mark = if self.tracked { Mark::Added } else { Mark::Kept };
+        let added: Vec<Ch> = text.chars().filter(|c| *c != '\r').map(|c| Ch { c, url: url.clone(), mark }).collect();
         let count = added.len();
         self.chars.splice(self.cursor..self.cursor, added);
         self.cursor += count;
@@ -133,14 +165,22 @@ impl Draft {
 
     pub fn backspace(&mut self) {
         if !self.delete_selection() && self.cursor > 0 {
-            self.cursor -= 1;
-            self.chars.remove(self.cursor);
+            // Text already struck out is stepped over.
+            if self.chars[self.cursor - 1].mark == Mark::Removed {
+                self.cursor -= 1;
+            } else {
+                self.cut(self.cursor - 1, self.cursor);
+            }
         }
     }
 
     pub fn delete(&mut self) {
         if !self.delete_selection() && self.cursor < self.chars.len() {
-            self.chars.remove(self.cursor);
+            let at = self.cursor;
+            let stays = self.tracked && self.chars[at].mark != Mark::Added;
+            self.cut(at, at + 1);
+            // What is struck out stays, so the cursor moves past it.
+            self.cursor = at + usize::from(stays);
         }
     }
 
@@ -233,8 +273,7 @@ impl Draft {
     pub fn delete_word(&mut self) {
         if !self.delete_selection() {
             let from = self.word_edge(self.cursor, false);
-            self.chars.drain(from..self.cursor);
-            self.cursor = from;
+            self.cut(from, self.cursor);
         }
     }
 
@@ -242,8 +281,7 @@ impl Draft {
     pub fn delete_to_line_start(&mut self) {
         if !self.delete_selection() {
             let from = self.line_start(self.cursor);
-            self.chars.drain(from..self.cursor);
-            self.cursor = from;
+            self.cut(from, self.cursor);
         }
     }
 
@@ -297,6 +335,7 @@ impl Draft {
                     let at = start + offset;
                     let joins = runs.last().is_some_and(|run| {
                         run.url == ch.url
+                            && run.mark == ch.mark
                             && run.selected == selected(at)
                             && at != self.cursor
                             && !run.text.ends_with(' ')
@@ -310,6 +349,7 @@ impl Draft {
                             text: ch.c.to_string(),
                             url: ch.url.clone(),
                             selected: selected(at),
+                            mark: ch.mark,
                             end: at + 1,
                         });
                     }

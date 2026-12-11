@@ -7,7 +7,7 @@
 use gpui::{AnyElement, App, ClipboardItem, Context, MouseButton, SharedString, div, prelude::*, px};
 
 use crate::BoardView;
-use crate::draft::Draft;
+use crate::draft::{Draft, Mark};
 use crate::theme::{CLEAR, mix};
 
 /// What a key did to the box.
@@ -127,7 +127,7 @@ impl BoardView {
                 for run in runs {
                     let count = run.text.chars().count();
                     let first = run.end - count;
-                    let (selected, linked) = (run.selected, run.url.is_some());
+                    let (selected, linked, mark) = (run.selected, run.url.is_some(), run.mark);
                     let chars: Vec<AnyElement> = run
                         .text
                         .chars()
@@ -140,6 +140,8 @@ impl BoardView {
                                 .flex_none()
                                 .when(selected, |ch| ch.bg(mix(p.accent, CLEAR, 0.35)))
                                 .when(linked, |ch| ch.text_color(p.review))
+                                .when(mark == Mark::Added, |ch| ch.text_color(p.good).underline())
+                                .when(mark == Mark::Removed, |ch| ch.text_color(p.bad).line_through())
                                 .child(SharedString::from(shown.to_string()))
                                 .on_mouse_down(
                                     MouseButton::Left,

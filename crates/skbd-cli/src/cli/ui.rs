@@ -18,9 +18,15 @@ fn app_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("app")
 }
 
-/// The built app. The bundle comes first, so the board has its own name and
-/// Dock icon. The bare builds are what a plain `cargo build` leaves behind.
+/// The built app. A `skbd` inside a bundle opens that bundle's board, which is
+/// the only one an installed copy has. From a checkout the bundle comes first,
+/// so the board has its own name and Dock icon. The bare builds are what a
+/// plain `cargo build` leaves behind.
 fn built_app() -> Option<PathBuf> {
+    let beside = config::bundle_dir().map(|contents| contents.join("MacOS").join("skeinboard"));
+    if let Some(board) = beside.filter(|bin| bin.exists()) {
+        return Some(board);
+    }
     let target = app_dir().join("target");
     [
         Path::new("Skeinboard.app").join("Contents").join("MacOS").join("skeinboard"),

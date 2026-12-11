@@ -40,6 +40,21 @@ pub struct Surface {
     drawn: Drawn,
     /// The cell the pointer was last over, so movement is reported once a cell.
     pointed: Option<(usize, usize)>,
+    /// The part of a line the wheel has moved that no scroll has used yet.
+    wheel: f32,
+}
+
+/// The whole lines a wheel movement comes to, with what is left over kept in
+/// `carry` for the next one. A trackpad moves a few pixels at a time, so most
+/// of its events are less than a line. A turn the other way starts from nothing.
+fn whole_lines(carry: &mut f32, moved: f32) -> i32 {
+    if *carry * moved < 0. {
+        *carry = 0.;
+    }
+    *carry += moved;
+    let lines = carry.trunc();
+    *carry -= lines;
+    lines as i32
 }
 
 impl Surface {
@@ -50,13 +65,21 @@ impl Surface {
             }
         })
         .detach();
-        Surface { focus: cx.focus_handle(), session: None, palette, drawn: Arc::new(Mutex::new(None)), pointed: None }
+        Surface {
+            focus: cx.focus_handle(),
+            session: None,
+            palette,
+            drawn: Arc::new(Mutex::new(None)),
+            pointed: None,
+            wheel: 0.,
+        }
     }
 
     /// Show a terminal's session, or nothing.
     pub fn show(&mut self, session: Option<Arc<Session>>, cx: &mut Context<Self>) {
         self.session = session;
         self.pointed = None;
+        self.wheel = 0.;
         cx.notify();
     }
 
@@ -69,7 +92,7 @@ impl Surface {
         let Some(session) = self.session.clone() else { return };
         let stroke = &event.keystroke;
         if stroke.modifiers.platform {
-            // Paste and copy are the terminal's. Every other cmd-key is its host's.
+            // Paste, copy and the line-editing keys are the terminal's. Every other cmd-key is its host's.
             match stroke.key.as_str() {
                 "v" => {
                     cx.stop_propagation();
@@ -83,11 +106,21 @@ impl Surface {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
                     }
                 }
-                _ => {}
+                _ => {
+                    if let Some(bytes) = keys::bytes_for(stroke, session.mode()) {
+                        cx.stop_propagation();
+                        session.type_bytes(&bytes);
+                        cx.notify();
+                    }
+                }
             }
             return;
         }
-        // The terminal has the keyboard, so nothing typed here is a board shortcut.
+        // Plain escape is the host's, which closes on it. Shift-escape sends the program its escape.
+        if stroke.key == "escape" && !stroke.modifiers.modified() {
+            return;
+        }
+        // The terminal has the keyboard, so nothing else typed here is a board shortcut.
         cx.stop_propagation();
         if let Some(bytes) = keys::bytes_for(stroke, session.mode()) {
             session.type_bytes(&bytes);
@@ -162,11 +195,11 @@ impl Surface {
     fn on_wheel(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         let Some(session) = self.session.clone() else { return };
-        let lines = match event.delta {
+        let moved = match event.delta {
             ScrollDelta::Lines(delta) => delta.y,
             ScrollDelta::Pixels(delta) => f32::from(delta.y) / (FONT_SIZE * 1.4),
         };
-        let lines = lines.round() as i32;
+        let lines = whole_lines(&mut self.wheel, moved);
         if lines == 0 {
             return;
         }
@@ -331,5 +364,17 @@ mod tests {
         assert_eq!(fit(bounds, m), (100, 20));
         let tiny = Bounds::new(point(px(0.), px(0.)), size(px(4.), px(4.)));
         assert_eq!(fit(tiny, m), (2, 2));
+    }
+    #[test]
+    fn small_wheel_movements_add_up_to_lines() {
+        let mut carry = 0.;
+        let scrolled: Vec<i32> = [0.2, 0.3, 0.3, 0.3, 1.4, 0.4].iter().map(|m| whole_lines(&mut carry, *m)).collect();
+        assert_eq!(scrolled, [0, 0, 0, 1, 1, 0], "nothing a trackpad sends is thrown away");
+        assert_eq!(whole_lines(&mut carry, 0.1), 1);
+        // A turn the other way does not have to undo what was left over.
+        carry = 0.9;
+        assert_eq!(whole_lines(&mut carry, -0.4), 0);
+        assert_eq!(whole_lines(&mut carry, -0.7), -1);
+        assert_eq!(whole_lines(&mut carry, 3.), 3);
     }
 }

@@ -135,6 +135,51 @@ pub struct Loop {
     pub max: u32,
     /// The other agent giving a second opinion, once the first review has passed.
     pub second: Option<String>,
+    /// The step the loop sent last: `work`, `review`, `fix` or `passed`.
+    pub last: Option<String>,
+    /// The reviewer stopped without a verdict, so the loop cannot go on.
+    pub lost: bool,
+}
+
+impl Loop {
+    /// No review has been sent yet, because the agent is still on the work the loop will review.
+    pub fn waits(&self) -> bool {
+        self.last.as_deref() == Some("work")
+    }
+
+    /// What the card's chip says: the step the loop is on, and the round once reviews have begun.
+    pub fn label(&self) -> String {
+        let rounds = format!("{}/{}", self.round.max(1), self.max);
+        match (self.last.as_deref(), self.second.as_deref()) {
+            (_, Some(agent)) if self.lost => format!("\u{2715} {agent} review gave no verdict"),
+            (_, None) if self.lost => "\u{2715} review gave no verdict".to_string(),
+            (Some("work"), _) => "review loop next".to_string(),
+            (Some("passed"), Some(agent)) => format!("{agent} review next"),
+            (Some("fix"), Some(agent)) => format!("fixing {agent} review {rounds}"),
+            (Some("fix"), None) => format!("fixing review {rounds}"),
+            (_, Some(agent)) => format!("{agent} reviewing {rounds}"),
+            (_, None) => format!("reviewing {rounds}"),
+        }
+    }
+
+    /// The chip's tooltip.
+    pub fn about(&self) -> String {
+        let max = self.max;
+        let round = self.round.max(1);
+        match self.last.as_deref() {
+            _ if self.lost => "The reviewer stopped without a verdict, so the loop is not moving. \
+                               Pick \"review it again\" or \"stop its review loop\" from the card's menu."
+                .to_string(),
+            Some("work") => {
+                format!(
+                    "No review has started. The agent is still working, and a review loop of up to {max} rounds starts when it finishes."
+                )
+            }
+            Some("passed") => "The first reviewer passed the PR. A second reviewer looks at it next.".to_string(),
+            Some("fix") => format!("The agent is fixing what review {round} of {max} found. Another review follows."),
+            _ => format!("Review {round} of up to {max} is running. What it finds goes back to the agent to fix."),
+        }
+    }
 }
 
 /// A review's verdict on a task's PR. `stale` means the PR has a commit the review did not see.
@@ -337,6 +382,16 @@ impl Ref {
         matches!(self.state.as_deref(), Some("open" | "draft"))
     }
 
+    /// `owner/repo`, when it is on GitHub.
+    pub fn repo(&self) -> Option<&str> {
+        self.label.rsplit_once('#').filter(|_| self.provider == "github").map(|(repo, _)| repo)
+    }
+
+    /// The team key of a Linear ticket, which is `NXC` in `NXC-9`.
+    pub fn team(&self) -> Option<&str> {
+        self.label.rsplit_once('-').filter(|_| self.provider == "linear").map(|(team, _)| team)
+    }
+
     /// The part after `#`, which is how a card names its own refs.
     pub fn number(&self) -> &str {
         self.label.rsplit('#').next().unwrap_or(&self.label)
@@ -346,6 +401,22 @@ impl Ref {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_review_loop_says_which_step_it_is_on() {
+        let on = |round, last: &str, second: Option<&str>| {
+            Loop { round, max: 5, last: Some(last.into()), second: second.map(str::to_string), lost: false }.label()
+        };
+        // Until the first review is sent there is no round to show.
+        assert_eq!(on(0, "work", None), "review loop next");
+        assert!(Loop { last: Some("work".into()), ..Loop::default() }.waits());
+        assert_eq!(on(1, "review", None), "reviewing 1/5");
+        assert_eq!(on(2, "fix", None), "fixing review 2/5");
+        assert_eq!(on(2, "passed", Some("codex")), "codex review next");
+        assert_eq!(on(1, "review", Some("codex")), "codex reviewing 1/5");
+        assert_eq!(on(1, "fix", Some("codex")), "fixing codex review 1/5");
+        let lost = Loop { round: 1, max: 5, last: Some("review".into()), second: Some("codex".into()), lost: true };
+        assert_eq!(lost.label(), "\u{2715} codex review gave no verdict");
+    }
 
     #[test]
     fn a_board_parses_and_ignores_fields_it_does_not_use() {

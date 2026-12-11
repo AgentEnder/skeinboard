@@ -68,6 +68,7 @@ pub fn card(
     see_through: bool,
     jump: &Jump,
     title: AnyElement,
+    wait: Option<(String, String)>,
     buttons: Vec<AnyElement>,
 ) -> AnyElement {
     let (clock, stale) = derive::clock_of(t, lane, now);
@@ -135,7 +136,7 @@ pub fn card(
         .children(reasons(t, p))
         .children(stack_row(t, p, jump))
         .child(div().flex().flex_col().gap(px(3.)).mt(px(7.)).children(refs.map(|r| ref_row(r, lane, p))))
-        .children(foot(t, lane, p, buttons))
+        .children(foot(t, lane, p, wait, buttons))
         .into_any_element()
 }
 
@@ -445,7 +446,13 @@ fn agent_pip(h: &Herdr, p: &Palette) -> impl IntoElement {
     .child(text(state))
 }
 
-fn foot(t: &Task, lane: &str, p: &Palette, buttons: Vec<AnyElement>) -> Option<impl IntoElement> {
+fn foot(
+    t: &Task,
+    lane: &str,
+    p: &Palette,
+    wait: Option<(String, String)>,
+    buttons: Vec<AnyElement>,
+) -> Option<impl IntoElement> {
     let asking = match t.status.as_deref() {
         Some("failed") if t.herdr().is_some_and(|m| m.action.as_deref() == Some("review")) => {
             Some("\u{2715} review could not finish")
@@ -463,6 +470,7 @@ fn foot(t: &Task, lane: &str, p: &Palette, buttons: Vec<AnyElement>) -> Option<i
         || t.branch.is_some()
         || t.review.is_some()
         || t.request.is_some()
+        || wait.is_some()
         || t.herdr().is_some()
         || t.session_url.is_some()
         || !buttons.is_empty();
@@ -500,24 +508,43 @@ fn foot(t: &Task, lane: &str, p: &Palette, buttons: Vec<AnyElement>) -> Option<i
                     .child(r.label())
             }))
             .children(t.review_loop.as_ref().map(|l| {
+                // A loop that has not sent a review yet is drawn dim, so a running review stands out.
+                let color = if l.lost {
+                    p.bad
+                } else if l.waits() {
+                    p.ink_faint
+                } else {
+                    p.active
+                };
                 chip(p)
+                    .id("review-loop")
                     .debug_selector(|| "review-loop".to_string())
-                    .text_color(p.active)
-                    .border_color(mix(p.active, CLEAR, 0.45))
-                    .child(text(match &l.second {
-                        Some(agent) => format!("{agent} review {}/{}", l.round.max(1), l.max),
-                        None => format!("review loop {}/{}", l.round, l.max),
-                    }))
+                    .tooltip(tip(l.about(), p))
+                    .text_color(color)
+                    .border_color(mix(color, CLEAR, 0.45))
+                    .when(!l.waits(), |chip| chip.bg(mix(color, CLEAR, 0.14)))
+                    .child(text(l.label()))
             }))
             .children(t.branch.as_ref().map(|b| {
                 chip(p).max_w(px(150.)).max_h(px(25.)).overflow_hidden().line_clamp(1).text_ellipsis().child(text(b))
             }))
-            .children(t.request.as_ref().map(|r| {
+            // The place in the queue says more than the request it came from.
+            .children(t.request.as_ref().filter(|_| wait.is_none()).map(|r| {
                 chip(p)
                     .text_color(p.active)
                     .border_color(mix(p.active, CLEAR, 0.45))
                     .bg(mix(p.active, CLEAR, 0.14))
                     .child(text(format!("queued: {}", r.action)))
+            }))
+            .children(wait.map(|(word, why)| {
+                chip(p)
+                    .id("wait")
+                    .debug_selector(|| "wait".to_string())
+                    .tooltip(tip(why, p))
+                    .text_color(p.active)
+                    .border_color(mix(p.active, CLEAR, 0.45))
+                    .bg(mix(p.active, CLEAR, 0.14))
+                    .child(text(format!("⧖ {word}")))
             }))
             .children(t.herdr().map(|h| agent_pip(h, p)))
             .children(t.extras().map(|h| agent_pip(h, p)))

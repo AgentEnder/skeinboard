@@ -1,5 +1,6 @@
 //! Skeinboard as a native macOS app.
 
+mod asking;
 mod audio;
 mod backdrop;
 mod card;
@@ -10,15 +11,20 @@ mod config;
 mod derive;
 mod detail;
 mod draft;
+mod filtermenu;
 mod icons;
+mod inbox;
 mod launch;
+mod markdown;
 mod menu;
 mod menubar;
 mod mixer;
 mod model;
 mod newtask;
+mod notice;
 mod overlay;
 mod picker;
+mod prose;
 mod review;
 mod select;
 mod settings;
@@ -32,6 +38,7 @@ mod throb;
 mod ui_tests;
 mod video;
 mod webm;
+mod workin;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -51,7 +58,7 @@ use card::MONO;
 use menubar::Command;
 use model::{Board, COLUMNS, Task};
 use settings::Settings;
-use state::{Filters, PriorityFilter, Sort};
+use state::{Filters, Sort};
 use theme::{BLACK, CLEAR, Pack, Palette, WHITE, alpha, mix};
 
 struct BoardView {
@@ -88,6 +95,42 @@ struct BoardView {
     wash_image: Option<((u32, u32), std::sync::Arc<gpui::RenderImage>)>,
     /// How many agents were blocked at the last look, so a new one can sound.
     blocked: usize,
+    /// The tasks that waited on you at the last load. None before the first one.
+    yours: Option<std::collections::HashSet<String>>,
+    /// Whether a task that starts waiting on you raises a notification.
+    notices: bool,
+    /// The inbox shows in place of the columns.
+    inbox: bool,
+    /// The thread that is open in the inbox.
+    inbox_at: Option<String>,
+    /// What is typed to the open thread's agent, and whether the box has the keyboard.
+    inbox_say: draft::Draft,
+    inbox_typing: bool,
+    /// For each task, the newest message that has been read. `None` until the inbox first runs.
+    inbox_seen: Option<HashMap<String, String>>,
+    /// What the inbox's list shows of each thread.
+    threads: HashMap<String, inbox::Summary>,
+    /// What happened to the open thread's task between its messages.
+    inbox_events: Vec<skbd_ops::timeline::Event>,
+    /// When the open thread's newest message was written, as of the last load.
+    inbox_newest: Option<String>,
+    /// What you and the open thread's agents said in their sessions, and the task it was read for.
+    inbox_said: (String, Vec<skbd_ops::thread::Entry>),
+    inbox_scroll: gpui::ScrollHandle,
+    /// The open thread scrolls to its newest message at the next frame.
+    inbox_jump: bool,
+    /// The questions agents wait on an answer to, oldest first.
+    asks: Vec<asking::Asking>,
+    /// The questions have been read from the store once, so a new one is news.
+    asks_read: bool,
+    /// The question and the text box in it that has the keyboard.
+    answering: Option<(String, usize)>,
+    /// The drafts agents have put up for a read, oldest first.
+    drafts: Vec<prose::Reading>,
+    /// The drafts have been read from the store once, so a new one is news.
+    drafts_read: bool,
+    /// The draft that is open.
+    reading: Option<String>,
     /// Tasks whose agent finished at the last load, waiting to be refetched.
     handed_back: Vec<String>,
     /// When this build was written, and whether the file has been replaced since.
@@ -109,6 +152,15 @@ struct BoardView {
     filtering: bool,
     /// The filter's text while it is being typed, with its cursor and selection.
     filter_draft: draft::Draft,
+    /// The filter menu is open.
+    filter_menu: bool,
+    /// The row the keyboard is on in the filter menu.
+    filter_at: usize,
+    /// The long sections of the filter menu that are showing every value.
+    filter_open: std::collections::HashSet<filtermenu::Section>,
+    filter_scroll: gpui::ScrollHandle,
+    /// Where the header's filter button was last drawn.
+    filter_anchor: std::rc::Rc<std::cell::Cell<Bounds<gpui::Pixels>>>,
     /// The theme picker is open.
     picking: bool,
     /// The sound mixer is open.
@@ -124,6 +176,8 @@ struct BoardView {
     menu_at: usize,
     /// Tasks whose agent is being started, and with which action.
     starting: HashMap<String, &'static str>,
+    /// The reviews waiting for a place, in order, and the places held.
+    review_queue: (Vec<String>, usize),
     /// Tasks whose "fix CI" could not start, left alone until a restart.
     ci_refused: std::collections::HashSet<String>,
     /// What is being done to a task right now, by task id. The value names
@@ -149,6 +203,8 @@ struct BoardView {
     /// The task an agent is being started for, and what it will be told.
     launching: Option<(String, draft::Draft)>,
     creating: Option<newtask::NewTask>,
+    /// The open dialog that asks which repos a task's work needs.
+    working_in: Option<workin::WorkIn>,
     choosing: Option<checkout::Picker>,
     /// The launch box starts a new agent even though the task has one.
     fresh: bool,
@@ -160,12 +216,14 @@ struct BoardView {
     detail: Option<String>,
     /// The terminal whose tab of the details is showing. `None` is the details' own tab.
     detail_tab: Option<String>,
+    /// The multiplexer picked for resuming an agent whose tab is gone. The chosen one until picked.
+    resume_mux: Option<String>,
+    /// The menu of one agent's tab: the tab, and where it was opened.
+    agent_menu: Option<(String, gpui::Point<gpui::Pixels>)>,
     /// Set when the keyboard should move to whichever of the two is showing.
     refocus: bool,
     /// Whether the details' status row is showing the other statuses.
     marking: bool,
-    /// The priority dropdown, when it is open, and which row the keys are on.
-    choosing_priority: Option<usize>,
     offer_seq: u64,
     lane: &'static str,
     selected: Option<String>,
@@ -240,10 +298,7 @@ impl BoardView {
         let lane = model::COLUMNS.iter().copied().find(|l| settings.is("lane", l)).unwrap_or("mine");
         let filters = Filters {
             text: String::new(),
-            priority: PriorityFilter::ALL
-                .into_iter()
-                .find(|p| settings.is("priorityFilter", p.label()))
-                .unwrap_or_default(),
+            hidden: Self::saved_hidden(&settings),
             own_prs: settings.is("ownPrs", "1"),
             sort: [Sort::Updated, Sort::Commit, Sort::Priority]
                 .into_iter()
@@ -251,6 +306,8 @@ impl BoardView {
                 .unwrap_or_default(),
         };
         let drawer = settings.is("done", "open");
+        let inbox = settings.is("view", "inbox");
+        let inbox_seen = settings.get("inboxSeen").map(inbox::seen_from);
         let mut view = Self {
             board: Board::default(),
             palette: Palette::default(),
@@ -263,6 +320,25 @@ impl BoardView {
             started: std::time::Instant::now(),
             audio: open_audio(settings.is("muted", "1"), mixer::Mix::load(&settings)),
             blocked: 0,
+            yours: None,
+            inbox,
+            inbox_at: None,
+            inbox_say: draft::Draft::default(),
+            inbox_typing: false,
+            inbox_seen,
+            threads: HashMap::new(),
+            inbox_events: Vec::new(),
+            inbox_newest: None,
+            inbox_said: Default::default(),
+            inbox_scroll: gpui::ScrollHandle::new(),
+            inbox_jump: true,
+            asks: Vec::new(),
+            asks_read: false,
+            answering: None,
+            drafts: Vec::new(),
+            drafts_read: false,
+            reading: None,
+            notices: !settings.is("notices", "off"),
             handed_back: Vec::new(),
             built: built_at(),
             newer_build: false,
@@ -288,6 +364,11 @@ impl BoardView {
             filters,
             filtering: false,
             filter_draft: draft::Draft::default(),
+            filter_menu: false,
+            filter_at: 0,
+            filter_open: Default::default(),
+            filter_scroll: gpui::ScrollHandle::new(),
+            filter_anchor: Default::default(),
             picking: false,
             mixing: false,
             sliding: None,
@@ -296,6 +377,7 @@ impl BoardView {
             menu: None,
             menu_at: 0,
             starting: HashMap::new(),
+            review_queue: (Vec::new(), 0),
             ci_refused: Default::default(),
             doing: HashMap::new(),
             failed: HashMap::new(),
@@ -308,15 +390,17 @@ impl BoardView {
             reviewing: None,
             launching: None,
             creating: None,
+            working_in: None,
             choosing: None,
             configuring: None,
             fresh: false,
             closing: None,
             detail: None,
             detail_tab: None,
+            resume_mux: None,
+            agent_menu: None,
             refocus: false,
             marking: false,
-            choosing_priority: None,
             offer_seq: 0,
             lane,
             selected: None,
@@ -413,9 +497,7 @@ impl BoardView {
         // `SKBD_DETAIL=<task id>` opens that task's details at launch.
         view.detail = std::env::var("SKBD_DETAIL").ok();
         view.marking = show.contains("marking");
-        if show.contains("priority") {
-            view.choosing_priority = Some(2);
-        }
+        view.filter_menu = show.contains("filters");
         // `SKBD_SHOW=pending` and `failed` put that task in those states, for looking at them.
         if let Some(id) = view.detail.clone() {
             if show.contains("pending") {
@@ -523,6 +605,12 @@ impl BoardView {
         self.audio.set_muted(muted);
         self.settings.set("muted", Some(if muted { "1" } else { "0" }));
         self.say(if muted { "sound off" } else { "sound on" }, cx);
+    }
+
+    fn toggle_notices(&mut self, cx: &mut Context<Self>) {
+        self.notices = !self.notices;
+        self.settings.set("notices", Some(if self.notices { "on" } else { "off" }));
+        self.say(if self.notices { "notifications on" } else { "notifications off" }, cx);
     }
 
     /// Another theme, by chance. Choosing one this way lets go of a pinned one.
@@ -756,6 +844,9 @@ impl BoardView {
                     self.audio.play("alert");
                 }
                 self.blocked = blocked;
+                self.note_arrivals(&board);
+                self.sync_drafts(cx);
+                self.sync_asks(cx);
                 let handed_back = derive::handed_back(
                     COLUMNS.iter().flat_map(|l| self.board.lane(l)),
                     COLUMNS.iter().flat_map(|l| board.lane(l)),
@@ -764,6 +855,7 @@ impl BoardView {
                 self.note_changes(&board);
                 self.can_spawn = board.herdr.available;
                 self.board = board;
+                self.sync_threads(cx);
                 self.remeasure = true;
                 self.error = None;
                 // The pane lists the terminals no agent of any task runs in.
@@ -773,6 +865,18 @@ impl BoardView {
             }
             Err(err) => self.error = Some(format!("{err:#}").into()),
         }
+    }
+
+    /// Notify about the tasks that started waiting on you since the last load.
+    /// The first load notifies about nothing, because everything is new then.
+    fn note_arrivals(&mut self, board: &Board) {
+        let mine = board.lane("mine");
+        if let (Some(before), true) = (&self.yours, self.notices)
+            && let Some(notice) = notice::of(before, mine)
+        {
+            notice::post(&notice, self.audio.muted());
+        }
+        self.yours = Some(mine.iter().map(|t| t.id.clone()).collect());
     }
 
     /// Mark the cards whose state moved since the last load. The first load
@@ -873,6 +977,12 @@ impl BoardView {
             let Ok(mut watcher) = notify::recommended_watcher(events) else { return };
             if watcher.watch(&cli::tasks_dir(), RecursiveMode::Recursive).is_err() {
                 return;
+            }
+            // A draft put up for a read is a file here, and so is a question an agent asks.
+            for dir in [skbd_ops::preview::dir(&cli::store_dir()), skbd_ops::asks::dir(&cli::store_dir())] {
+                if std::fs::create_dir_all(&dir).is_ok() {
+                    let _ = watcher.watch(&dir, RecursiveMode::NonRecursive);
+                }
             }
             while changed.recv().is_ok() {
                 if tx.unbounded_send(()).is_err() {
@@ -1256,6 +1366,10 @@ impl BoardView {
     }
 
     fn spawn_agent(&mut self, id: &str, action: &'static str, cx: &mut Context<Self>) {
+        // Work about to start for the first time asks which repos it needs.
+        if action == "work" && self.asks_repos(id) {
+            return self.open_work_in(id, cx);
+        }
         self.spawn_agent_told(id, action, None, false, cx);
     }
 
@@ -1267,6 +1381,24 @@ impl BoardView {
         action: &'static str,
         say: Option<String>,
         fresh: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.spawn_agent_in(id, action, say, fresh, None, None, cx);
+    }
+
+    /// Reopen one agent of a task, by name, in the multiplexer picked for it.
+    pub fn resume_agent_in(&mut self, id: &str, who: Option<String>, mux: String, cx: &mut Context<Self>) {
+        self.spawn_agent_in(id, "resume", None, false, Some((who, mux)), None, cx);
+    }
+
+    fn spawn_agent_in(
+        &mut self,
+        id: &str,
+        action: &'static str,
+        say: Option<String>,
+        fresh: bool,
+        back: Option<(Option<String>, String)>,
+        repos: Option<Vec<String>>,
         cx: &mut Context<Self>,
     ) {
         let Some(t) = self.task(id) else { return };
@@ -1314,7 +1446,8 @@ impl BoardView {
                         "resume" => Spawn { resume: true, focus: true, ..Spawn::default() },
                         _ => Spawn { action: Some(action.to_string()), ..Spawn::default() },
                     };
-                    let job = Spawn { id: target, say, force: fresh, ..job };
+                    let (who, mux) = back.map_or((None, None), |(who, mux)| (who, Some(mux)));
+                    let job = Spawn { id: target, say, force: fresh, who, mux, repos, ..job };
                     cli::run(|ops| agents::spawn(ops, &job))
                 })
                 .await;
@@ -1343,12 +1476,20 @@ impl BoardView {
             self.audio.play("act");
             return self.open_terminal(id, &term, cx);
         }
+        self.focus_elsewhere(id, None, cx);
+    }
+
+    /// Bring up an agent's tab in the multiplexer it runs in: the one named,
+    /// or the one that most needs a look.
+    pub fn focus_elsewhere(&mut self, id: &str, agent: Option<String>, cx: &mut Context<Self>) {
         let id = id.to_string();
         let can_spawn = self.can_spawn;
         cx.spawn(async move |this, cx| {
             let target = id.clone();
-            let outcome =
-                cx.background_executor().spawn(async move { cli::run(|ops| agents::focus(ops, &target, None)) }).await;
+            let outcome = cx
+                .background_executor()
+                .spawn(async move { cli::run(|ops| agents::focus(ops, &target, agent.as_deref())) })
+                .await;
             this.update(cx, |view, cx| match outcome {
                 Ok(_) => {
                     view.audio.play("act");
@@ -1456,102 +1597,6 @@ impl BoardView {
         self.settings.set("sort", Some(self.filters.sort.label()));
     }
 
-    /// Open the priority dropdown on the current choice, or close it.
-    fn toggle_priority_menu(&mut self) {
-        let at = PriorityFilter::ALL.iter().position(|p| *p == self.filters.priority).unwrap_or(0);
-        self.choosing_priority = if self.choosing_priority.is_some() { None } else { Some(at) };
-    }
-
-    /// The dropdown owns the keys while it is open.
-    fn priority_key(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some(at) = self.choosing_priority else { return };
-        let last = PriorityFilter::ALL.len() - 1;
-        match key {
-            "up" | "k" => self.choosing_priority = Some(at.checked_sub(1).unwrap_or(last)),
-            "down" | "j" => self.choosing_priority = Some(if at == last { 0 } else { at + 1 }),
-            "enter" | "space" => {
-                self.choosing_priority = None;
-                return self.run(Command::Priority(PriorityFilter::ALL[at]), cx);
-            }
-            "escape" | "p" => self.choosing_priority = None,
-            _ => return,
-        }
-        self.audio.play("hover");
-        cx.notify();
-    }
-
-    /// The priority button with its choices hanging under it when open.
-    fn priority_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = &self.palette;
-        let chosen = self.filters.priority;
-        let filtering = chosen != PriorityFilter::Any;
-        let button = self
-            .button("priority", format!("{} \u{25be}", chosen.label()))
-            .when(filtering, |b| b.text_color(p.accent_lt).border_color(mix(p.accent, BLACK, 0.3)))
-            .tooltip(overlay::tip("filter by priority \u{2014} press p", p))
-            .on_click(cx.listener(|view, _, _, cx| {
-                view.toggle_priority_menu();
-                view.audio.play("press");
-                cx.notify();
-            }));
-        let list = self.choosing_priority.map(|at| {
-            let rows = PriorityFilter::ALL.iter().enumerate().map(|(row, choice)| {
-                let choice = *choice;
-                div()
-                    .id(SharedString::from(format!("priority-{row}")))
-                    .debug_selector(move || format!("priority-{}", choice.label()))
-                    .flex()
-                    .gap(px(8.))
-                    .px(px(10.))
-                    .py(px(5.))
-                    .rounded(px(5.))
-                    .cursor_pointer()
-                    .font_family(card::MONO)
-                    .text_size(px(11.))
-                    .text_color(if choice == chosen { p.accent_lt } else { p.ink_dim })
-                    .when(row == at, |r| r.bg(mix(p.accent, CLEAR, 0.18)))
-                    .hover(|r| r.bg(mix(p.accent, CLEAR, 0.18)))
-                    .child(div().w(px(10.)).child(if choice == chosen { "\u{2713}" } else { "" }))
-                    .child(choice.label())
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        cx.stop_propagation();
-                        view.choosing_priority = None;
-                        view.run(Command::Priority(choice), cx);
-                    }))
-            });
-            // Deferred, so it is painted over the columns under the header.
-            gpui::deferred(
-                div()
-                    .id("priority-menu")
-                    .absolute()
-                    .top(px(34.))
-                    .left_0()
-                    .min_w(px(170.))
-                    .flex()
-                    .flex_col()
-                    .p(px(4.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(p.line)
-                    .bg(p.panel)
-                    .shadow_lg()
-                    .occlude()
-                    .on_mouse_down_out(cx.listener(|view, _, _, cx| {
-                        view.choosing_priority = None;
-                        cx.notify();
-                    }))
-                    .children(rows),
-            )
-            .with_priority(1)
-        });
-        div().relative().child(button).children(list)
-    }
-
-    fn toggle_own_prs(&mut self) {
-        self.filters.own_prs = !self.filters.own_prs;
-        self.settings.set("ownPrs", Some(if self.filters.own_prs { "1" } else { "0" }));
-    }
-
     fn go_lane(&mut self, lane: &'static str) {
         self.settings.set("lane", Some(lane));
         self.lane = lane;
@@ -1563,12 +1608,20 @@ impl BoardView {
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A terminal tab has the keyboard, and passes on only the cmd-keys it
         // does not use. The ones that leave the tab are the only ones heard.
+        // A text box in an agent's question has the keyboard, on any tab of the details.
+        if self.answering.is_some() && self.detail.is_some() && detail::TabKey::of(&event.keystroke).is_none() {
+            return self.ask_key(event, cx);
+        }
         if self.detail_tab.is_some() {
             if event.keystroke.modifiers.platform && event.keystroke.key == "j" {
                 self.close_detail();
                 cx.notify();
             } else if let Some(to) = detail::TabKey::of(&event.keystroke) {
                 self.go_tab(to, cx);
+            } else if event.keystroke.key == "escape" {
+                // A terminal passes plain escape up, and shift-escape is its program's.
+                self.close_detail();
+                cx.notify();
             }
             return;
         }
@@ -1578,6 +1631,9 @@ impl BoardView {
         // The composer is an editor, so it gets every key, cmd-keys included.
         if self.composing.is_some() {
             return self.compose_key(event, cx);
+        }
+        if self.reading.is_some() {
+            return self.prose_key(event, cx);
         }
         if self.reviewing.is_some() {
             return self.review_key(event, cx);
@@ -1594,11 +1650,14 @@ impl BoardView {
         if self.creating.is_some() {
             return self.new_task_key(event, cx);
         }
+        if self.working_in.is_some() {
+            return self.work_in_key(event, cx);
+        }
         if self.configuring.is_some() {
             return self.config_key(event, cx);
         }
-        if self.choosing_priority.is_some() {
-            return self.priority_key(event.keystroke.key.as_str(), cx);
+        if self.filter_menu {
+            return self.filter_menu_key(event, cx);
         }
         let stroke = &event.keystroke;
         let mods = stroke.modifiers;
@@ -1618,6 +1677,9 @@ impl BoardView {
             if stroke.key == "escape" {
                 return;
             }
+        }
+        if self.inbox && self.inbox_typing {
+            return self.inbox_typing_key(event, cx);
         }
         if self.filtering {
             // The filter is one line, so enter ends typing and a paste keeps its first line.
@@ -1653,6 +1715,9 @@ impl BoardView {
             }
             return;
         }
+        if self.inbox && self.inbox_key(stroke.key.as_str(), cx) {
+            return;
+        }
         // `key_char` carries what was typed, so `?` and `/` work on any layout.
         let command = match stroke.key_char.as_deref().unwrap_or(stroke.key.as_str()) {
             "escape" => {
@@ -1686,11 +1751,12 @@ impl BoardView {
             "g" => Command::Scan,
             "r" => Command::Reload,
             "o" => Command::NextOrder,
-            "p" => Command::PickPriority,
+            "F" => Command::Filters,
             "a" => Command::OwnPrs,
             "t" => Command::AnotherTheme,
             "v" => Command::Backdrop,
             "m" => Command::Mute,
+            "i" => Command::Inbox,
             _ => return,
         };
         // A key with no card under it does nothing, and says nothing.
@@ -1798,9 +1864,6 @@ impl BoardView {
     fn header(&self, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &self.palette;
         let showing = self.showing();
-        let on = |b: gpui::Stateful<gpui::Div>, active: bool| {
-            if active { b.bg(p.accent_lt).border_color(p.accent_lt).text_color(gpui::rgb(0x111111)) } else { b }
-        };
         // While typed in, the filter is a text box with a cursor. Otherwise it is its text.
         let filter_line = self.filtering.then(|| {
             let fresh;
@@ -1828,7 +1891,7 @@ impl BoardView {
             div().flex().when(tail, |row| row.justify_end()).child(div().flex_none().children(line))
         });
         let filter_text: SharedString =
-            if self.filters.text.is_empty() { "filter  /".into() } else { self.filters.text.clone().into() };
+            if self.filters.text.is_empty() { "search  /".into() } else { self.filters.text.clone().into() };
         div()
             .flex()
             .flex_none()
@@ -1907,7 +1970,11 @@ impl BoardView {
                     })),
             )
             .child(grip().flex_1().h_full())
+            .child(self.inbox_button(cx))
             .children(self.blocked_button(cx))
+            .children(self.asks_button(cx))
+            .children(self.drafts_button(cx))
+            .children(self.notices_button(cx))
             .children(self.relaunch_button(cx))
             .children(self.rebase_button(cx))
             .children(self.review_button(cx))
@@ -1929,7 +1996,7 @@ impl BoardView {
                 div()
                     .id("filter")
                     .debug_selector(|| "filter".to_string())
-                    .tooltip(overlay::tip("filter by text \u{2014} press /, esc clears", p))
+                    .tooltip(overlay::tip("search the cards by text \u{2014} press /, esc clears", p))
                     .w(px(200.))
                     .px(px(10.))
                     .py(px(6.))
@@ -1949,15 +2016,7 @@ impl BoardView {
                         cx.notify();
                     })),
             )
-            .child(self.priority_button(cx))
-            .child(
-                on(self.button("ownprs", "my prs"), self.filters.own_prs)
-                    .tooltip(overlay::tip("only tasks with a PR you authored \u{2014} press a", p))
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.toggle_own_prs();
-                        cx.notify();
-                    })),
-            )
+            .child(self.filter_button(cx))
             .child(
                 self.button("sort", self.filters.sort.label())
                     .tooltip(overlay::tip("how columns are ordered \u{2014} press o", p))
@@ -2008,6 +2067,27 @@ impl BoardView {
     }
 
     /// Shown once the app's own file has been rebuilt under it.
+    /// Shown when notifications are on in the board and macOS refuses to show them.
+    fn notices_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let p = self.palette;
+        (self.notices && notice::refused()).then(|| {
+            self.button("notices-off", "\u{1f515} notifications are off")
+                .debug_selector(|| "notices-off".to_string())
+                .text_color(p.mine)
+                .tooltip(overlay::tip(
+                    "macOS does not let Skeinboard notify. Press to open its Notifications settings.",
+                    &p,
+                ))
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.audio.play("press");
+                    cx.open_url(notice::SETTINGS);
+                    notice::forget_refusal();
+                    cx.notify();
+                }))
+                .into_any_element()
+        })
+    }
+
     fn relaunch_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let p = self.palette;
         self.newer_build.then(|| {
@@ -2497,7 +2577,7 @@ impl BoardView {
                     .into_any_element(),
             );
         }
-        if lane == "todo" || lane == "mine" {
+        if (lane == "todo" || lane == "mine") && menu::offers_job(t) {
             let label = if !self.can_spawn && queued == Some("work") { "cancel" } else { menu::job_label(&t.job) };
             let about = match (self.can_spawn, live) {
                 (false, _) => "queue this for an agent",
@@ -2711,6 +2791,7 @@ impl BoardView {
                         self.showing(),
                         &jump,
                         title,
+                        self.wait_on(t),
                         buttons,
                     )))
                     .when(selected && style == "reticle", |edge| edge.children(reticle(accent))),
@@ -2826,13 +2907,14 @@ impl Render for BoardView {
         self.sync_lists();
         // A tab whose terminal or task is gone gives way to the details.
         if let Some(term) = &self.detail_tab
-            && !self.detail_tabs(cx).iter().any(|tab| tab.term == *term)
+            && !self.detail_tabs(cx).iter().any(|tab| tab.key == *term)
         {
             self.detail_tab = None;
             self.refocus = true;
         }
         if std::mem::take(&mut self.refocus) {
-            let to = if self.detail_tab.is_some() { self.surface.read(cx).focus.clone() } else { self.focus.clone() };
+            let on_terminal = self.tab_terminal(cx).is_some() && self.answering.is_none();
+            let to = if on_terminal { self.surface.read(cx).focus.clone() } else { self.focus.clone() };
             window.focus(&to);
         }
         // A press anywhere drops the selection, and a press on text then starts
@@ -2868,6 +2950,11 @@ impl Render for BoardView {
             .enumerate()
             .map(|(at, lane)| self.column(lane, (10. + at as f32 * (width + 10.), 60.), viewport).into_any_element())
             .collect();
+        let main = if self.inbox {
+            self.inbox_view(cx)
+        } else {
+            div().flex().flex_1().min_h(px(0.)).gap(px(10.)).p(px(10.)).children(columns).into_any_element()
+        };
         let behind = self.behind(viewport);
         let header = self.header(viewport, cx).into_any_element();
         let perf = std::env::var_os("SKBD_PERF").is_some();
@@ -2893,7 +2980,7 @@ impl Render for BoardView {
             .children(behind)
             .child(header)
             .children(self.broken_banner())
-            .child(div().flex().flex_1().min_h(px(0.)).gap(px(10.)).p(px(10.)).children(columns))
+            .child(main)
             .child(self.footer(cx))
             .children(self.picking.then(|| self.picker(viewport, cx)))
             .children(self.mixer_layer(viewport, cx))
@@ -2903,10 +2990,14 @@ impl Render for BoardView {
             .children(self.detail_layer(cx))
             .children(self.launch_layer(cx))
             .children(self.new_task_layer(cx))
+            .children(self.work_in_layer(cx))
+            .children(self.prose_layer(cx))
             .children(self.checkout_layer(cx))
             .children(self.close_layer(cx))
             .children(self.config_layer(cx))
             .children(self.menu_layer(viewport, cx))
+            .children(self.filter_menu_layer(viewport, cx))
+            .children(self.agent_menu_layer(viewport, cx))
             .children(self.offer_layer(cx))
             .child(self.ticker.clone())
             .child(self.terminals.clone())
@@ -2974,6 +3065,7 @@ fn main() {
         if let Ok(view) = window.entity(cx) {
             menubar::install(cx, &view, window.into());
         }
+        notice::ask();
         // The board is one window, so closing it ends the app.
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {

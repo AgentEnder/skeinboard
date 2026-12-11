@@ -11,7 +11,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use super::transcripts::{head, text_of, truthy, walk};
-use super::{Adapter, ArgOpts, Opening, Transcript};
+use super::{Adapter, ArgOpts, Opening, Said, Transcript};
 use skbd_config::config;
 use skbd_config::paths;
 
@@ -203,6 +203,39 @@ impl Adapter for Codex {
         began.sort_by(|a, b| a.born.total_cmp(&b.born));
         let rollout = began.iter().find(|t| self.opening(&t.file).cwd.is_some_and(|dir| same_dir(&dir, cwd)))?;
         state_of(&tail(&rollout.file))
+    }
+
+    /// A rollout holds what was typed as user messages, beside the project's
+    /// instructions and environment, which arrive in the same role inside
+    /// tags or under an `AGENTS.md` heading. The answer that ends a turn is
+    /// the assistant message in the `final_answer` phase.
+    fn said(&self, file: &Path) -> Vec<Said> {
+        use std::io::BufRead;
+        let Ok(file) = std::fs::File::open(file) else { return Vec::new() };
+        let mut out = Vec::new();
+        for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
+            if !line.contains("\"role\":\"user\"") && !line.contains("\"phase\":\"final_answer\"") {
+                continue;
+            }
+            let Ok(l) = serde_json::from_str::<Value>(&line) else { continue };
+            let p = &l["payload"];
+            if l["type"].as_str() != Some("response_item") || p["type"].as_str() != Some("message") {
+                continue;
+            }
+            let agent = match (p["role"].as_str(), p["phase"].as_str()) {
+                (Some("user"), _) => false,
+                (Some("assistant"), Some("final_answer")) => true,
+                _ => continue,
+            };
+            let blocks = p["content"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let texts = blocks.iter().filter_map(|b| b["text"].as_str());
+            let typed = |text: &&str| agent || !(text.starts_with('<') || text.starts_with("# AGENTS.md"));
+            let text = texts.filter(typed).collect::<Vec<_>>().join("\n");
+            if let (Some(at), false) = (l["timestamp"].as_str(), text.is_empty()) {
+                out.push(Said { at: at.to_string(), agent, text });
+            }
+        }
+        out
     }
 
     fn transcripts(&self) -> Vec<Transcript> {

@@ -49,9 +49,17 @@ impl TabKey {
     }
 }
 
-/// One terminal tab of a task's details.
+/// One agent's tab of a task's details.
 pub struct TermTab {
-    pub term: String,
+    /// What names the tab: its terminal, or the agent's place among the task's.
+    pub key: String,
+    /// The built-in terminal the tab shows. An agent elsewhere has none.
+    pub term: Option<String>,
+    /// The agent's place in the task's list, counted from 1, which names it to a command.
+    pub agent: Option<String>,
+    pub driver: Option<String>,
+    /// Gone, with a session to come back in.
+    pub resumable: bool,
     pub label: String,
     pub state: &'static str,
 }
@@ -80,6 +88,7 @@ fn fact(name: &'static str, value: impl IntoElement, actions: Vec<AnyElement>, p
 
 impl BoardView {
     pub fn open_detail(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.inbox_typing = false;
         self.detail = Some(id.to_string());
         self.detail_tab = None;
         self.refocus = true;
@@ -89,6 +98,7 @@ impl BoardView {
 
     /// Close the details, whichever tab is showing. The board has the keyboard again.
     pub fn close_detail(&mut self) {
+        self.answering = None;
         self.detail = None;
         self.detail_tab = None;
         self.refocus = true;
@@ -96,14 +106,22 @@ impl BoardView {
 
     /// Open a task's details on the tab of one of its terminals.
     pub fn open_terminal(&mut self, id: &str, term: &str, cx: &mut Context<Self>) {
+        self.inbox_typing = false;
         self.detail = Some(id.to_string());
         self.marking = false;
         self.show_tab(Some(term.to_string()), cx);
     }
 
+    /// The built-in terminal the open tab shows, when it shows one.
+    pub fn tab_terminal(&self, cx: &App) -> Option<String> {
+        let key = self.detail_tab.as_ref()?;
+        self.detail_tabs(cx).into_iter().find(|tab| tab.key == *key)?.term
+    }
+
     /// Show one tab of the open details, and give it the keyboard.
     fn show_tab(&mut self, tab: Option<String>, cx: &mut Context<Self>) {
-        if let Some(term) = &tab {
+        let term = tab.as_ref().and_then(|key| self.detail_tabs(cx).into_iter().find(|tab| tab.key == *key)?.term);
+        if let Some(term) = &term {
             let session = self.hub.update(cx, |hub, _| hub.session(term));
             self.surface.update(cx, |surface, cx| surface.show(Some(session), cx));
             self.terminals.update(cx, |pane, cx| pane.hide(cx));
@@ -116,7 +134,7 @@ impl BoardView {
     /// Move between the tabs of the open details. Stepping wraps round.
     pub fn go_tab(&mut self, to: TabKey, cx: &mut Context<Self>) {
         let mut tabs = vec![None];
-        tabs.extend(self.detail_tabs(cx).into_iter().map(|tab| Some(tab.term)));
+        tabs.extend(self.detail_tabs(cx).into_iter().map(|tab| Some(tab.key)));
         let at = tabs.iter().position(|tab| *tab == self.detail_tab).unwrap_or(0);
         let to = match to {
             TabKey::At(to) => to,
@@ -137,26 +155,133 @@ impl BoardView {
         }
     }
 
-    /// A line for each agent of a task with a terminal on record: its state,
-    /// its job and the multiplexer it runs in.
-    pub fn agent_rows(&self, t: &Task, cx: &App) -> Vec<String> {
-        let row = |a: &Herdr| {
-            let state = self.status_now(a, cx).unwrap_or_else(|| "its tab is gone".into());
-            let place = a.driver.as_ref().map(|driver| format!(" \u{b7} in {driver}")).unwrap_or_default();
-            format!("{state} \u{b7} {}{place}", a.label())
-        };
-        t.agents.iter().filter(|a| !a.bare).map(row).collect()
-    }
-
-    /// A task's agents that run in a terminal the daemon hosts, one tab each.
+    /// A tab for each agent of a task with a terminal on record. One in a
+    /// built-in terminal shows it, and one elsewhere offers the way there.
     fn tabs_of(&self, t: &Task, cx: &App) -> Vec<TermTab> {
         let hub = self.hub.read(cx);
-        let tab = |a: &Herdr| {
-            let info = hub.info(a.builtin_term()?)?;
-            let state = term::state_of(info, a.status.as_deref());
-            Some(TermTab { term: info.term.clone(), label: a.label(), state })
+        let tab = |(n, a): (usize, &Herdr)| {
+            let info = a.builtin_term().and_then(|term| hub.info(term));
+            let state = match (info, a.status.as_deref()) {
+                (Some(info), told) => term::state_of(info, told),
+                (None, Some("blocked")) => "asking",
+                (None, Some("working")) => "working",
+                (None, Some("idle")) => "idle",
+                (None, _) => "gone",
+            };
+            TermTab {
+                key: info.map_or_else(|| format!("agent-{n}"), |info| info.term.clone()),
+                term: info.map(|info| info.term.clone()),
+                agent: Some((n + 1).to_string()),
+                driver: a.driver.clone(),
+                resumable: a.resumable,
+                label: a.label(),
+                state,
+            }
         };
-        t.agents.iter().filter_map(tab).collect()
+        t.agents.iter().enumerate().filter(|(_, a)| !a.bare).map(tab).collect()
+    }
+
+    /// What can be done to the agent of one tab, as the rows of its menu.
+    fn agent_menu_rows(&self, tab: &TermTab) -> Vec<(&'static str, String)> {
+        let mut rows = Vec::new();
+        match (&tab.term, tab.state) {
+            (Some(_), "ended") => rows.push(("end", "forget its terminal".to_string())),
+            (Some(_), _) => rows.push(("end", "end its terminal".to_string())),
+            (None, "gone") if tab.resumable && self.can_spawn => {
+                let herdr = &self.board.herdr;
+                let picked = self.resume_mux.clone().filter(|m| herdr.drivers.contains(m));
+                rows.push(("resume", format!("resume in {}", picked.unwrap_or(herdr.driver.clone()))));
+            }
+            (None, "gone") => {}
+            (None, _) => {
+                let driver = tab.driver.as_deref().unwrap_or("its multiplexer");
+                rows.push(("open", format!("open in {driver}")));
+            }
+        }
+        rows.push(("detach", "detach from this task".to_string()));
+        rows
+    }
+
+    fn run_agent_menu(&mut self, what: &'static str, cx: &mut Context<Self>) {
+        let Some((key, _)) = self.agent_menu.take() else { return };
+        let Some(id) = self.detail.clone() else { return };
+        let Some(tab) = self.detail_tabs(cx).into_iter().find(|tab| tab.key == key) else { return };
+        match what {
+            "open" => self.focus_elsewhere(&id, tab.agent, cx),
+            "resume" => {
+                let herdr = &self.board.herdr;
+                let picked = self.resume_mux.clone().filter(|m| herdr.drivers.contains(m));
+                let mux = picked.unwrap_or(herdr.driver.clone());
+                self.resume_agent_in(&id, tab.agent, mux, cx);
+            }
+            "end" => {
+                if let Some(term) = tab.term {
+                    self.hub.update(cx, |hub, cx| hub.end(&term, cx));
+                }
+            }
+            _ => {
+                let ok = format!("detached {} from {id}", tab.label);
+                self.act(ok, cx, move || {
+                    crate::cli::run(|ops| skbd_ops::agents::let_go(ops, &id, tab.agent.as_deref()))
+                });
+            }
+        }
+        cx.notify();
+    }
+
+    /// The menu a right click on an agent's tab opens.
+    pub fn agent_menu_layer(&self, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (key, at) = self.agent_menu.as_ref()?;
+        let tab = self.detail_tabs(cx).into_iter().find(|tab| tab.key == *key)?;
+        let p = self.palette;
+        let rows = self.agent_menu_rows(&tab);
+        let height = 34. + rows.len() as f32 * 27.;
+        let left = f32::from(at.x).min(f32::from(viewport.width) - 230.).max(4.);
+        let top = f32::from(at.y).min(f32::from(viewport.height) - height - 4.).max(4.);
+        let close = |view: &mut Self, _: &gpui::MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
+            view.agent_menu = None;
+            cx.notify();
+        };
+        let body = div()
+            .id("agent-menu")
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .w(px(222.))
+            .p(px(5.))
+            .rounded(px(p.radius + 1.))
+            .border_1()
+            .border_color(mix(p.accent, crate::theme::BLACK, 0.6))
+            .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
+            .shadow_lg()
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(div().px(px(8.)).py(px(6.)).text_size(px(11.)).text_color(p.ink_faint).child(tab.label.clone()))
+            .children(rows.into_iter().map(|(what, label)| {
+                div()
+                    .id(SharedString::from(format!("agent-menu-{what}")))
+                    .debug_selector(move || format!("agent-menu-{what}"))
+                    .px(px(8.))
+                    .py(px(5.))
+                    .rounded(px(5.))
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .hover(|row| row.bg(mix(p.accent, CLEAR, 0.16)).text_color(p.accent_lt))
+                    .child(label)
+                    .on_click(cx.listener(move |view, _, _, cx| view.run_agent_menu(what, cx)))
+            }));
+        Some(
+            div()
+                .id("agent-menu-shade")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(close))
+                .on_mouse_down(gpui::MouseButton::Right, cx.listener(close))
+                .child(body)
+                .into_any_element(),
+        )
     }
 
     /// The terminal tabs of the task whose details are open.
@@ -348,7 +473,8 @@ impl BoardView {
         let p = self.palette;
         let id = t.id.as_str();
         let tabs = self.tabs_of(t, cx);
-        let on_term = self.detail_tab.clone().filter(|term| tabs.iter().any(|tab| tab.term == *term));
+        let on_tab = self.detail_tab.as_ref().and_then(|key| tabs.iter().find(|tab| tab.key == *key));
+        let on_term = on_tab.map(|tab| tab.key.clone());
         // What can be done is the card menu's answer, so the two never disagree.
         let items: Vec<Item> = menu::items(t, self.can_spawn).concat();
         let find = |want: fn(&Action) -> bool| items.iter().find(|item| want(&item.action));
@@ -472,7 +598,7 @@ impl BoardView {
 
         // Every agent with a terminal on record has a row: its state, its job
         // and where it runs. The first row holds what can be asked of them.
-        let mut agent_acts: Vec<AnyElement> = [
+        let agent_acts: Vec<AnyElement> = [
             act("focus", find(|a| matches!(a, Action::Focus)), cx),
             act("resume", find(|a| matches!(a, Action::Resume)), cx),
             find(|a| matches!(a, Action::Launch)).and_then(|item| {
@@ -483,14 +609,14 @@ impl BoardView {
         .into_iter()
         .flatten()
         .collect();
-        let agents = self.agent_rows(t, cx);
-        if agents.is_empty() && !agent_acts.is_empty() {
-            facts.push(fact("agents", "none", std::mem::take(&mut agent_acts), &p));
-        }
-        for (n, agent) in agents.into_iter().enumerate() {
-            let name = if n == 0 { "agents" } else { "" };
-            let value = self.selectable(format!("fact-agent-{n}"), agent, cx);
-            facts.push(fact(name, value, std::mem::take(&mut agent_acts), &p));
+        // Each agent has a tab, so the details only count them.
+        if !agent_acts.is_empty() {
+            let count = match tabs.len() {
+                0 => "none".to_string(),
+                1 => "1, in its tab".to_string(),
+                n => format!("{n}, in their tabs"),
+            };
+            facts.push(fact("agents", count, agent_acts, &p));
         }
 
         if let Some(item) = find(|a| matches!(a, Action::Hold(_))) {
@@ -669,6 +795,7 @@ impl BoardView {
             .map(|item| foot(self.gold("detail-work", item.label.clone()), item, p.accent_lt));
 
         let on_details = on_term.is_none();
+        let tabbed = !tabs.is_empty();
         let strip = (!tabs.is_empty()).then(|| {
             let details = term::tab_button("detail-tab-details", "details")
                 .bg(if on_details { p.card_hi } else { p.card })
@@ -676,11 +803,21 @@ impl BoardView {
                 .on_click(cx.listener(|view, _, _, cx| view.show_tab(None, cx)));
             let terminals = tabs.iter().enumerate().map(|(n, tab)| {
                 let n = n + 1;
-                let (term, ending) = (tab.term.clone(), tab.term.clone());
-                let shown = on_term.as_ref() == Some(&tab.term);
+                let (term, ending) = (tab.key.clone(), tab.term.clone());
+                let shown = on_term.as_ref() == Some(&tab.key);
+                let menu = tab.key.clone();
                 term::term_tab(format!("detail-tab-{n}"), tab.label.clone(), tab.state, shown, &p)
                     .on_click(cx.listener(move |view, _, _, cx| view.show_tab(Some(term.clone()), cx)))
-                    .when(tab.state == "ended", |tab| {
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |view, event: &gpui::MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            view.agent_menu = Some((menu.clone(), event.position));
+                            view.audio.play("press");
+                            cx.notify();
+                        }),
+                    )
+                    .when_some(ending.filter(|_| tab.state == "ended"), |tab, ending| {
                         tab.child(
                             div()
                                 .id(SharedString::from(format!("detail-tab-end-{n}")))
@@ -696,11 +833,12 @@ impl BoardView {
             });
             div()
                 .flex()
+                .flex_col()
                 .flex_none()
-                .items_center()
-                .gap(px(4.))
-                .pb(px(6.))
-                .border_b_1()
+                .w(px(176.))
+                .gap(px(3.))
+                .pr(px(10.))
+                .border_r_1()
                 .border_color(p.line)
                 .child(details)
                 .children(terminals)
@@ -715,8 +853,50 @@ impl BoardView {
                 })
         });
 
-        // A terminal tab fills the box, which is as big as the window allows.
-        let terminal = (!on_details).then(|| {
+        // An agent in another multiplexer has no terminal here, only the way to it.
+        let elsewhere = on_tab.filter(|tab| tab.term.is_none()).map(|tab| {
+            let (task, agent) = (id.to_string(), tab.agent.clone());
+            let centred = div().flex().flex_col().flex_1().items_center().justify_center().gap(px(10.));
+            if tab.state != "gone" {
+                let label = match tab.driver.as_deref().filter(|driver| *driver != "builtin") {
+                    Some(driver) => format!("Open in {driver}"),
+                    None => "Open its tab".to_string(),
+                };
+                return centred.child(
+                    self.button("detail-open-elsewhere", label)
+                        .on_click(cx.listener(move |view, _, _, cx| view.focus_elsewhere(&task, agent.clone(), cx))),
+                );
+            }
+            let gone = div().text_color(p.ink_dim).child("its tab is gone");
+            if !tab.resumable || !self.can_spawn {
+                return centred.child(gone).child(
+                    div().text_size(px(11.)).text_color(p.ink_faint).child("it left no session to come back in"),
+                );
+            }
+            // It comes back where new agents open, unless another multiplexer is picked.
+            let herdr = &self.board.herdr;
+            let picked = self.resume_mux.clone().filter(|m| herdr.drivers.contains(m)).unwrap_or(herdr.driver.clone());
+            let choices = herdr.drivers.iter().enumerate().map(|(n, driver)| {
+                let (lit, to) = (*driver == picked, driver.clone());
+                term::tab_button(format!("detail-resume-mux-{n}"), driver.clone())
+                    .bg(if lit { p.card_hi } else { p.card })
+                    .text_color(if lit { p.ink } else { p.ink_dim })
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.resume_mux = Some(to.clone());
+                        cx.notify();
+                    }))
+            });
+            let busy = self.starting.contains_key(id);
+            let label = if busy { "resuming\u{2026}".to_string() } else { format!("Resume in {picked}") };
+            centred.child(gone).child(div().flex().gap(px(4.)).children(choices)).child(
+                self.gold("detail-resume-here", label).on_click(cx.listener(move |view, _, _, cx| {
+                    view.resume_agent_in(&task, agent.clone(), picked.clone(), cx);
+                })),
+            )
+        });
+        let asked = self.ask_form(id, cx);
+        // A terminal tab fills what the tab column leaves of the box.
+        let terminal = on_tab.filter(|tab| tab.term.is_some()).map(|_| {
             let trouble = self.hub.read(cx).trouble();
             div()
                 .flex()
@@ -732,6 +912,13 @@ impl BoardView {
                         .border_1()
                         .border_color(p.line)
                         .overflow_hidden()
+                        // A press on the terminal takes the keyboard back from a question's text box.
+                        .capture_any_mouse_down(cx.listener(|view, _, window, cx| {
+                            if view.answering.take().is_some() {
+                                window.focus(&view.surface.read(cx).focus.clone());
+                                cx.notify();
+                            }
+                        }))
                         .child(self.surface.clone()),
                 )
         });
@@ -752,7 +939,7 @@ impl BoardView {
         let hint = if tabs.is_empty() {
             "a key acts on the task \u{b7} esc closes"
         } else {
-            "a key acts on the task \u{b7} esc closes \u{b7} \u{2318}\u{21e7}] next tab"
+            "a key acts on the task \u{b7} esc closes \u{b7} \u{21e7}esc goes to a terminal's program \u{b7} \u{2318}\u{21e7}] next tab"
         };
         let foot = div()
             .flex()
@@ -780,7 +967,7 @@ impl BoardView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(!on_details, |shade| shade.pt(px(54.)).pb(px(36.)).px(px(10.)))
+                .when(tabbed, |shade| shade.pt(px(54.)).pb(px(36.)).px(px(10.)))
                 .bg(gpui::rgba(0x04060cbd))
                 .occlude()
                 .on_click(cx.listener(|view, _, _, cx| {
@@ -794,7 +981,8 @@ impl BoardView {
                         .flex()
                         .flex_col()
                         .gap(px(8.))
-                        .map(|b| if on_details { b.w(px(720.)).max_h(gpui::relative(0.88)) } else { b.size_full() })
+                        // A task with terminals keeps one size on every tab.
+                        .map(|b| if tabbed { b.size_full() } else { b.w(px(720.)).max_h(gpui::relative(0.88)) })
                         .px(px(22.))
                         .py(px(18.))
                         .rounded(px(13.))
@@ -804,11 +992,16 @@ impl BoardView {
                         .shadow_lg()
                         .on_click(|_, _, cx| cx.stop_propagation())
                         .child(div().text_size(px(16.)).text_color(p.ink).child(title))
-                        .children(strip)
-                        .map(|b| match terminal {
-                            Some(terminal) => b.child(terminal),
-                            None => b.child(scroll).child(foot),
-                        }),
+                        .child(div().flex().flex_1().min_h(px(0.)).gap(px(12.)).children(strip).child(
+                            div().flex().flex_col().flex_1().min_w(px(0.)).min_h(px(0.)).gap(px(8.)).map(|b| {
+                                // What the task's agent asks sits under whatever the tab shows.
+                                match (terminal, elsewhere) {
+                                    (Some(terminal), _) => b.child(terminal).children(asked),
+                                    (None, Some(elsewhere)) => b.child(elsewhere).children(asked),
+                                    (None, None) => b.child(scroll).children(asked).child(foot),
+                                }
+                            }),
+                        )),
                 )
                 .into_any_element(),
         )

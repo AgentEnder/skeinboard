@@ -96,6 +96,13 @@ pub fn job_label(job: &str) -> &'static str {
     }
 }
 
+/// Whether the task's job is offered as a button and in the menu. A PR with
+/// nothing named to do is only "look at it", which an agent already on the
+/// task makes pointless: focus it or tell it something.
+pub fn offers_job(t: &Task) -> bool {
+    !(t.job == "pr" && (t.herdr().is_some() || t.resumable()))
+}
+
 /// A task whose agent is gone: its tab was closed, or the board closed it for sitting idle.
 pub fn resumable(t: &Task) -> bool {
     let live = t.herdr().is_some_and(|h| h.status.is_some());
@@ -138,7 +145,7 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
     if resumable(t) && can_spawn {
         work.push(item("resume its agent".into(), None, Action::Resume));
     }
-    if matches!(t.lane.as_str(), "todo" | "mine" | "community") {
+    if matches!(t.lane.as_str(), "todo" | "mine" | "community") && offers_job(t) {
         work.push(item(job_label(&t.job).into(), Some("w"), Action::Work));
     }
     if can_spawn {
@@ -158,7 +165,10 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
     if let Some(label) = review_label(t) {
         work.push(item(label.into(), None, Action::Review));
     }
-    if t.review_loop.is_some() {
+    if let Some(active) = &t.review_loop {
+        if active.lost {
+            work.push(item("review it again".into(), None, Action::StartLoop));
+        }
         work.push(item("stop its review loop".into(), None, Action::StopLoop));
     } else if matches!(t.status.as_deref(), Some("pr-open" | "triaged"))
         && t.prs.iter().any(|r| r.is_open() && (!r.theirs || !r.read_only))
@@ -244,8 +254,10 @@ mod tests {
 
     #[test]
     fn a_review_loop_can_be_stopped_only_while_one_runs() {
-        let looping =
-            Task { review_loop: Some(crate::model::Loop { round: 1, max: 3, second: None }), ..Task::default() };
+        let looping = Task {
+            review_loop: Some(crate::model::Loop { round: 1, max: 3, ..Default::default() }),
+            ..Task::default()
+        };
         assert!(labels(&looping, true).contains(&"stop its review loop".to_string()));
         assert!(!labels(&Task::default(), true).contains(&"stop its review loop".to_string()));
         assert!(!labels(&looping, true).contains(&"review and fix until it passes".to_string()));
@@ -276,6 +288,16 @@ mod tests {
         assert!(!labels(&held("merged"), true).iter().any(|l| l.contains("approve CI")));
         let failing = Task { prs: vec![Ref { ci: Some("failing".into()), ..pr("open", true) }], ..Task::default() };
         assert!(!labels(&failing, true).iter().any(|l| l.contains("approve CI")));
+    }
+
+    #[test]
+    fn a_pr_with_an_agent_on_it_is_not_offered_a_plain_look() {
+        let on = |job: &str, agents| Task { job: job.into(), lane: "mine".into(), agents, ..Task::default() };
+        let agent = || vec![crate::model::Herdr { status: Some("idle".into()), ..Default::default() }];
+        assert!(labels(&on("pr", Vec::new()), true).contains(&"look at it".to_string()));
+        assert!(!labels(&on("pr", agent()), true).contains(&"look at it".to_string()));
+        // A job that names what to do is still offered to the agent that is there.
+        assert!(labels(&on("ci", agent()), true).contains(&"fix CI".to_string()));
     }
 
     fn labels(t: &Task, can_spawn: bool) -> Vec<String> {

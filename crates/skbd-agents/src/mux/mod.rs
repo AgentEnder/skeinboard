@@ -583,6 +583,16 @@ impl Registry {
 
     /// Start an agent with the chosen driver. The block names the driver.
     pub fn open(&self, what: &OpenRequest) -> Result<MuxBlock, Error> {
+        self.open_in(&self.chosen(), what)
+    }
+
+    /// Whether a driver by this name can be used right now.
+    pub fn available_in(&self, name: &str) -> bool {
+        self.driver(name).is_ok_and(|d| d.available())
+    }
+
+    /// Open an agent in the driver named, whichever one is chosen for new agents.
+    pub fn open_in(&self, name: &str, what: &OpenRequest) -> Result<MuxBlock, Error> {
         self.may_reach()?;
         let resume = what.resume.filter(|r| !r.is_empty());
         if let Some(resume) = resume.filter(|r| !agents::is_id(r)) {
@@ -592,7 +602,7 @@ impl Registry {
             Some(name) => (self.agents)(name)?,
             None => (self.agents)(&agents::chosen())?,
         };
-        let driver = self.driver(&self.chosen())?;
+        let driver = self.driver(name)?;
         let mut block = driver.open(&Open {
             label: what.label,
             cwd: what.cwd,

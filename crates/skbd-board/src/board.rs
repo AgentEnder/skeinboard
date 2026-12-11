@@ -83,6 +83,21 @@ fn open_own(r: &Ref) -> bool {
     !r.theirs && r.is_open_pr()
 }
 
+/// What to ask of a task's worktree to learn whether it holds unpushed work.
+fn worktree_ask(front: &Front) -> worktrees::Ask {
+    let prs: Vec<&Ref> = front.prs().collect();
+    let read = |r: &&&Ref| r.last_commit_at.as_deref().is_some_and(|at| !at.is_empty());
+    let on_pr = prs.iter().filter(read).filter_map(|r| r.last_commit_at.clone()).collect();
+    // A PR of yours that no sweep has read yet cannot say what it holds. A
+    // branch pushed by another tool leaves no remote ref here either, so the
+    // commits are not judged until the PR has been read.
+    let unread = prs.iter().any(|r| open_own(r) && !read(&r));
+    // A merged or closed PR leaves nothing to push. A squash merge puts the
+    // commits on no remote branch, so they would read as unpushed for good.
+    let pushes = !unread && (prs.is_empty() || prs.iter().any(|r| open_own(r)));
+    worktrees::Ask { dir: front.worktree.clone().unwrap_or_default(), pushes, on_pr }
+}
+
 /// The frontmatter the lanes should judge.
 ///
 /// `running` is a claim an agent made, and a claim outlives a tab that was
@@ -93,6 +108,16 @@ fn open_own(r: &Ref) -> bool {
 /// One rule covers however many agents a task has. Any agent working means
 /// the task is running. Else any agent blocked makes the task yours. Else
 /// every agent has stopped, and the PR decides.
+/// How long an agent has to start on a job before an idle reading counts.
+const PICKUP_MS: i64 = 60_000;
+
+/// Whether the task's agent was given its job within the last minute.
+fn just_told(front: &Front) -> bool {
+    let told = store::time(front.lead_block().and_then(|block| block.started_at.as_deref()));
+    let now = store::time(Some(&store::now()));
+    told != 0 && (0..PICKUP_MS).contains(&(now - told))
+}
+
 pub fn effective_front(mux: &Registry, rec: &Record, live: Option<&Live>) -> Judged {
     let Some(front) = rec.front.as_ref() else { return Judged { front: None, stale: None } };
     let moved = |status: &str, stale: Option<&'static str>| Judged {
@@ -114,8 +139,11 @@ pub fn effective_front(mux: &Registry, rec: &Record, live: Option<&Live>) -> Jud
     let statuses = mux.statuses(front, live);
     let agents = mux::overall(&statuses);
     // An agent that is working is work in motion, whatever the record says.
-    // Somebody typed into its pane, and nothing told the store.
-    if agents == Some("working") && !claimed && !terminal {
+    // Somebody typed into its pane, and nothing told the store. A finding of
+    // not reproducible is the agent's own, so its work afterwards outranks it.
+    // `done` and `dismissed` are a person's word and stand.
+    let unfound = front.status == "not-reproducible";
+    if agents == Some("working") && !claimed && (!terminal || unfound) {
         return moved("running", None);
     }
     // A blocked agent has stopped to ask, so the next move is yours whatever the
@@ -127,6 +155,10 @@ pub fn effective_front(mux: &Registry, rec: &Record, live: Option<&Live>) -> Jud
     // over. A PR that is open or merged decides the column. With neither, the
     // agents have nothing on GitHub to show, so the next move is yours.
     if front.status == "running" && agents == Some("idle") {
+        // An agent told its job a moment ago has not started on it yet.
+        if just_told(front) {
+            return same();
+        }
         let shown = front.prs().any(|r| r.is_open_pr() || r.state_is("merged"));
         return if shown {
             moved("pr-open", Some("its agent has stopped"))
@@ -216,6 +248,8 @@ pub struct Marks {
     pub local_work: Option<String>,
     /// The work is local and no agent is there to be waited on.
     pub stranded: bool,
+    /// The question the task's agent waits on an answer to.
+    pub asking: Option<String>,
 }
 
 fn or_null(text: &str) -> Value {
@@ -248,6 +282,7 @@ pub fn task_view(
     let of_kind = |kind: &str| -> Vec<Value> { refs.iter().filter(|r| r["kind"] == kind).cloned().collect() };
 
     let mut reasons: Vec<String> = Vec::new();
+    reasons.extend(marks.asking.as_ref().map(|question| format!("its agent asks: {}", jobs::clip(question))));
     reasons.extend(marks.stale_claim.clone());
     reasons.extend(marks.local_work.clone());
     reasons.extend(
@@ -265,7 +300,9 @@ pub fn task_view(
     put("id", json!(rec.id));
     put("title", json!(if front.title.is_empty() { &rec.id } else { &front.title }));
     put("status", or_null(&front.status));
-    put("lane", json!(store::lane_of(rec.front.as_ref(), stack)));
+    // A question from its agent is yours to answer, whatever else the task waits on.
+    let lane = store::lane_of(rec.front.as_ref(), stack);
+    put("lane", json!(if marks.asking.is_some() && lane != "done" { "mine" } else { lane }));
     put("urgency", json!(store::urgency_of(rec.front.as_ref(), stack)));
     put("reasons", json!(reasons));
     put("stack", stack_view(rec, stack));
@@ -288,7 +325,7 @@ pub fn task_view(
     // The review loop "work it" started, and the step the board owes it.
     put(
         "loop",
-        front.r#loop.as_ref().map_or(Value::Null, |l| json!({ "round": l.round, "max": l.max, "second": l.second })),
+        front.r#loop.as_ref().map_or(Value::Null, |l| json!({ "round": l.round, "max": l.max, "second": l.second, "last": l.last, "lost": store::review_lost(&front) })),
     );
     let second = || marks.stranded.then(|| jobs::second_opinion_step(&front)).flatten();
     put("next", json!(jobs::loop_step(&front).or_else(second).or_else(|| jobs::ci_step(&front))));
@@ -364,20 +401,11 @@ pub fn board(store: &Store, mux: &Registry, opts: &Options) -> Value {
     let open =
         |front: &Front| front.worktree.as_deref().is_some_and(|w| !w.is_empty()) && !store::is_terminal(&front.status);
     // Work that exists only on this machine keeps its task in motion while an agent is on it.
-    let asks: Vec<worktrees::Ask> = listed
-        .iter()
-        .filter_map(|rec| rec.front.as_ref().filter(|f| open(f)))
-        .map(|front| {
-            let prs: Vec<&Ref> = front.prs().collect();
-            let on_pr = prs.iter().filter_map(|r| r.last_commit_at.clone()).filter(|at| !at.is_empty()).collect();
-            // A merged or closed PR leaves nothing to push. A squash merge puts the
-            // commits on no remote branch, so they would read as unpushed for good.
-            let pushes = prs.is_empty() || prs.iter().any(|r| open_own(r));
-            worktrees::Ask { dir: front.worktree.clone().unwrap_or_default(), pushes, on_pr }
-        })
-        .collect();
+    let asks: Vec<worktrees::Ask> =
+        listed.iter().filter_map(|rec| rec.front.as_ref().filter(|f| open(f))).map(worktree_ask).collect();
     let local = worktrees::local_work_of(store, &asks);
 
+    let asked = crate::asks::waiting(&store.dir);
     let mut marks: HashMap<String, Marks> = HashMap::new();
     let records: Vec<Record> = listed
         .iter()
@@ -400,7 +428,8 @@ pub fn board(store: &Store, mux: &Registry, opts: &Options) -> Value {
                 _ => unpushed.clone(),
             };
             let stale_claim = if unpushed.is_some() { None } else { judged.stale.map(str::to_string) };
-            marks.insert(rec.id.clone(), Marks { stale_claim, local_work, stranded });
+            let asking = asked.iter().find(|ask| ask.task == rec.id).map(|ask| ask.questions[0].question.clone());
+            marks.insert(rec.id.clone(), Marks { stale_claim, local_work, stranded, asking });
             let front = match (judged.front, moved) {
                 (Some(front), Some(status)) => Some(Front { status: status.to_string(), ..front }),
                 (front, _) => front,
@@ -490,6 +519,26 @@ mod tests {
     fn idle(refs: Vec<Ref>) -> Front {
         let (_dir, mux) = registry();
         effective_front(&mux, &record("running", refs), Some(&seen("idle"))).front.unwrap()
+    }
+
+    #[test]
+    fn an_agent_just_told_its_job_is_not_yet_idle() {
+        let (_dir, mux) = registry();
+        let told = |at: String| {
+            let block = MuxBlock { started_at: Some(at), ..herdr_block() };
+            let front = Front {
+                id: "t-a".into(),
+                status: "running".into(),
+                agents: on(&[block]),
+                refs: vec![pr_of("open")],
+                ..Front::default()
+            };
+            let rec = Record { id: "t-a".into(), front: Some(front), ..Record::default() };
+            effective_front(&mux, &rec, Some(&seen("idle"))).front.unwrap().status
+        };
+        let now = store::time(Some(&store::now()));
+        assert_eq!(told(store::stamp(now - 5_000)), "running");
+        assert_eq!(told(store::stamp(now - 5 * 60_000)), "pr-open");
     }
 
     fn pr_of(state: &str) -> Ref {
@@ -611,6 +660,23 @@ mod tests {
     }
 
     #[test]
+    fn a_pr_nothing_has_read_yet_does_not_make_its_commits_unpushed() {
+        let pr = |last: Option<&str>| Ref {
+            state: Some("open".into()),
+            last_commit_at: last.map(str::to_string),
+            ..Ref::new("github:o/r#2", "pr", None)
+        };
+        let ask = |refs: Vec<Ref>| worktree_ask(&Front { refs, ..Front::default() });
+        // an agent just attached it, and no sweep has read it
+        assert!(!ask(vec![pr(None)]).pushes);
+        // once read, its last commit is what the worktree is held against
+        let read = ask(vec![pr(Some("2026-12-11T00:34:04Z"))]);
+        assert!(read.pushes && read.on_pr == ["2026-12-11T00:34:04Z"]);
+        // with no PR at all the commits are still yours to push
+        assert!(ask(Vec::new()).pushes);
+    }
+
+    #[test]
     fn a_blocked_agent_makes_a_live_task_wait_on_you() {
         assert_eq!(judge("running", "blocked"), "needs-input");
         assert_eq!(judge("pr-open", "blocked"), "needs-input");
@@ -639,6 +705,12 @@ mod tests {
         assert_eq!(idle(vec![pr_of("merged")]).status, "pr-open");
         // a working agent still is
         assert_eq!(judge("running", "working"), "running");
+        // an agent that carries on after finding nothing is working again
+        assert_eq!(judge("not-reproducible", "working"), "running");
+        assert_eq!(judge("not-reproducible", "idle"), "not-reproducible");
+        // a task a person closed stays closed
+        assert_eq!(judge("done", "working"), "done");
+        assert_eq!(judge("dismissed", "working"), "dismissed");
     }
 
     #[test]

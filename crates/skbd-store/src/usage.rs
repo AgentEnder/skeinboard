@@ -14,9 +14,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
-use skbd_config::config;
 use crate::rate::{clock, day, grouped, parse_ms};
 use crate::store::{Store, stamp};
+use skbd_config::config;
 
 /// One plan's chip in the footer.
 #[derive(Clone, Debug, PartialEq, Serialize)]

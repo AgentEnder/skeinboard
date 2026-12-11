@@ -49,6 +49,17 @@ pub struct Transcript {
     pub born: f64,
 }
 
+/// One side of a session's conversation: something the person typed, or the
+/// answer the agent ended a turn with.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Said {
+    pub at: String,
+    /// Whether the agent said it. The person did otherwise.
+    pub agent: bool,
+    pub text: String,
+}
+
 /// What a session began with.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Opening {
@@ -74,6 +85,11 @@ pub trait Adapter: Send + Sync {
     fn transcripts(&self) -> Vec<Transcript>;
     /// The prompts and directory a session began with.
     fn opening(&self, file: &Path) -> Opening;
+    /// What the person typed in a session and what the agent ended each turn
+    /// with, oldest first, when its transcript tells those apart from the rest.
+    fn said(&self, _file: &Path) -> Vec<Said> {
+        Vec::new()
+    }
     /// Arguments it takes ahead of the rest when a terminal of the daemon's hosts it.
     fn hosted_args(&self) -> Vec<String> {
         Vec::new()
@@ -467,5 +483,53 @@ mod tests {
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         assert!(on_path());
+    }
+
+    #[test]
+    fn a_session_gives_what_the_person_typed_and_what_ended_each_turn() {
+        let tmp = tempfile::tempdir().unwrap();
+        let claude = tmp.path().join("c.jsonl");
+        let lines = [
+            json!({"type":"user","timestamp":"t1","origin":{"kind":"human"},"message":{"content":"push it"}}),
+            json!({"type":"user","timestamp":"t2","isMeta":true,"origin":{"kind":"human"},"message":{"content":"skill text"}}),
+            json!({"type":"user","timestamp":"t3","origin":{"kind":"task-notification"},"message":{"content":"done"}}),
+            json!({"type":"user","timestamp":"t4","message":{"content":[{"type":"tool_result","content":"\"kind\":\"human\""}]}}),
+            json!({"type":"user","timestamp":"t4b","message":{"content":"<command-name>/clear</command-name>"}}),
+            json!({"type":"user","timestamp":"t4c","message":{"content":"a prompt from another program"}}),
+            json!({"type":"assistant","timestamp":"t5","message":{"stop_reason":"tool_use","content":[{"type":"text","text":"looking"}]}}),
+            json!({"type":"assistant","timestamp":"t6","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"Pushed."}]}}),
+        ];
+        std::fs::write(&claude, lines.map(|l| l.to_string()).join("\n")).unwrap();
+        let said = |at: &str, agent: bool, text: &str| Said { at: at.into(), agent, text: text.into() };
+        assert_eq!(
+            named("claude").unwrap().said(&claude),
+            [
+                said("t1", false, "push it"),
+                said("t4c", false, "a prompt from another program"),
+                said("t6", true, "Pushed.")
+            ]
+        );
+
+        let codex = tmp.path().join("x.jsonl");
+        let message = |at: &str, role: &str, phase: Option<&str>, texts: &[&str]| {
+            let content: Vec<Value> = texts.iter().map(|t| json!({"type":"input_text","text":t})).collect();
+            json!({"type":"response_item","timestamp":at,"payload":{"type":"message","role":role,"phase":phase,"content":content}})
+        };
+        let lines = [
+            message(
+                "t1",
+                "user",
+                None,
+                &["# AGENTS.md instructions for /w", "<environment_context>x</environment_context>"],
+            ),
+            message("t2", "user", None, &["review it again"]),
+            message("t3", "assistant", Some("commentary"), &["reading"]),
+            message("t4", "assistant", Some("final_answer"), &["No findings."]),
+        ];
+        std::fs::write(&codex, lines.map(|l| l.to_string()).join("\n")).unwrap();
+        assert_eq!(
+            named("codex").unwrap().said(&codex),
+            [said("t2", false, "review it again"), said("t4", true, "No findings.")]
+        );
     }
 }
