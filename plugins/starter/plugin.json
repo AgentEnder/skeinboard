@@ -1,0 +1,8 @@
+{
+  "name": "starter",
+  "version": "0.1.0",
+  "api": 1,
+  "capabilities": ["issues"],
+  "permissions": { "read": ["~/.skeinboard/starter"] },
+  "ids": { "prefix": "starter", "written": [{ "find": "\\bSTARTER-\\d+\\b" }] }
+}

@@ -152,8 +152,14 @@ fn usage(store: &Store) {
   theme install <dir>                   validate a pack and copy it in
 
   plugins [--json]                      the plugins installed, with what each provides and may reach
-  plugin add <dir> [--force]            install the plugin in a directory holding plugin.json and plugin.wasm,
-                                        and print what it may reach; --force replaces one of the same name
+  plugin create <name> [--dir <path>] [--sdk <path|git url>]
+                                        write the source of a new plugin, in Rust, into a directory named for it;
+                                        it builds as it is and reports issues from a file. --sdk builds it on the
+                                        skbd-plugin-sdk crate in a directory or a git repository; without it the
+                                        plugin needs no crate of Skeinboard's
+  plugin add <dir> [--build] [--force]  install the plugin in a directory holding plugin.json and plugin.wasm,
+                                        and print what it may reach; --build compiles its Rust source first,
+                                        and --force replaces one of the same name
   plugin remove <name>                  take an installed plugin out
 
   scan [--dry-run] [--task <id>]        refresh the store from GitHub and Linear; `skbd scan --help` for its flags

@@ -11,9 +11,21 @@ fn repo() -> PathBuf {
 
 /// Build the example and lay it out as an installed plugin with this manifest.
 fn installed(into: &Path, manifest: &str) -> PathBuf {
+    installed_from("example", into, manifest)
+}
+
+fn installed_from(member: &str, into: &Path, manifest: &str) -> PathBuf {
     let target = repo().join("app/target/plugins");
     let built = Command::new(env!("CARGO"))
-        .args(["build", "--quiet", "--release", "--target", "wasm32-unknown-unknown", "-p", "skbd-plugin-example"])
+        .args([
+            "build",
+            "--quiet",
+            "--release",
+            "--target",
+            "wasm32-unknown-unknown",
+            "-p",
+            &format!("skbd-plugin-{member}"),
+        ])
         .arg("--target-dir")
         .arg(&target)
         .current_dir(repo().join("plugins"))
@@ -24,10 +36,13 @@ fn installed(into: &Path, manifest: &str) -> PathBuf {
         "the example plugin did not build (`rustup target add wasm32-unknown-unknown` adds the target):\n{}",
         String::from_utf8_lossy(&built.stderr)
     );
-    let dir = into.join("plugins/example");
+    let dir = into.join("plugins").join(member);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::copy(target.join("wasm32-unknown-unknown/release/skbd_plugin_example.wasm"), dir.join("plugin.wasm"))
-        .unwrap();
+    std::fs::copy(
+        target.join(format!("wasm32-unknown-unknown/release/skbd_plugin_{member}.wasm")),
+        dir.join("plugin.wasm"),
+    )
+    .unwrap();
     std::fs::write(dir.join("plugin.json"), manifest).unwrap();
     dir
 }
@@ -98,4 +113,29 @@ fn a_plugin_for_another_contract_version_does_not_load() {
     let (loaded, failed) = skbd_plugins::load_all(&tmp.path().join("plugins"), &home);
     assert!(loaded.is_empty());
     assert!(failed[0].contains("version 99"), "{failed:?}");
+}
+
+#[test]
+fn the_starter_a_scaffold_copies_builds_and_reports_issues_from_its_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let manifest = std::fs::read_to_string(repo().join("plugins/starter/plugin.json")).unwrap();
+    let dir = installed_from("starter", tmp.path(), &manifest);
+    let mut plugin = skbd_plugins::load(&dir, &home).unwrap();
+
+    let empty = plugin.sweep(&Scope { org: None, limit: 50 }).unwrap();
+    assert!(empty.items.is_empty());
+    assert!(empty.notes[0].starts_with("no issues were read: "), "a missing file is a note: {:?}", empty.notes);
+
+    std::fs::create_dir_all(home.join(".skeinboard/starter")).unwrap();
+    std::fs::write(
+        home.join(".skeinboard/starter/issues.json"),
+        r#"[{ "id": "STARTER-1", "title": "Tidy the shed", "body": "soon" }, { "id": "STARTER-2", "title": "Done", "state": "closed" }]"#,
+    )
+    .unwrap();
+    let swept = plugin.sweep(&Scope { org: None, limit: 50 }).unwrap();
+    assert_eq!(swept.items.len(), 1);
+    assert_eq!((swept.items[0].r#ref.as_str(), swept.items[0].kind.as_str()), ("starter:STARTER-1", "issue"));
+    assert_eq!(swept.texts["starter:STARTER-1"], "soon");
+    assert_eq!(plugin.fetch(&["starter:STARTER-2".to_string()]).unwrap().items[0].state.as_deref(), Some("closed"));
 }

@@ -2031,5 +2031,43 @@ fn a_plugin_is_added_listed_with_what_it_may_reach_and_removed() {
     assert_eq!(s.work(&["plugin", "remove", "tracker"]).out, "tracker removed");
     assert!(!installed.exists());
     assert_eq!(s.work(&["plugin", "remove", "../store"]).err, "skbd: no plugin named ../store is installed");
-    assert_eq!(s.work(&["plugin"]).err, "skbd: plugin needs: add <dir> [--force] | remove <name>");
+    assert_eq!(
+        s.work(&["plugin"]).err,
+        "skbd: plugin needs: create <name> [--dir <path>] [--sdk <path|git url>] | add <dir> [--build] [--force] | remove <name>"
+    );
+
+    let made = s.path("made");
+    let dir = made.to_string_lossy().into_owned();
+    let created = s.work(&["plugin", "create", "my-tracker", "--dir", &dir]);
+    assert_eq!(created.err, "");
+    assert!(created.out.ends_with(&format!("install it with: skbd plugin add {dir} --build")), "{}", created.out);
+    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(made.join("plugin.json")).unwrap()).unwrap();
+    assert_eq!(manifest["name"], "my-tracker");
+    assert_eq!(manifest["permissions"]["read"], json!(["~/.skeinboard/my-tracker"]));
+    assert_eq!(manifest["ids"]["written"][0]["find"], "\\bMYTRACKER-\\d+\\b");
+    let source = std::fs::read_to_string(made.join("src/lib.rs")).unwrap();
+    assert!(source.contains("format!(\"my-tracker:{}\", issue.id)") && !source.contains("starter"));
+    assert!(std::fs::read_to_string(made.join("Cargo.toml")).unwrap().contains("name = \"skbd-plugin-my-tracker\""));
+    assert!(s.work(&["plugin", "create", "my-tracker", "--dir", &dir]).err.ends_with("already holds files"));
+    assert!(s.work(&["plugin", "create", "My Tracker"]).err.contains("lowercase letters, digits and dashes"));
+
+    // With the SDK named, the plugin builds on it: a directory is a path, and a URL is a git repository.
+    let sdk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/sdk").canonicalize().unwrap();
+    let with = |name: &str, sdk: &str| {
+        let dir = s.path(name);
+        let ran = s.work(&["plugin", "create", name, "--dir", &dir.to_string_lossy(), "--sdk", sdk]);
+        (ran, std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default(), dir)
+    };
+    let (ran, cargo, dir) = with("local", &sdk.to_string_lossy());
+    assert_eq!(ran.err, "");
+    assert!(cargo.contains(&format!("skbd-plugin-sdk = {{ path = {:?} }}", sdk.to_string_lossy())), "{cargo}");
+    let source = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+    assert!(
+        source.contains("skbd_plugin_sdk::read(FILE)") && source.contains("format!(\"local:{}\", issue.id)"),
+        "{source}"
+    );
+    assert!(std::fs::read_to_string(dir.join("plugin.json")).unwrap().contains("\\\\bLOCAL-\\\\d+"));
+    let (_, cargo, _) = with("remote", "https://git.example/skeinboard.git");
+    assert!(cargo.contains("skbd-plugin-sdk = { git = \"https://git.example/skeinboard.git\" }"), "{cargo}");
+    assert!(with("nowhere", "/no/such/sdk").0.err.contains("the SDK is not at /no/such/sdk"));
 }

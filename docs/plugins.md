@@ -21,6 +21,7 @@ Skeinboard runs the module with [Extism](https://extism.org). The module cannot 
 | To                                   | Run                             |
 | ------------------------------------ | ------------------------------- |
 | install the plugin in a directory    | `skbd plugin add <dir>`         |
+| compile its Rust source first        | `skbd plugin add <dir> --build` |
 | replace one that is installed        | `skbd plugin add <dir> --force` |
 | list the plugins and what each needs | `skbd plugins`                  |
 | take one out                         | `skbd plugin remove <name>`     |
@@ -132,7 +133,22 @@ Each `written` entry has a regular expression in `find`. The id is the whole mat
 
 ## Write a plugin in Rust
 
-`plugins/example` in the Skeinboard repo is a complete plugin that reads issues from a file. `plugins/sdk` is the crate it uses to reach the machine.
+`skbd plugin create <name>` writes the source of a new plugin into a directory named for it. The plugin builds as it is. It reports the issues listed in `~/.skeinboard/<name>/issues.json`, so replace that with a call to your tracker.
+
+```sh
+skbd plugin create tracker
+skbd plugin add tracker --build
+```
+
+`--build` compiles the source to WebAssembly and puts `plugin.wasm` beside the manifest before it installs. It needs the target once, from `rustup target add wasm32-unknown-unknown`.
+
+A plugin made this way declares the board's three functions itself and needs no crate of Skeinboard's. `--sdk` builds it on the `skbd-plugin-sdk` crate, which has those functions and the board's types ready. Name the crate's directory in a checkout of Skeinboard, or the URL of a git repository that holds it.
+
+```sh
+skbd plugin create tracker --sdk ~/repos/skeinboard/plugins/sdk
+```
+
+With the SDK a sweep looks like this.
 
 ```rust
 use extism_pdk::{FnResult, Json, plugin_fn};
@@ -152,15 +168,6 @@ pub fn sweep(Json(scope): Json<Scope>) -> FnResult<Json<Scanned>> {
 | `read_part(path, at, len)`  | `read`  | reads part of a file. A negative `at` counts back from the end |
 | `env(name)`                 | `env`   | gives an environment variable, when it is set                  |
 | `extism_pdk::http::request` | `hosts` | makes an HTTP request                                          |
-
-Build the module for `wasm32-unknown-unknown` and put it beside the manifest.
-
-```sh
-rustup target add wasm32-unknown-unknown
-cargo build --release --target wasm32-unknown-unknown
-cp target/wasm32-unknown-unknown/release/my_plugin.wasm my-plugin/plugin.wasm
-skbd plugin add my-plugin
-```
 
 Any language with an Extism plugin kit works. The module imports `skbd_exec`, `skbd_read` and `skbd_env` from the `extism:host/user` namespace. `skbd_exec` and `skbd_read` take a JSON request and return JSON, and a refusal comes back as `{ "refused": "why" }`.
 

@@ -191,6 +191,108 @@ pub fn install(from: &Path, plugins: &Path, home: &Path, replace: bool) -> Resul
     Ok(manifest)
 }
 
+/// The starter plugin's files, which a scaffold renames. It needs no crate of Skeinboard's.
+const STARTER: [(&str, &str); 3] = [
+    ("Cargo.toml", include_str!("../../../plugins/starter/Cargo.toml")),
+    ("plugin.json", include_str!("../../../plugins/starter/plugin.json")),
+    ("src/lib.rs", include_str!("../../../plugins/starter/src/lib.rs")),
+];
+
+/// The example plugin's files, which a scaffold renames when it has the SDK to build on.
+const EXAMPLE: [(&str, &str); 2] = [
+    ("plugin.json", include_str!("../../../plugins/example/plugin.json")),
+    ("src/lib.rs", include_str!("../../../plugins/example/src/lib.rs")),
+];
+
+const PROFILE: &str = "\n[profile.release]\nopt-level = \"s\"\nlto = true\nstrip = true\n\n[workspace]\n";
+
+/// Where a scaffolded plugin gets `skbd-plugin-sdk` from, as a Cargo dependency.
+/// A URL is a git repository, and anything else is a directory holding the crate.
+fn sdk_source(sdk: &str) -> Result<String> {
+    let remote = sdk.contains("://") || sdk.starts_with("git@");
+    if remote {
+        return Ok(format!("{{ git = {} }}", serde_json::to_string(sdk)?));
+    }
+    let dir = std::fs::canonicalize(sdk).with_context(|| format!("the SDK is not at {sdk}"))?;
+    if !dir.join("Cargo.toml").is_file() {
+        bail!("{} holds no Cargo.toml; name the directory of the skbd-plugin-sdk crate", grant::shown(&dir));
+    }
+    Ok(format!("{{ path = {} }}", serde_json::to_string(&grant::shown(&dir))?))
+}
+
+/// Write the source of a new plugin named `name` into `dir`, which must not hold anything yet.
+/// It builds as it is and reports issues from a file, as a place to start from.
+///
+/// With `sdk`, the plugin depends on the `skbd-plugin-sdk` crate at that directory or git URL.
+/// Without it the plugin declares what it needs itself, so it builds with no checkout of Skeinboard.
+pub fn scaffold(name: &str, dir: &Path, sdk: Option<&str>) -> Result<()> {
+    let manifest = Manifest { name: name.to_string(), api: skbd_plugin_api::API, ..Manifest::default() };
+    if manifest.name.is_empty() || manifest.refused().is_some_and(|why| why.contains("name")) {
+        bail!("a plugin's name holds lowercase letters, digits and dashes");
+    }
+    if dir.read_dir().is_ok_and(|mut entries| entries.next().is_some()) {
+        bail!("{} already holds files", grant::shown(dir));
+    }
+    let ids = name.replace('-', "").to_uppercase();
+    let files: Vec<(&str, String)> = match sdk {
+        None => STARTER
+            .iter()
+            .map(|(file, text)| {
+                let renamed = text.replace("STARTER", &ids).replace("starter", name);
+                (*file, if *file == "Cargo.toml" { renamed + PROFILE } else { renamed })
+            })
+            .collect(),
+        Some(sdk) => {
+            let cargo = format!(
+                "[package]\nname = \"skbd-plugin-{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
+                 description = \"A Skeinboard plugin.\"\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n[dependencies]\n\
+                 extism-pdk = \"1.4\"\nserde = {{ version = \"1\", features = [\"derive\"] }}\nserde_json = \"1\"\n\
+                 skbd-plugin-sdk = {}\n{PROFILE}",
+                sdk_source(sdk)?
+            );
+            let renamed = EXAMPLE.iter().map(|(file, text)| {
+                (
+                    *file,
+                    text.replace("EX-", &format!("{ids}-"))
+                        .replace("An example plugin", "A plugin")
+                        .replace("example", name),
+                )
+            });
+            std::iter::once(("Cargo.toml", cargo)).chain(renamed).collect()
+        }
+    };
+    for (file, text) in files {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap_or(dir))?;
+        std::fs::write(&path, text).with_context(|| format!("writing {}", grant::shown(&path)))?;
+    }
+    std::fs::write(dir.join(".gitignore"), "target/\nplugin.wasm\n")?;
+    Ok(())
+}
+
+/// Compile the Rust plugin in `dir` to WebAssembly and put it beside the manifest as `plugin.wasm`.
+pub fn build(dir: &Path) -> Result<()> {
+    let target = dir.join("target");
+    let ran = Command::new("cargo")
+        .args(["build", "--release", "--target", "wasm32-unknown-unknown", "--target-dir"])
+        .arg(&target)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .status()
+        .context("cargo could not be started")?;
+    if !ran.success() {
+        bail!(
+            "the plugin did not build; `rustup target add wasm32-unknown-unknown` adds the target when it is missing"
+        );
+    }
+    let out = target.join("wasm32-unknown-unknown/release");
+    let built =
+        std::fs::read_dir(&out)?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "wasm"));
+    let Some(built) = built else { bail!("the build left no .wasm in {}", grant::shown(&out)) };
+    std::fs::copy(&built, dir.join("plugin.wasm"))?;
+    Ok(())
+}
+
 /// Take an installed plugin out.
 pub fn remove(plugins: &Path, name: &str) -> Result<()> {
     let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');

@@ -60,7 +60,18 @@ pub(super) fn plugins(argv: &[String]) -> Result<()> {
 pub(super) fn plugin(argv: &[String]) -> Result<()> {
     let f = Flags::parse(argv);
     match (f.word(0), f.word(1)) {
+        (Some("create"), Some(name)) => {
+            let into = f.text("dir").map_or_else(|| PathBuf::from(name), PathBuf::from);
+            skbd_plugins::scaffold(name, &into, f.text("sdk"))?;
+            println!("{name} created -> {}", into.display());
+            println!("it reports the issues in ~/.skeinboard/{name}/issues.json until you change src/lib.rs");
+            println!("install it with: skbd plugin add {} --build", into.display());
+            Ok(())
+        }
         (Some("add"), Some(from)) => {
+            if f.on("build") {
+                skbd_plugins::build(Path::new(from))?;
+            }
             let manifest = skbd_plugins::install(Path::new(from), &dir(), &config::home_dir(), f.on("force"))?;
             println!("{} {} installed -> {}", manifest.name, manifest.version, dir().join(&manifest.name).display());
             println!("provides: {}", provides(&manifest));
@@ -74,6 +85,8 @@ pub(super) fn plugin(argv: &[String]) -> Result<()> {
             println!("{name} removed");
             Ok(())
         }
-        _ => bail!("plugin needs: add <dir> [--force] | remove <name>"),
+        _ => bail!(
+            "plugin needs: create <name> [--dir <path>] [--sdk <path|git url>] | add <dir> [--build] [--force] | remove <name>"
+        ),
     }
 }

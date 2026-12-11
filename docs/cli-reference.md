@@ -406,11 +406,14 @@ The plugins installed, with what each provides and may reach.
 ## `skbd plugin`
 
 ```text
-skbd plugin add <dir> [--force]
+skbd plugin create <name> [--dir <path>] [--sdk <path|git url>]
+skbd plugin add <dir> [--build] [--force]
 skbd plugin remove <name>
 ```
 
-Install the plugin in a directory holding plugin.json and plugin.wasm, and print what it may reach; --force replaces one of the same name.
+Write the source of a new plugin, in Rust, into a directory named for it; it builds as it is and reports issues from a file. --sdk builds it on the skbd-plugin-sdk crate in a directory or a git repository; without it the plugin needs no crate of Skeinboard's.
+
+Install the plugin in a directory holding plugin.json and plugin.wasm, and print what it may reach; --build compiles its Rust source first, and --force replaces one of the same name.
 
 Take an installed plugin out.
 
