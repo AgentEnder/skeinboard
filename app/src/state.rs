@@ -9,25 +9,45 @@ use crate::derive::epoch_of;
 use crate::model::{Board, COLUMNS, Ref, Task};
 
 /// One way to slice the board. A task carries some values in each, or none.
+/// `Of` is a facet a plugin declares, by its key. The rest are the board's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Facet {
-    Org,
-    Repo,
-    Team,
+    Of(&'static str),
     Priority,
     Project,
     Label,
 }
 
+/// A key as a value that lives as long as the program. There are only as
+/// many as plugins declare facets.
+pub fn kept(key: &str) -> &'static str {
+    static KEYS: std::sync::Mutex<BTreeSet<&'static str>> = std::sync::Mutex::new(BTreeSet::new());
+    let mut keys = KEYS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(known) = keys.get(key) {
+        return known;
+    }
+    let known: &'static str = Box::leak(key.to_string().into_boxed_str());
+    keys.insert(known);
+    known
+}
+
 impl Facet {
-    pub const ALL: [Self; 6] = [Self::Org, Self::Repo, Self::Team, Self::Priority, Self::Project, Self::Label];
+    const OWN: [Self; 3] = [Self::Priority, Self::Project, Self::Label];
+
+    /// The facet a key names.
+    pub fn of(key: &str) -> Self {
+        Self::OWN.into_iter().find(|own| own.key() == key).unwrap_or_else(|| Self::Of(kept(key)))
+    }
+
+    /// Every facet of a board: what its plugins declare, then the board's own.
+    pub fn all(board: &Board) -> Vec<Self> {
+        board.facets.iter().map(|spec| Self::of(&spec.key)).chain(Self::OWN).collect()
+    }
 
     /// Its name in the settings file and in selectors.
     pub fn key(self) -> &'static str {
         match self {
-            Self::Org => "org",
-            Self::Repo => "repo",
-            Self::Team => "team",
+            Self::Of(key) => key,
             Self::Priority => "priority",
             Self::Project => "project",
             Self::Label => "label",
@@ -40,7 +60,7 @@ impl Facet {
             Self::Priority => Some("no priority"),
             Self::Project => Some("no project"),
             Self::Label => Some("no label"),
-            Self::Org | Self::Repo | Self::Team => None,
+            Self::Of(_) => None,
         }
     }
 
@@ -52,11 +72,8 @@ impl Facet {
     /// A task's values, each once. Priority, project and label give a task
     /// with none the empty value, so it can be hidden too.
     pub fn values(self, t: &Task) -> Vec<String> {
-        let refs = || t.issues.iter().chain(&t.prs);
         let mut found: Vec<String> = match self {
-            Self::Org => refs().filter_map(Ref::repo).filter_map(|r| r.split_once('/')).map(|r| r.0.into()).collect(),
-            Self::Repo => refs().filter_map(Ref::repo).map(str::to_string).collect(),
-            Self::Team => refs().filter_map(Ref::team).map(str::to_string).collect(),
+            Self::Of(key) => t.issues.iter().chain(&t.prs).filter_map(|r: &Ref| r.facets.get(key).cloned()).collect(),
             Self::Priority => t.priority.iter().map(|p| p.name.clone()).collect(),
             Self::Project => t.projects.clone(),
             Self::Label => t.labels.clone(),
@@ -260,8 +277,15 @@ mod tests {
         b
     }
 
+    /// A ref with the facet values the built-in plugins give one like it.
     fn on(provider: &str, label: &str) -> Ref {
-        Ref { provider: provider.into(), label: label.into(), theirs: true, ..Ref::default() }
+        let sliced: Vec<(&str, &str)> = match (provider, label.split_once('#'), label.split_once('-')) {
+            ("github", Some((repo, _)), _) => vec![("org", repo.split('/').next().unwrap_or_default()), ("repo", repo)],
+            ("linear", _, Some((team, _))) => vec![("team", team)],
+            _ => Vec::new(),
+        };
+        let facets = sliced.into_iter().map(|(key, value)| (key.to_string(), value.to_string())).collect();
+        Ref { provider: provider.into(), label: label.into(), theirs: true, facets, ..Ref::default() }
     }
 
     /// A task with these refs, and a priority when a rank is given.
@@ -280,16 +304,16 @@ mod tests {
         let mut t = held("t", &[("github", "nrwl/nx#1"), ("github", "nrwl/nx#2"), ("linear", "NXC-9")], Some(2));
         t.prs = vec![on("github", "nrwl/ocean#7"), on("github", "me/dotfiles#3")];
         t.labels = vec!["bug".into()];
-        assert_eq!(Facet::Org.values(&t), ["me", "nrwl"]);
-        assert_eq!(Facet::Repo.values(&t), ["me/dotfiles", "nrwl/nx", "nrwl/ocean"]);
-        assert_eq!(Facet::Team.values(&t), ["NXC"]);
+        assert_eq!(Facet::Of("org").values(&t), ["me", "nrwl"]);
+        assert_eq!(Facet::Of("repo").values(&t), ["me/dotfiles", "nrwl/nx", "nrwl/ocean"]);
+        assert_eq!(Facet::Of("team").values(&t), ["NXC"]);
         assert_eq!(Facet::Priority.values(&t), ["high"]);
         assert_eq!(Facet::Label.values(&t), ["bug"]);
         assert_eq!(Facet::Project.values(&t), [""], "no project is a value of its own");
 
         let bare = Task::default();
-        assert!(Facet::Org.values(&bare).is_empty() && Facet::Repo.values(&bare).is_empty());
-        assert!(Facet::Team.values(&bare).is_empty());
+        assert!(Facet::Of("org").values(&bare).is_empty() && Facet::Of("repo").values(&bare).is_empty());
+        assert!(Facet::Of("team").values(&bare).is_empty());
         assert_eq!(
             (Facet::Priority.values(&bare), Facet::Label.values(&bare)),
             (vec![String::new()], vec![String::new()])
@@ -307,14 +331,14 @@ mod tests {
         b.groups.insert("done".into(), vec![held("d", &[("linear", "NXC-1")], Some(1))]);
         let mut f = Filters::default();
         let row = |value: &str, count: usize| (value.to_string(), count);
-        assert_eq!(f.tally(&b, Facet::Org), [row("nrwl", 2), row("acme", 1)], "a task counts once per value");
-        assert_eq!(f.tally(&b, Facet::Repo), [row("nrwl/nx", 2), row("acme/app", 1)]);
-        assert_eq!(f.tally(&b, Facet::Team), [row("NXC", 1)], "done tasks count");
+        assert_eq!(f.tally(&b, Facet::Of("org")), [row("nrwl", 2), row("acme", 1)], "a task counts once per value");
+        assert_eq!(f.tally(&b, Facet::Of("repo")), [row("nrwl/nx", 2), row("acme/app", 1)]);
+        assert_eq!(f.tally(&b, Facet::Of("team")), [row("NXC", 1)], "done tasks count");
         assert_eq!(f.tally(&b, Facet::Priority), [row("urgent", 2), row("low", 1), row("", 1)]);
-        assert!(f.tally(&Board::default(), Facet::Org).is_empty());
+        assert!(f.tally(&Board::default(), Facet::Of("org")).is_empty());
 
-        f.toggle(Facet::Org, "gone");
-        assert_eq!(f.tally(&b, Facet::Org), [row("nrwl", 2), row("acme", 1), row("gone", 0)]);
+        f.toggle(Facet::Of("org"), "gone");
+        assert_eq!(f.tally(&b, Facet::Of("org")), [row("nrwl", 2), row("acme", 1), row("gone", 0)]);
     }
 
     #[test]
@@ -330,31 +354,31 @@ mod tests {
         assert_eq!(ids(&f).len(), 4);
 
         // One value on is enough, and a task with no repository is not judged by them.
-        f.toggle(Facet::Repo, "acme/app");
+        f.toggle(Facet::Of("repo"), "acme/app");
         assert_eq!(ids(&f), ["nx", "both", "ticket"]);
-        assert!(f.is_off(Facet::Repo, "acme/app") && !f.is_off(Facet::Repo, "nrwl/nx"));
-        f.toggle(Facet::Repo, "nrwl/nx");
+        assert!(f.is_off(Facet::Of("repo"), "acme/app") && !f.is_off(Facet::Of("repo"), "nrwl/nx"));
+        f.toggle(Facet::Of("repo"), "nrwl/nx");
         assert_eq!(ids(&f), ["ticket"]);
         assert_eq!(f.off(), 2);
 
         // An organization that is off hides its repositories' tasks, whatever the repositories say.
-        f.hide(Facet::Repo, []);
-        f.toggle(Facet::Org, "nrwl");
+        f.hide(Facet::Of("repo"), []);
+        f.toggle(Facet::Of("org"), "nrwl");
         assert_eq!(ids(&f), ["both", "app", "ticket"]);
 
         // Every facet has to pass.
         f.toggle(Facet::Priority, "");
         assert_eq!(ids(&f), ["app"]);
         f.toggle(Facet::Priority, "");
-        f.toggle(Facet::Team, "NXC");
+        f.toggle(Facet::Of("team"), "NXC");
         assert_eq!(ids(&f), ["both", "app"]);
 
         // A value nobody has turned off is on, so a new one shows.
         let fresh = held("new", &[("github", "fresh/repo#1")], None);
         assert!(f.keeps(&fresh));
 
-        f.toggle(Facet::Org, "nrwl");
-        f.toggle(Facet::Team, "NXC");
+        f.toggle(Facet::Of("org"), "nrwl");
+        f.toggle(Facet::Of("team"), "NXC");
         assert!(f.hidden.is_empty() && f.off() == 0, "a facet with nothing off leaves no entry behind");
     }
 
@@ -366,8 +390,8 @@ mod tests {
             held("lib", &[("github", "acme/lib#1")], None),
         ]);
         let mut f = Filters::default();
-        f.toggle(Facet::Repo, "acme/app");
-        f.only(&b, Facet::Repo, "acme/app");
+        f.toggle(Facet::Of("repo"), "acme/app");
+        f.only(&b, Facet::Of("repo"), "acme/app");
         let ids: Vec<_> = f.lane(&b, "mine").iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, ["app"]);
         assert_eq!(f.off(), 2);

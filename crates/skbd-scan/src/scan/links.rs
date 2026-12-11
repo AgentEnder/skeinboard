@@ -105,6 +105,7 @@ mod tests {
             ids: Some(skbd_plugin_api::Ids {
                 prefix: "tracker".into(),
                 written: vec![skbd_plugin_api::Written { find: r"\bTR-\d+\b".into(), ..Default::default() }],
+                ..Default::default()
             }),
             ..Manifest::default()
         };

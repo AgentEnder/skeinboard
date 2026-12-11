@@ -43,12 +43,59 @@ fn launchable(records: &[Record]) -> Vec<String> {
         .collect()
 }
 
+/// One way the filter menu slices a provider's items, with its pattern ready.
+struct Sliced {
+    prefix: String,
+    key: String,
+    title: String,
+    under: Option<String>,
+    find: regex::Regex,
+    value: String,
+}
+
+/// Every facet the installed plugins declare, in the order they are listed.
+fn sliced() -> Vec<Sliced> {
+    let known = skbd_plugins::manifests(&config::dir().join("plugins"));
+    let ids = known.into_iter().filter_map(|manifest| manifest.ids);
+    let each = ids.flat_map(|ids| {
+        let prefix = ids.prefix;
+        ids.facets.into_iter().filter_map(move |facet| {
+            let find = regex::Regex::new(&facet.find).ok()?;
+            let value = if facet.value.is_empty() { "$1".to_string() } else { facet.value };
+            Some(Sliced { prefix: prefix.clone(), key: facet.key, title: facet.title, under: facet.under, find, value })
+        })
+    });
+    each.collect()
+}
+
+/// The facets as the app lists them: one for each key, the first to name it.
+fn facets_view(sliced: &[Sliced]) -> Value {
+    let mut seen = HashSet::new();
+    let first = sliced.iter().filter(|facet| seen.insert(facet.key.as_str()));
+    first.map(|facet| json!({ "key": facet.key, "title": facet.title, "under": facet.under })).collect()
+}
+
+/// A ref's value in each facet its provider declares.
+fn facets_of(sliced: &[Sliced], provider: &str, id: &str) -> Value {
+    let mut values = serde_json::Map::new();
+    for facet in sliced.iter().filter(|facet| facet.prefix == provider) {
+        if let Some(found) = facet.find.captures(id) {
+            let mut value = String::new();
+            found.expand(&facet.value, &mut value);
+            values.insert(facet.key.clone(), json!(value));
+        }
+    }
+    Value::Object(values)
+}
+
 /// One ref as a card's row shows it.
 pub fn ref_view(r: &Ref) -> Value {
     // The provider is the prefix its plugin gives its ids.
     let (provider, bare) = r.r#ref.split_once(':').unwrap_or(("github", &r.r#ref));
+    static SLICED: std::sync::LazyLock<Vec<Sliced>> = std::sync::LazyLock::new(sliced);
     json!({
         "ref": r.r#ref,
+        "facets": facets_of(&SLICED, provider, bare),
         "kind": if r.kind.is_empty() { "issue" } else { r.kind.as_str() },
         "provider": provider,
         "label": bare,
@@ -461,6 +508,7 @@ pub fn board(store: &Store, mux: &Registry, opts: &Options) -> Value {
         // Repos a new task can be given a worktree in: the ones with a checkout here.
         "repos": launchable(&listed),
         "defaultRepo": config::get("github.defaultRepo"),
+        "facets": facets_view(&sliced()),
         "dir": store.tasks(),
         "lanes": store::LANES,
         "statuses": store::statuses(),
@@ -722,6 +770,16 @@ mod tests {
         assert_eq!(view["label"], "NXC-1");
         assert_eq!(view["pushedSinceReview"], Value::Null);
         assert_eq!(view["openThreads"], 0);
-        assert_eq!(view.as_object().unwrap().len(), 22);
+        assert_eq!(view["facets"], json!({ "team": "NXC" }));
+        let pr = ref_view(&Ref::new("github:nrwl/nx#7", "pr", None));
+        assert_eq!(pr["facets"], json!({ "org": "nrwl", "repo": "nrwl/nx" }));
+        assert_eq!(
+            ref_view(&Ref::new("tracker:TR-1", "", None))["facets"],
+            json!({}),
+            "a provider that declares none has none"
+        );
+        assert_eq!(view.as_object().unwrap().len(), 23);
+        let listed = facets_view(&sliced());
+        assert_eq!(listed[1], json!({ "key": "repo", "title": "Repository", "under": "org" }));
     }
 }

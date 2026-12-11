@@ -105,14 +105,16 @@ Press `/` or click the search box to type. The text is matched against each task
 
 Press `F` or click **filter** to open the filter menu. It lists what the tasks on the board carry, in sections, with a count of tasks beside each row.
 
-| Section        | Rows                                              |
-| -------------- | ------------------------------------------------- |
-| top row        | only tasks with a PR of yours                     |
-| GitHub         | each organization, with its repositories under it |
-| Linear team    | the team key of each ticket, such as `NXC`        |
-| Priority       | each priority, and **no priority**                |
-| Linear project | each project, and **no project**                  |
-| Label          | each label, and **no label**                      |
+| Section     | Rows                                              |
+| ----------- | ------------------------------------------------- |
+| top row     | only tasks with a PR of yours                     |
+| GitHub      | each organization, with its repositories under it |
+| Linear team | the team key of each ticket, such as `NXC`        |
+| Priority    | each priority, and **no priority**                |
+| Project     | each project, and **no project**                  |
+| Label       | each label, and **no label**                      |
+
+The GitHub and Linear team sections come from those plugins, and a plugin you install can add sections of its own. See [Filter sections](plugins.md#filter-sections).
 
 Every row is on until you turn it off. Click a row to turn it off or on, and the menu stays open. A task is shown when every section passes it. A section passes a task when any of the task's rows in that section is on. A task with no row in a section passes that section, so a task with only a Linear ticket is never hidden by a repository.
 
@@ -271,32 +273,33 @@ The keys that change tabs work on the details tab too, and stepping past the las
 
 Right-click a card for its menu. Arrow keys and `enter` work inside it. An item appears only when it applies.
 
-| Item                                        | Shown when                                                    | Does                                                                     |
-| ------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| open PR `#N`, open issue `#N`, open ticket  | the ref has a link (up to three of each)                      | opens it in the browser                                                  |
-| mark `#N` ready for review                  | a draft of yours                                              | marks it ready on GitHub, after a second press on the card               |
-| close `#N`…                                 | the issue of a not-reproducible task                          | closes the issue, after you edit the comment                             |
-| merge `#N`                                  | the PR is ready to merge                                      | squash-merges it                                                         |
-| approve CI on `#N`                          | workflow runs are held                                        | approves the held runs, after a second press on the card                 |
-| details                                     | always                                                        | opens the details                                                        |
-| refetch                                     | always                                                        | brings this one task up to date from GitHub and Linear                   |
-| focus its agent                             | its agent is alive                                            | goes to the agent that needs you                                         |
-| resume its agent                            | its agent is gone                                             | reopens the agent in the session it had                                  |
-| work it, fix CI, address review, look at it | the card is in **to start**, **your move** or **with others** | starts the job the label names, or sends it to the live agent            |
-| launch an agent…, tell its agent…           | agents can be opened                                          | asks what to say, then starts an agent on it or tells the task's agent   |
-| hand to a fresh agent…                      | the task has an agent                                         | asks what to say, then starts a new agent and leaves the old one running |
-| detach its agent                            | the task has an agent                                         | the task lets its agent go, and the agent's terminal stays open          |
-| rebase it                                   | an open PR whose branch takes a push                          | sends a rebase to an agent                                               |
-| review its PR, review its PR again          | any open PR, yours included                                   | starts a review of the PR                                                |
-| review and fix until it passes              | the task has an open PR you can push to                       | starts a review loop                                                     |
-| review it again                             | a review loop's reviewer stopped without a verdict            | starts the loop again from its first review                              |
-| stop its review loop                        | a review loop is on                                           | stops the loop                                                           |
-| address review feedback                     | comments are waiting                                          | sends the waiting comments to an agent                                   |
-| not review feedback                         | comments are waiting                                          | sets the waiting comments aside                                          |
-| waiting on the community                    | the card is in **your move**, **in review** or **to start**   | holds the task                                                           |
-| take it back                                | the task is held                                              | releases the hold                                                        |
-| copy task id, copy link                     | always, and when a ref has a link                             | copies to the clipboard                                                  |
-| mark done, mark dismissed, mark triaged     | the task does not already have that status                    | sets the status                                                          |
+| Item                                        | Shown when                                                    | Does                                                                                                              |
+| ------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| open PR `#N`, open issue `#N`, open ticket  | the ref has a link (up to three of each)                      | opens it in the browser                                                                                           |
+| mark `#N` ready for review                  | a draft of yours                                              | marks it ready on GitHub, after a second press on the card                                                        |
+| close `#N`…                                 | the issue of a not-reproducible task                          | closes the issue, after you edit the comment                                                                      |
+| merge `#N`                                  | the PR is ready to merge                                      | squash-merges it                                                                                                  |
+| approve CI on `#N`                          | workflow runs are held                                        | approves the held runs, after a second press on the card                                                          |
+| details                                     | always                                                        | opens the details                                                                                                 |
+| refetch                                     | always                                                        | brings this one task up to date from every provider                                                               |
+| focus its agent                             | its agent is alive                                            | goes to the agent that needs you                                                                                  |
+| resume its agent                            | its agent is gone                                             | reopens the agent in the session it had                                                                           |
+| work it, fix CI, address review, look at it | the card is in **to start**, **your move** or **with others** | starts the job the label names, or sends it to the live agent                                                     |
+| launch an agent…, tell its agent…           | agents can be opened                                          | asks what to say, then starts an agent on it or tells the task's agent                                            |
+| hand to a fresh agent…                      | the task has an agent                                         | asks what to say, then starts a new agent and leaves the old one running                                          |
+| add another agent…                          | the task has a live agent                                     | asks which agent to start, what it is for and what to say, then starts it in a tab of its own beside the live one |
+| detach its agent                            | the task has an agent                                         | the task lets its agent go, and the agent's terminal stays open                                                   |
+| rebase it                                   | an open PR whose branch takes a push                          | sends a rebase to an agent                                                                                        |
+| review its PR, review its PR again          | any open PR, yours included                                   | starts a review of the PR                                                                                         |
+| review and fix until it passes              | the task has an open PR you can push to                       | starts a review loop                                                                                              |
+| review it again                             | a review loop's reviewer stopped without a verdict            | starts the loop again from its first review                                                                       |
+| stop its review loop                        | a review loop is on                                           | stops the loop                                                                                                    |
+| address review feedback                     | comments are waiting                                          | sends the waiting comments to an agent                                                                            |
+| not review feedback                         | comments are waiting                                          | sets the waiting comments aside                                                                                   |
+| waiting on the community                    | the card is in **your move**, **in review** or **to start**   | holds the task                                                                                                    |
+| take it back                                | the task is held                                              | releases the hold                                                                                                 |
+| copy task id, copy link                     | always, and when a ref has a link                             | copies to the clipboard                                                                                           |
+| mark done, mark dismissed, mark triaged     | the task does not already have that status                    | sets the status                                                                                                   |
 
 A hold moves a task to **with others**. It lapses when one of the task's open PRs gets a new commit, so the card comes back when the other person acts.
 
@@ -318,7 +321,7 @@ Press `?` for this list in the app.
 | `/`        | search by text. `esc` clears                          |
 | `F`        | open the filter menu                                  |
 | `a`        | show only tasks with a PR you wrote                   |
-| `g`        | sweep GitHub and Linear now                           |
+| `g`        | sweep every provider now                              |
 | `r`        | reload from disk                                      |
 | `d`        | show what is done                                     |
 | `t`        | switch to another theme                               |
@@ -378,33 +381,45 @@ The list on the left is ordered by what waits on you:
 
 1. A task whose agent asked a question.
 2. A task with a draft to read.
-3. A task in **your move**.
+3. A task in **your move**. Its row says why.
 4. A task with a message you have not read. Its title is bold and has a dot.
-5. Everything else, by lane. **ready to merge** comes first, then **in motion**, **in review** and the rest.
+5. A task in **your move** that is only a reminder, marked **when you like**. A draft PR with green CI is one, because nothing is stuck until you mark it ready.
+6. Everything else, by lane. **ready to merge** comes first, then **in motion**, **in review** and the rest.
+
+The count on the **✉ inbox** button is of the first four. A task in your column that the board is about to send to an agent, as between two rounds of a review loop, counts as in progress here and raises no notification.
 
 Within each of these the newest comes first. Done tasks are listed last, and only while the done drawer is open. The search box and the filters apply to the list as they do to the columns.
 
 The thread on the right is the task's record read as a conversation, oldest first.
 
-| Message                    | From                                                                                        |
-| -------------------------- | ------------------------------------------------------------------------------------------- |
-| `agent`                    | the answer the task's agent ended a turn with, read from its session                        |
-| `agent's note`             | a note the task's agent wrote with `skbd note`                                              |
-| `agent on <task>`          | a message another task's agent sent with `skbd tell`                                        |
-| `you`                      | a message you sent from the inbox or typed to the agent in its terminal, drawn on the right |
-| `the agent asked`          | a question from `skbd ask-user`, with your answer                                           |
-| `the agent showed a draft` | a draft from `skbd preview`, with your verdict                                              |
-| `record`                   | what the task was opened with, or a section with no date                                    |
+| Message                               | From                                                                                                             |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `✻ Claude`, `◎ Codex`                 | the answer an agent ended a turn with, read from its session. A session you named shows as `✻ Claude · the name` |
+| `agent's note`                        | a note the task's agent wrote with `skbd note`                                                                   |
+| `agent on <task>`                     | a message another task's agent sent with `skbd tell`                                                             |
+| `you`                                 | a message you sent from the inbox or typed to the agent in its terminal, drawn on the right                      |
+| `the agent asked`                     | a question from `skbd ask-user`, with your answer                                                                |
+| `the agent showed a draft`            | a draft from `skbd preview`, with your verdict                                                                   |
+| `<name> reviewed`, `<name> commented` | a review or comment on the task's PR, issue or ticket that nobody has dealt with yet. **open ↗** goes to it      |
+| `record`                              | what the task was opened with, or a section with no date                                                         |
 
 Messages in a row from one sender are named once and run down one bar in the sender's colour. Each has how long ago it was written beside it, and hovering that shows the date and time.
 
-What you typed and what the agent answered come from the agent's own session file, for Claude and for Codex. The inbox reads the sessions on the task's record when a thread opens and keeps what it read in `<store>/said/<task>.json`, so the conversation stays after the task moves to a new session. The briefs and messages Skeinboard types to an agent itself are left out. A message longer than 4,000 characters is cut there.
+What you typed and what the agent answered come from the agent's own session file, for Claude and for Codex. The inbox reads the sessions on the task's record when a thread opens, the session running in each agent's terminal, and every session that began with a brief for the task, so a reviewer that has left the task is still heard. It keeps what it read in `<store>/said/<task>.json`, so the conversation stays after the task moves to a new session. The briefs and messages Skeinboard types to an agent itself are left out. A message longer than 4,000 characters is cut there.
 
 Message text is drawn as the markdown it is, with headings, lists, code blocks, tables, bold, inline code and links.
 
 Between the messages, a quiet line marks each thing that happened to the task. Examples are `CI failed on owner/repo#12`, `CI passed`, `received review feedback`, `new commits`, `changes requested`, `approved`, `merged` and `the agent stopped to ask`. A line with **↗** opens the PR or issue when pressed. The store records these as it writes each task, in `<store>/timeline/<task>.jsonl`, so a thread has them from the day this was installed and not before.
 
-Under the messages, the thread shows where the task stands now, the form for a question its agent is waiting on, and a button for a draft it put up. The box at the bottom sends a message to the task's agent. It is typed into the agent's terminal when one is there. Otherwise the agent is resumed, or a new one starts, to read it.
+While a task's agent is at work, its row in the list has three pulsing dots, and the thread says what the agent is on under its messages, as in `✻ Claude is running Bash`. The words are `is thinking`, `is typing`, `is running <tool>`, `is waiting on a command` and `is waiting on background work`, which is an agent whose own turn has ended while its subagents run. The last is for an agent that ended its turn with a background command still out, which otherwise reads as idle. A task with several agents at work has a line for each, with its job, as in `◎ Codex (review) is running shell`. The inbox reads this from the end of the agent's session every two seconds, for Claude and for Codex.
+
+While review comments wait on a task, the thread has two buttons under its messages. A button you press shows dots until its work is sent, and once an agent has the feedback the buttons give way to a line that says so. **address feedback** starts an agent on what the reviewers said, and **not review feedback** sets the comments aside. Both do what the same items in the task's menu do.
+
+While you scroll the list or a thread, a handle on its right edge shows where you are in it, and it fades out when you stop. Scrolling past either end pulls the list or the thread a little way, and it goes back when you let go.
+
+A table in a message is drawn as a grid. A drag selects text across paragraphs, table cells and messages, and cmd-c copies it. The thread of somebody else's open PR opens with a line saying a review is requested, from the PR's author.
+
+Under the thread's title is where the task stands now, which is why it sits where it does in the list. Under the messages are the form for a question its agent is waiting on, and a button for a draft it put up. The box at the bottom sends a message to the task's lead agent. When a task has more than one agent in a terminal, a row of chips above the box names them, and the one you pick gets the message. It is typed into the agent's terminal exactly as you wrote it, with nothing added, as if you had typed it there. Otherwise the agent is resumed, or a new one starts, to read it.
 
 | Key                                            | Does                                                                       |
 | ---------------------------------------------- | -------------------------------------------------------------------------- |
@@ -464,7 +479,7 @@ The **agents** label turns red when its multiplexer is not reachable. A row in t
 
 | Section | Holds                                                                    |
 | ------- | ------------------------------------------------------------------------ |
-| Sweeps  | what a sweep of GitHub and Linear covers, and how often it runs          |
+| Sweeps  | what a sweep of every provider covers, and how often it runs             |
 | Repos   | where repos are checked out and where worktrees are made                 |
 | Agents  | which agent does the work, where its tab opens and how far it goes alone |
 | Board   | where the board keeps its own files                                      |

@@ -171,7 +171,7 @@ fn the_filter_menu_turns_values_off_one_at_a_time(cx: &mut TestAppContext) {
     click(cx, "facet-org-acme");
     assert_eq!(bounds(cx, "filter-menu"), menu, "the button's wording changed, and the menu stayed where it was");
     view.read_with(cx, |v, _| {
-        assert!(v.filter_menu && v.filters.is_off(Facet::Org, "acme"));
+        assert!(v.filter_menu && v.filters.is_off(Facet::Of("org"), "acme"));
         assert_eq!(v.count_label("todo"), "4/5");
     });
     assert!(!todo(&view, cx).contains(&"an acme issue".to_string()));
@@ -196,10 +196,12 @@ fn the_filter_menu_turns_values_off_one_at_a_time(cx: &mut TestAppContext) {
     assert!(BoardView::saved_hidden(&crate::settings::Settings::load(cli::settings_file())).is_empty());
 
     // A section's `none` and `all` set every row of it.
-    click(cx, "facet-none-github");
+    click(cx, "facet-none-org");
     assert_eq!(todo(&view, cx), ["a ticket"]);
-    view.read_with(cx, |v, _| assert!(v.filters.is_off(Facet::Org, "o") && !v.filters.is_off(Facet::Repo, "o/r")));
-    click(cx, "facet-all-github");
+    view.read_with(cx, |v, _| {
+        assert!(v.filters.is_off(Facet::Of("org"), "o") && !v.filters.is_off(Facet::Of("repo"), "o/r"))
+    });
+    click(cx, "facet-all-org");
     assert_eq!(todo(&view, cx).len(), 5);
 
     // Option-click leaves only that row of its facet on. A repository brings its organization back.
@@ -207,8 +209,8 @@ fn the_filter_menu_turns_values_off_one_at_a_time(cx: &mut TestAppContext) {
     assert_eq!(todo(&view, cx), ["a ticket", "an acme issue"]);
     option_click(cx, "facet-repo-o/r");
     view.read_with(cx, |v, _| {
-        assert!(!v.filters.is_off(Facet::Org, "o") && !v.filters.is_off(Facet::Org, "acme"));
-        assert!(v.filters.is_off(Facet::Repo, "acme/app") && !v.filters.is_off(Facet::Repo, "o/r"));
+        assert!(!v.filters.is_off(Facet::Of("org"), "o") && !v.filters.is_off(Facet::Of("org"), "acme"));
+        assert!(v.filters.is_off(Facet::Of("repo"), "acme/app") && !v.filters.is_off(Facet::Of("repo"), "o/r"));
     });
     assert_eq!(todo(&view, cx).len(), 4);
 
@@ -238,19 +240,22 @@ fn the_filter_menu_takes_the_keys_while_it_is_open(cx: &mut TestAppContext) {
     view.read_with(cx, |v, _| assert!(v.filters.own_prs && v.filter_label() == "filter \u{b7} my prs"));
     cx.simulate_keystrokes("enter j");
     let row = view.read_with(cx, |v, _| v.filter_rows()[v.filter_at].clone());
-    assert!(matches!(&row, crate::filtermenu::Row::Value { facet: Facet::Org, value, .. } if value == "o"), "{row:?}");
+    assert!(
+        matches!(&row, crate::filtermenu::Row::Value { facet: Facet::Of("org"), value, .. } if value == "o"),
+        "{row:?}"
+    );
     cx.simulate_keystrokes("space");
-    view.read_with(cx, |v, _| assert!(v.filters.is_off(Facet::Org, "o") && !v.drawer && v.lane == "mine"));
+    view.read_with(cx, |v, _| assert!(v.filters.is_off(Facet::Of("org"), "o") && !v.drawer && v.lane == "mine"));
     cx.simulate_keystrokes("k k");
     let last = view.read_with(cx, |v, _| (v.filter_at, v.filter_rows().len()));
     assert_eq!(last.0, last.1 - 1, "stepping up from the top wraps to the last row");
 
     // Option-enter shows only the row the keys are on.
     cx.simulate_keystrokes("alt-enter");
-    view.read_with(cx, |v, _| assert!(!v.filters.is_off(Facet::Team, "NXC") && v.filters.off() == 1));
+    view.read_with(cx, |v, _| assert!(!v.filters.is_off(Facet::Of("team"), "NXC") && v.filters.off() == 1));
 
     cx.simulate_keystrokes("escape");
-    view.read_with(cx, |v, _| assert!(!v.filter_menu && v.filters.is_off(Facet::Org, "o"), "escape only closes"));
+    view.read_with(cx, |v, _| assert!(!v.filter_menu && v.filters.is_off(Facet::Of("org"), "o"), "escape only closes"));
     cx.simulate_keystrokes("shift-f shift-f");
     view.read_with(cx, |v, _| assert!(!v.filter_menu, "the key that opens it shuts it"));
     cx.simulate_keystrokes("shift-f /");
@@ -696,7 +701,7 @@ fn menu_items_run_the_boards_commands(cx: &mut TestAppContext) {
     cx.dispatch_action(Run(Command::Filters));
     view.read_with(cx, |v, _| assert!(v.filter_menu));
     cx.dispatch_action(Run(Command::Filters));
-    view.update(cx, |v, _| v.toggle_value(Facet::Org, "o"));
+    view.update(cx, |v, _| v.toggle_value(Facet::Of("org"), "o"));
     cx.dispatch_action(Run(Command::OwnPrs));
     cx.dispatch_action(Run(Command::ClearFilters));
     view.read_with(cx, |v, _| assert!(!v.filter_menu && !v.filters_narrowed()));
@@ -753,7 +758,7 @@ fn menu_wording_follows_the_board(cx: &mut TestAppContext) {
     }
 
     let muted = view.read_with(cx, |v, _| v.audio.muted());
-    view.update(cx, |v, _| v.toggle_value(Facet::Org, "o"));
+    view.update(cx, |v, _| v.toggle_value(Facet::Of("org"), "o"));
     cx.dispatch_action(Run(Command::OwnPrs));
     cx.dispatch_action(Run(Command::Drawer));
     cx.dispatch_action(Run(Command::Mute));
@@ -962,6 +967,29 @@ fn an_agent_is_launched_from_a_card_with_typed_instructions(cx: &mut TestAppCont
     cx.simulate_keystrokes("escape");
     view.read_with(cx, |v, _| assert!(v.launching.is_none()));
 
+    // Adding an agent asks which kind and what for, before what to tell it.
+    view.update(cx, |v, cx| {
+        v.open_add_agent("t-o-r-3", cx);
+        let kinds = vec!["claude".to_string(), "codex".to_string()];
+        v.adding = Some(crate::launch::Adding { kinds, kind: 0, role: String::new(), naming: true });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    bounds(cx, "add-agent-role");
+    cx.simulate_keystrokes("right");
+    cx.simulate_input("Review!");
+    cx.simulate_keystrokes("tab");
+    cx.simulate_input("look again");
+    view.read_with(cx, |v, _| {
+        let adding = v.adding.as_ref().unwrap();
+        assert_eq!((adding.kind, adding.role.as_str(), adding.naming), (1, "review", false));
+        assert_eq!(v.launching.as_ref().map(|(_, d)| d.text()).as_deref(), Some("look again"));
+    });
+    click(cx, "add-agent-kind-claude");
+    view.read_with(cx, |v, _| assert_eq!(v.adding.as_ref().unwrap().kind, 0));
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(v.launching.is_none()));
+
     // Cmd-enter hands it to `skbd spawn`, which cannot reach a multiplexer here.
     view.update(cx, |v, cx| v.open_launch("t-o-r-3", cx));
     cx.simulate_input("look");
@@ -1036,7 +1064,7 @@ fn text_in_the_details_is_selected_by_a_drag_and_copied(cx: &mut TestAppContext)
     cx.simulate_mouse_move(to, Some(gpui::MouseButton::Left), Modifiers::none());
     cx.simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert_eq!(v.selected_text(), Some("second issue")));
+    view.read_with(cx, |v, _| assert_eq!(v.selected_text().as_deref(), Some("second issue")));
 
     // Copying leaves the details open, and a press elsewhere drops the selection.
     cx.simulate_keystrokes("cmd-c");
@@ -1896,7 +1924,8 @@ fn what_an_agent_asks_is_answered_in_its_tasks_details(cx: &mut TestAppContext) 
     let task = view.read_with(cx, |v, _| v.board.groups.values().flatten().next().unwrap().id.clone());
 
     // The task's agent asks two questions: one with choices, one to type an answer to.
-    let choice = |label: &str| Choice { label: label.into(), description: Some(format!("go on {label}")) };
+    let long = "which costs a rerun of the analysis in every workspace that has variants ".repeat(6);
+    let choice = |label: &str| Choice { label: label.into(), description: Some(format!("go on {label}, {long}")) };
     let base = Question {
         question: "Which base?".into(),
         header: Some("Base".into()),
@@ -1914,8 +1943,12 @@ fn what_an_agent_asks_is_answered_in_its_tasks_details(cx: &mut TestAppContext) 
         assert!(card.reasons.iter().any(|why| why.contains("its agent asks: Which base?")), "{:?}", card.reasons);
     });
     click(cx, "asks");
-    bounds(cx, "ask-form");
+    let form = bounds(cx, "ask-form");
     bounds(cx, "ask-0-question");
+    // A long description wraps inside the form and does not run off its edge.
+    let row = bounds(cx, "ask-0-choice-0");
+    assert!(row.right() <= form.right(), "{row:?} in {form:?}");
+    assert!(row.size.height > px(40.), "{row:?}");
 
     // Sending with a question unanswered is refused.
     click(cx, "ask-0-choice-1");
@@ -1980,6 +2013,15 @@ fn the_inbox_shows_each_task_as_a_thread_with_what_waits_on_you_first(cx: &mut T
     cx.run_until_parked();
     let (first, second) = (bounds(cx, "message-0"), bounds(cx, "message-1"));
     assert!(second.size.height < first.size.height, "{first:?} {second:?}");
+    // A table in a message is a grid: its cells sit side by side, and its rows under each other.
+    store.run(|ops| edit::note(ops, &asking, "| base | cost |\n|---|---|\n| master | none |"));
+    view.update(cx, |v, cx| v.reload(cx));
+    cx.run_until_parked();
+    let table = bounds(cx, "message-2-table-0");
+    let cell = |cx: &mut VisualTestContext, r: usize, c: usize| bounds(cx, &format!("select-message-2-0-{r}-{c}"));
+    let (base, cost, master) = (cell(cx, 0, 0), cell(cx, 0, 1), cell(cx, 1, 0));
+    assert!(cost.origin.x > base.right() && cost.origin.y == base.origin.y, "{base:?} {cost:?}");
+    assert!(master.origin.y > base.bottom() && master.bottom() <= table.bottom(), "{master:?} {table:?}");
     bounds(cx, "ask-form");
     // A long title has the width the buttons beside it leave, and wraps to a few lines at most.
     let title = bounds(cx, "thread-title");

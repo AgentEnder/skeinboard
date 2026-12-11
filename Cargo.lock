@@ -6191,6 +6191,7 @@ dependencies = [
  "serde_json",
  "skbd-agents",
  "skbd-config",
+ "skbd-plugins",
  "skbd-store",
  "skbd-worktrees",
  "tempfile",

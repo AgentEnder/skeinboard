@@ -18,44 +18,25 @@ use crate::theme::{BLACK, CLEAR, mix};
 const SHORT: usize = 8;
 const WIDTH: f32 = 300.;
 
-/// One headed group of rows in the menu.
+/// One headed group of rows in the menu. `Of` is a facet a plugin declares
+/// that sits under no other, by its key. The rest are the board's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Section {
-    GitHub,
-    Team,
+    Of(&'static str),
     Priority,
     Project,
     Label,
 }
 
 impl Section {
-    const ALL: [Self; 5] = [Self::GitHub, Self::Team, Self::Priority, Self::Project, Self::Label];
-
     fn key(self) -> &'static str {
-        match self {
-            Self::GitHub => "github",
-            Self::Team => "team",
-            Self::Priority => "priority",
-            Self::Project => "project",
-            Self::Label => "label",
-        }
+        self.facet().key()
     }
 
-    fn title(self) -> &'static str {
-        match self {
-            Self::GitHub => "GITHUB",
-            Self::Team => "LINEAR TEAM",
-            Self::Priority => "PRIORITY",
-            Self::Project => "LINEAR PROJECT",
-            Self::Label => "LABEL",
-        }
-    }
-
-    /// The facet its rows belong to. GitHub's organizations also carry their repositories.
+    /// The facet its rows belong to.
     fn facet(self) -> Facet {
         match self {
-            Self::GitHub => Facet::Org,
-            Self::Team => Facet::Team,
+            Self::Of(key) => Facet::Of(key),
             Self::Priority => Facet::Priority,
             Self::Project => Facet::Project,
             Self::Label => Facet::Label,
@@ -74,7 +55,7 @@ pub enum Row {
         facet: Facet,
         value: String,
         count: usize,
-        /// A repository, which sits under its organization. `true` when that organization is off.
+        /// A value that sits under another, as a repository sits under its organization. `true` when that one is off.
         under: Option<bool>,
     },
     /// The row that opens a long section up, with how many values it is holding back, or shuts it again.
@@ -84,43 +65,92 @@ pub enum Row {
     },
 }
 
-fn owner(repo: &str) -> &str {
-    repo.split_once('/').map_or(repo, |(owner, _)| owner)
-}
-
 impl BoardView {
+    /// The menu's sections from top to bottom: each facet a plugin declares
+    /// that sits under no other, then the board's own.
+    fn sections(&self) -> Vec<Section> {
+        let top = self.board.facets.iter().filter(|spec| spec.under.is_none());
+        let declared = top.filter_map(|spec| match Facet::of(&spec.key) {
+            Facet::Of(key) => Some(Section::Of(key)),
+            _ => None,
+        });
+        declared.chain([Section::Priority, Section::Project, Section::Label]).collect()
+    }
+
+    /// A section's heading. A plugin's facet is headed by the title it gave.
+    fn section_title(&self, section: Section) -> String {
+        match section {
+            Section::Of(key) => {
+                let spec = self.board.facets.iter().find(|spec| spec.key == key);
+                spec.map_or(key, |spec| spec.title.as_str()).to_uppercase()
+            }
+            Section::Priority => "PRIORITY".into(),
+            Section::Project => "PROJECT".into(),
+            Section::Label => "LABEL".into(),
+        }
+    }
+
+    /// The facet whose values sit under a facet's, as repositories sit under organizations.
+    fn under(&self, facet: Facet) -> Option<Facet> {
+        let spec = self.board.facets.iter().find(|spec| spec.under.as_deref() == Some(facet.key()))?;
+        Some(Facet::of(&spec.key))
+    }
+
+    /// The facet a facet's values sit under.
+    fn above(&self, facet: Facet) -> Option<Facet> {
+        let spec = self.board.facets.iter().find(|spec| spec.key == facet.key())?;
+        Some(Facet::of(spec.under.as_deref()?))
+    }
+
+    /// The value a value sits under: the one a ref on the board gives beside
+    /// it. One that no ref holds any more goes by its own path.
+    fn above_value(&self, facet: Facet, above: Facet, value: &str) -> String {
+        let lanes = COLUMNS.iter().chain(&["done"]).flat_map(|lane| self.board.lane(lane));
+        let mut refs = lanes.flat_map(|t| t.issues.iter().chain(&t.prs));
+        let held = refs.find(|r| r.facets.get(facet.key()).is_some_and(|v| v == value));
+        let beside = held.and_then(|r| r.facets.get(above.key()).cloned());
+        beside.unwrap_or_else(|| value.rsplit_once('/').map_or(value, |(path, _)| path).to_string())
+    }
+
     /// The menu's rows from top to bottom. A section with nothing to choose between is left out.
     pub fn filter_rows(&self) -> Vec<Row> {
         let (filters, board) = (&self.filters, &self.board);
         let mine = COLUMNS.iter().chain(&["done"]).flat_map(|lane| board.lane(lane));
         let mut rows = vec![Row::Mine { count: mine.filter(|t| t.prs.iter().any(|r| !r.theirs)).count() }];
-        for section in Section::ALL {
+        for section in self.sections() {
             let facet = section.facet();
             let values = filters.tally(board, facet);
-            if section == Section::GitHub {
-                let repos = filters.tally(board, Facet::Repo);
-                let mut orgs = values;
-                // A repository that is off stays listed, so its organization does too.
-                for (repo, _) in &repos {
-                    if !orgs.iter().any(|(org, _)| org == owner(repo)) {
-                        orgs.push((owner(repo).to_string(), 0));
+            if let Some(inner) = self.under(facet) {
+                let below: Vec<(String, usize, String)> = filters
+                    .tally(board, inner)
+                    .into_iter()
+                    .map(|(value, count)| {
+                        let over = self.above_value(inner, facet, &value);
+                        (value, count, over)
+                    })
+                    .collect();
+                let mut heads = values;
+                // A value that is off stays listed, so what it sits under does too.
+                for (_, _, over) in &below {
+                    if !heads.iter().any(|(head, _)| head == over) {
+                        heads.push((over.clone(), 0));
                     }
                 }
-                if orgs.is_empty() {
+                if heads.is_empty() {
                     continue;
                 }
                 rows.push(Row::Head(section));
-                for (org, count) in orgs {
-                    let off = filters.is_off(Facet::Org, &org);
-                    let theirs = repos.iter().filter(|(repo, _)| owner(repo) == org);
-                    let under = theirs.map(|(repo, count)| Row::Value {
-                        facet: Facet::Repo,
-                        value: repo.clone(),
+                for (head, count) in heads {
+                    let off = filters.is_off(facet, &head);
+                    let theirs = below.iter().filter(|(_, _, over)| *over == head);
+                    let under = theirs.map(|(value, count, _)| Row::Value {
+                        facet: inner,
+                        value: value.clone(),
                         count: *count,
                         under: Some(off),
                     });
                     let under: Vec<Row> = under.collect();
-                    rows.push(Row::Value { facet, value: org, count, under: None });
+                    rows.push(Row::Value { facet, value: head, count, under: None });
                     rows.extend(under);
                 }
                 continue;
@@ -165,7 +195,10 @@ impl BoardView {
 
     /// Write what is off to the settings, one key for each facet.
     fn save_hidden(&mut self) {
-        for facet in Facet::ALL {
+        let saved: Vec<Facet> = Self::saved_hidden(&self.settings).into_keys().collect();
+        let mut every = Facet::all(&self.board);
+        every.extend(saved.into_iter().chain(self.filters.hidden.keys().copied()));
+        for facet in every {
             let key = format!("hidden.{}", facet.key());
             let off = self.filters.hidden.get(&facet).and_then(|off| serde_json::to_string(off).ok());
             if self.settings.get(&key) != off.as_deref() {
@@ -176,9 +209,9 @@ impl BoardView {
 
     /// What the settings say is off.
     pub fn saved_hidden(settings: &crate::settings::Settings) -> std::collections::BTreeMap<Facet, BTreeSet<String>> {
-        let saved = Facet::ALL.into_iter().filter_map(|facet| {
-            let off: BTreeSet<String> = serde_json::from_str(settings.get(&format!("hidden.{}", facet.key()))?).ok()?;
-            (!off.is_empty()).then_some((facet, off))
+        let saved = settings.starting_with("hidden.").filter_map(|(key, off)| {
+            let off: BTreeSet<String> = serde_json::from_str(off).ok()?;
+            (!off.is_empty()).then_some((Facet::of(key.strip_prefix("hidden.")?), off))
         });
         saved.collect()
     }
@@ -193,22 +226,25 @@ impl BoardView {
         self.save_hidden();
     }
 
-    /// Show one value of a facet and nothing else of it. A repository brings its organization back.
+    /// Show one value of a facet and nothing else of it. A value brings back the one it sits under.
     pub fn only_value(&mut self, facet: Facet, value: &str) {
         self.filters.only(&self.board, facet, value);
-        if facet == Facet::Repo && self.filters.is_off(Facet::Org, owner(value)) {
-            self.filters.toggle(Facet::Org, owner(value));
+        if let Some(above) = self.above(facet) {
+            let over = self.above_value(facet, above, value);
+            if self.filters.is_off(above, &over) {
+                self.filters.toggle(above, &over);
+            }
         }
         self.save_hidden();
     }
 
-    /// Turn a whole section on, or off. Organizations going off take their repositories with them.
+    /// Turn a whole section on, or off. A section coming on brings back what sits under its values.
     fn set_section(&mut self, section: Section, on: bool) {
         let facet = section.facet();
         let all = self.filters.tally(&self.board, facet).into_iter().map(|row| row.0);
         self.filters.hide(facet, if on { Vec::new() } else { all.collect() });
-        if section == Section::GitHub && on {
-            self.filters.hide(Facet::Repo, []);
+        if let Some(inner) = self.under(facet).filter(|_| on) {
+            self.filters.hide(inner, []);
         }
         self.save_hidden();
     }
@@ -385,7 +421,7 @@ impl BoardView {
                             .font_family(MONO)
                             .text_size(px(10.))
                             .text_color(p.ink_faint)
-                            .child(section.title()),
+                            .child(self.section_title(section)),
                     )
                     .child(small(format!("facet-all-{}", section.key()), "all", true))
                     .child(small(format!("facet-none-{}", section.key()), "none", false))

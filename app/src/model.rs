@@ -45,6 +45,18 @@ pub struct Board {
     pub repos: Vec<String>,
     #[serde(default, rename = "defaultRepo")]
     pub default_repo: Option<String>,
+    /// The ways the installed plugins slice their items, for the filter menu.
+    #[serde(default)]
+    pub facets: Vec<FacetSpec>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct FacetSpec {
+    pub key: String,
+    pub title: String,
+    /// The key of the facet whose values these sit under.
+    pub under: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -352,6 +364,8 @@ pub struct Ref {
     pub kind: String,
     pub provider: String,
     pub label: String,
+    /// Its value in each facet its provider declares, by the facet's key.
+    pub facets: std::collections::BTreeMap<String, String>,
     pub url: Option<String>,
     pub title: Option<String>,
     pub state: Option<String>,

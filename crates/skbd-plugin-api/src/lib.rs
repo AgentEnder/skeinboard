@@ -74,6 +74,26 @@ pub struct Written {
     pub kind: String,
 }
 
+/// One way to slice a provider's items in the filter menu, read from an id.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Facet {
+    /// Its name in settings, such as `repo`. Two providers that use one key share a section.
+    pub key: String,
+    /// The heading of its section.
+    pub title: String,
+    /// A regular expression over the id, without the prefix. An id it does
+    /// not match has no value here.
+    pub find: String,
+    /// The value a match stands for, with `$1` for a group. `$1` when empty.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub value: String,
+    /// The key of the facet its values sit under, as a repository sits under
+    /// its organization.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub under: Option<String>,
+}
+
 /// What an id of a provider's looks like, so the board can find one in text
 /// another provider holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +103,9 @@ pub struct Ids {
     pub prefix: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub written: Vec<Written>,
+    /// The ways the board's filter menu can slice this provider's items.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub facets: Vec<Facet>,
 }
 
 /// What a plugin says of itself.

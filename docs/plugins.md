@@ -186,6 +186,19 @@ A pull request that names `TR-7` in its description is work on that issue. Neith
 
 Each `written` entry has a regular expression in `find`. The id is the whole match unless `id` builds it from the groups, as `$1` does above. A pattern for a link also lets `skbd new <url>` and `skbd attach <id> <url>` take that link, and `"kind": "pr"` on the entry says the link is to a change. A pattern can match text that is not an id, such as `UTF-8`. That links nothing, because no item in the sweep has that id.
 
+### Filter sections
+
+A plugin adds sections to the board's filter menu with `facets` under `ids`. Each facet reads one value out of an item's id.
+
+```json
+"facets": [
+  { "key": "group", "title": "GitLab", "find": "^([\\w.-]+)/" },
+  { "key": "project", "title": "Project", "find": "^([\\w.-]+/[\\w.-]+)[#!]", "under": "group" }
+]
+```
+
+`find` is a regular expression over the id without its prefix, and the value is `$1` unless `value` builds it another way. An id the pattern does not match has no value in that facet. `title` heads the section. A facet with `under` has no section of its own, and its values are listed under the values of the facet it names. `key` is the name the person's choices are saved under, and two plugins that use one key share a section.
+
 `skbd split` separates two refs the board linked, and the next sweep leaves them apart.
 
 ## Write a plugin in Rust

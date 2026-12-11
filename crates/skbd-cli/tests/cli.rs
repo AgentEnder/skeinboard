@@ -1561,9 +1561,10 @@ fn a_task_with_several_agents_is_focused_listed_and_sent_work() {
 
     // A fresh agent started beside a live one joins the list and orphans nothing.
     on(&[1]);
-    let forced = run(&["spawn", id, "--action", "ask", "--say=hello", "--force"]);
+    let forced = run(&["spawn", id, "--action", "ask", "--say=hello", "--force", "--role", "Second Look"]);
     assert!(forced.out.contains("ask in herdr tab w1:t9"), "{}{}", forced.out, forced.err);
     let after = s.show(id);
+    assert_eq!(after["agents"][1]["mux"]["label"], format!("{id}-second-look"), "and it is named for its role");
     let tabs: Vec<&Value> = after["agents"].as_array().unwrap().iter().map(|a| &a["mux"]["tabId"]).collect();
     assert_eq!(tabs, [&json!("w1:t1"), &json!("w1:t9")]);
     assert!(!logged(&log).contains("tab close"));
@@ -1785,6 +1786,7 @@ fn the_board_is_the_view_the_app_reads() {
             "generatedAt",
             "repos",
             "defaultRepo",
+            "facets",
             "dir",
             "lanes",
             "statuses",
@@ -1798,6 +1800,8 @@ fn the_board_is_the_view_the_app_reads() {
         ]
     );
     assert_eq!(full["defaultRepo"], "nrwl/nx");
+    let sections: Vec<&str> = full["facets"].as_array().unwrap().iter().filter_map(|f| f["key"].as_str()).collect();
+    assert_eq!(sections, ["org", "repo", "team"], "the filter sections the built-in plugins declare");
     assert_eq!(full["dir"], json!(s.store().join("tasks")));
     assert_eq!(full["mux"]["available"], false);
     assert_eq!(full["mux"]["driver"], "herdr");

@@ -9,6 +9,10 @@
     "written": [
       { "find": "\\b[\\w.-]+/[\\w.-]+#\\d+\\b" },
       { "find": "https://github\\.com/([\\w.-]+/[\\w.-]+)/(?:issues|pull)/(\\d+)", "id": "$1#$2" }
+    ],
+    "facets": [
+      { "key": "org", "title": "GitHub", "find": "^([\\w.-]+)/" },
+      { "key": "repo", "title": "Repository", "find": "^([\\w.-]+/[\\w.-]+)#", "under": "org" }
     ]
   }
 }
