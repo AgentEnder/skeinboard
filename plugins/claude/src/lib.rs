@@ -262,6 +262,9 @@ impl<M: Machine> Adapter for Claude<M> {
         let lines = head(&self.machine, &path(file));
         let first =
             lines.iter().find(|l| l.get("type").and_then(Value::as_str) == Some("user") && truthy(l.get("message")));
+        // A session carried on after compaction opens with a summary of the old
+        // one, which nobody typed and which names whatever the old one touched.
+        let first = first.filter(|l| l["isCompactSummary"] != true);
         Opening {
             prompts: first.map(|l| vec![text_of(l["message"].get("content"))]).unwrap_or_default(),
             cwd: lines.iter().find_map(|l| l.get("cwd").and_then(Value::as_str)).map(str::to_string),
@@ -376,6 +379,20 @@ mod tests {
         assert_eq!(events, ["Notification", "PostToolUse", "PreToolUse", "SessionEnd", "Stop", "UserPromptSubmit"]);
         assert_eq!(settings["hooks"]["PreToolUse"][0]["matcher"], "*");
         assert_eq!(settings["hooks"]["Stop"][0].get("matcher"), None);
+    }
+
+    #[test]
+    fn a_session_that_opens_with_a_compaction_summary_has_no_opening_prompt() {
+        let said = |text: &str| json!({ "type": "user", "cwd": "/w", "message": { "content": text } });
+        let mut summary = said("This session is being continued. It worked on t-a.");
+        summary["isCompactSummary"] = json!(true);
+        let (_tmp, claude, file) = claude(&[summary, said("carry on with t-b")]);
+        let opening = claude.opening(&file);
+        assert_eq!(opening.prompts, Vec::<String>::new(), "neither the summary nor what was typed after it");
+        assert_eq!(opening.cwd.as_deref(), Some("/w"));
+
+        let (_tmp, claude, file) = self::claude(&[said("Brief for task t-a.")]);
+        assert_eq!(claude.opening(&file).prompts, ["Brief for task t-a."]);
     }
 
     #[test]
