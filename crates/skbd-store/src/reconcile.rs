@@ -71,6 +71,16 @@ fn pr_of(refs: &[Ref]) -> Option<&Ref> {
     refs.iter().find(|r| r.kind == "pr" && !r.unresolved)
 }
 
+/// Whether an open PR of yours comes from the branch a live task works on, in
+/// one of the task's repos. A task started from the board has no ref until
+/// its agent opens the PR, so the branch is what ties the two.
+fn works_on(front: &Front, pr: &Ref) -> bool {
+    let (Some(branch), Some(head)) = (front.branch.as_deref(), pr.head_ref_name.as_deref()) else { return false };
+    let id = pr.r#ref.split_once(':').map_or(pr.r#ref.as_str(), |(_, id)| id).to_lowercase();
+    let here = front.repos.iter().any(|repo| id.starts_with(&format!("{}#", repo.to_lowercase())));
+    !pr.theirs && pr.state_is("open") && !is_terminal(&front.status) && !branch.is_empty() && branch == head && here
+}
+
 /// A finished PR, which the sweep stops fetching.
 fn is_history(r: &Ref) -> bool {
     r.kind == "pr" && (r.state_is("closed") || r.state_is("merged"))
@@ -152,6 +162,17 @@ pub fn plan<'a>(components: &'a [Vec<Ref>], existing: &'a [Record]) -> Plan<'a> 
         if let Some((id, Some(t))) = home_of.get(&c) {
             let (rec, front) = tasks[*t];
             out.update.push(Update { id: id.clone(), refs, existing: rec, revive: was_folded(front) });
+            continue;
+        }
+        // A PR of yours opened from the branch a task works on is that task's.
+        let launched = pr_of(refs).and_then(|pr| {
+            tasks.iter().position(|(rec, front)| !taken.contains(rec.id.as_str()) && works_on(front, pr))
+        });
+        if let Some(t) = launched {
+            let (rec, front) = tasks[t];
+            taken.insert(rec.id.as_str());
+            home_of.insert(c, (rec.id.clone(), Some(t)));
+            out.update.push(Update { id: rec.id.clone(), refs, existing: rec, revive: was_folded(front) });
             continue;
         }
         let own = pr_of(refs).and_then(|pr| task_id_of(std::slice::from_ref(pr)));
@@ -302,6 +323,37 @@ mod tests {
         front.status = status.into();
         front.note = note.map(str::to_string);
         rec
+    }
+
+    #[test]
+    fn a_pr_opened_from_the_branch_a_task_works_on_joins_that_task() {
+        let launched = |status: &str| {
+            let mut rec = task("t-port-it", "2026-12-10", status, Vec::new());
+            let front = rec.front.as_mut().unwrap();
+            (front.branch, front.repos) = (Some("skbd/port-it".into()), vec!["nrwl/nx".into()]);
+            rec
+        };
+        let from = |branch: &str, r: &str| vec![Ref { head_ref_name: Some(branch.into()), ..pr(r) }];
+
+        let (work, tasks) = ([from("skbd/port-it", "github:nrwl/nx#9")], [launched("running")]);
+        let planned = plan(&work, &tasks);
+        assert_eq!((updated(&planned), created(&planned)), (vec!["t-port-it"], Vec::<&str>::new()));
+
+        let elsewhere = [from("skbd/port-it", "github:nrwl/ocean#9")];
+        assert_eq!(created(&plan(&elsewhere, &tasks)), ["t-nrwl-ocean-9"], "the same branch name in another repo");
+        let other = [from("fix/other", "github:nrwl/nx#9")];
+        assert_eq!(created(&plan(&other, &tasks)), ["t-nrwl-nx-9"]);
+        let theirs = [vec![Ref { theirs: true, ..from("skbd/port-it", "github:nrwl/nx#9").remove(0) }]];
+        assert_eq!(created(&plan(&theirs, &tasks)), ["t-nrwl-nx-9"], "a PR someone else opened is not the task's");
+        assert_eq!(created(&plan(&work, &[launched("done")])), ["t-nrwl-nx-9"], "a finished task takes nothing");
+
+        let two = [from("skbd/port-it", "github:nrwl/nx#9"), from("skbd/port-it", "github:nrwl/nx#10")];
+        let planned = plan(&two, &tasks);
+        assert_eq!(
+            (updated(&planned), created(&planned)),
+            (vec!["t-port-it"], vec!["t-nrwl-nx-10"]),
+            "one PR for a task"
+        );
     }
 
     fn keys(refs: &[Ref]) -> Vec<&str> {
