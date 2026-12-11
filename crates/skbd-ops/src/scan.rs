@@ -37,6 +37,7 @@ pub fn run_quietly(store: &Store, args: &[String]) -> Outcome {
         sweep_agents: Box::new(|store| {
             sweep_agents(store).unwrap_or_else(|err| vec![format!("agent cleanup skipped: {err:#}")])
         }),
+        plans: Box::new(skbd_agents::agents::plans),
     };
     scan::run_in(&Env { store: store.clone(), ..Env::from_config(hooks) }, args)
 }

@@ -16,5 +16,6 @@ skbd-store.workspace = true
 skbd-worktrees.workspace = true
 
 [dev-dependencies]
+skbd-plugin-github = { path = "../../plugins/github" }
 skbd-plugin-linear = { path = "../../plugins/linear" }
 tempfile.workspace = true

@@ -295,12 +295,15 @@ fn tone(t: Tone, p: &Palette) -> Rgba {
 
 fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
     let is_pr = r.kind == "pr";
+    // A ticket is marked with the name of the provider it came from.
+    let provider = r.provider.to_uppercase();
     let (kind, kind_color) = match (r.provider.as_str(), is_pr) {
-        ("linear", _) => ("LINEAR", p.ink_dim),
         (_, true) => ("PR", p.active),
-        _ => ("ISSUE", p.review),
+        ("github", _) => ("ISSUE", p.review),
+        _ => (provider.as_str(), p.ink_dim),
     };
-    let kind_share = if r.provider == "linear" || is_pr { 0.20 } else { 0.18 };
+    let kind = kind.to_string();
+    let kind_share = if r.provider != "github" || is_pr { 0.20 } else { 0.18 };
     let (state, state_tone) = if is_pr {
         let (word, t) = derive::pr_state(r);
         (word.to_string(), t)

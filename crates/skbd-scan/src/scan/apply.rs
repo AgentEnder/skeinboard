@@ -7,11 +7,8 @@ use serde_json::{Value, json};
 
 use super::Env;
 use super::feedback::refresh_feedback;
-use super::gh::Gh;
 use super::gh::first_line;
-use super::github::{fold_refetch, mark_asks, mark_held, mark_optional, mark_threads, parse_github, refetch_query};
-use super::linear::ticket_key;
-use skbd_plugin_api::{Scanned, UNRESOLVED};
+use skbd_plugin_api::{Failure, Scanned};
 use skbd_store::model::{Front, Ref};
 use skbd_store::reconcile::{HANDED_NOTE, merge_refs_naming};
 use skbd_store::refs::same_ref;
@@ -45,7 +42,7 @@ const PR_FIELDS: &[&str] = &[
 ];
 /// The fields a scanned GitHub issue always names.
 const ISSUE_FIELDS: &[&str] = &["title", "state", "updatedAt", "labels"];
-/// The fields a scanned Linear ticket always names. Its `related` list is
+/// The fields a scanned ticket with a state type always names, as Linear's do. Its `related` list is
 /// written out even when it is empty, so it needs no naming.
 const TICKET_FIELDS: &[&str] = &["title", "state", "stateType", "updatedAt"];
 
@@ -56,7 +53,7 @@ const TICKET_FIELDS: &[&str] = &["title", "state", "stateType", "updatedAt"];
 pub fn named(r: &Ref) -> &'static [&'static str] {
     if r.unresolved {
         &[]
-    } else if r.is_linear() {
+    } else if r.is_linear() || r.state_type.is_some() {
         TICKET_FIELDS
     } else if r.is_pr() {
         PR_FIELDS
@@ -254,24 +251,52 @@ fn told(head: String, notes: &[String]) -> String {
     std::iter::once(head).chain(notes.iter().map(|n| format!("  ! {n}"))).collect::<Vec<_>>().join("\n")
 }
 
-/// What Linear holds for one task, and why it could not say, if it could not.
-fn linear_for_task(env: &Env, refs: &[Ref], skip: bool) -> Result<(Scanned, Option<String>)> {
-    if skip {
-        return Ok((Scanned::default(), Some("linear skipped (--no-linear)".to_string())));
-    }
+/// What every provider holds for one task, with a note for each that could not say.
+fn for_task(env: &Env, refs: &[Ref], skip: &dyn Fn(&str) -> bool, notes: &mut Vec<String>) -> Result<Scanned> {
+    let mut all = Scanned::default();
     let mut loaded = env.plugins.loaded.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(linear) = loaded.iter_mut().find(|plugin| plugin.manifest().name == "linear") else {
-        return Ok((Scanned::default(), None));
-    };
-    match linear.for_task(refs) {
-        Ok(mut found) => {
-            let notes: Vec<String> = found.notes.drain(..).collect();
-            Ok((found, (!notes.is_empty()).then(|| format!("linear {}", notes.join(", ")))))
+    for plugin in loaded.iter_mut() {
+        let name = plugin.manifest().name.clone();
+        if skip(&name) {
+            notes.push(format!("{name} skipped (--no-{name})"));
+            continue;
         }
-        Err(err) if format!("{err:#}").contains(UNRESOLVED) => Err(err),
-        // A Linear outage should not cost the GitHub half of the refetch.
-        Err(err) => Ok((Scanned::default(), Some(format!("linear skipped: {}", first_line(&format!("{err:#}")))))),
+        match super::asking(env, plugin.as_mut(), "refetch", |p| p.for_task(refs)) {
+            Ok(mut found) => {
+                let said: Vec<String> = found.notes.drain(..).collect();
+                if !said.is_empty() {
+                    notes.push(format!("{name} {}", said.join(", ")));
+                }
+                all.absorb(found);
+            }
+            Err(err) if err.is::<Failure>() => return Err(err),
+            // One provider's outage should not cost the others' half of the refetch.
+            Err(err) => notes.push(format!("{name} skipped: {}", first_line(&format!("{err:#}")))),
+        }
     }
+    Ok(all)
+}
+
+/// These refs, each from the provider that owns it.
+fn fetch_more(env: &Env, refs: &[String], skip: &dyn Fn(&str) -> bool, notes: &mut Vec<String>) -> Result<Vec<Ref>> {
+    let mut found = Vec::new();
+    let mut loaded = env.plugins.loaded.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    for plugin in loaded.iter_mut() {
+        let name = plugin.manifest().name.clone();
+        let Some(prefix) = plugin.manifest().ids.as_ref().map(|ids| format!("{}:", ids.prefix.to_lowercase())) else {
+            continue;
+        };
+        let own: Vec<String> = refs.iter().filter(|r| r.starts_with(&prefix)).cloned().collect();
+        if own.is_empty() || skip(&name) {
+            continue;
+        }
+        match super::asking(env, plugin.as_mut(), "refetch", |p| p.fetch(&own)) {
+            Ok(fetched) => found.extend(fetched.items),
+            Err(err) if err.is::<Failure>() => return Err(err),
+            Err(err) => notes.push(format!("{name} skipped: {}", first_line(&format!("{err:#}")))),
+        }
+    }
+    Ok(found)
 }
 
 /// Bring one task up to date from GitHub and Linear.
@@ -280,7 +305,7 @@ fn linear_for_task(env: &Env, refs: &[Ref], skip: bool) -> Result<(Scanned, Opti
 /// issues, and follows Linear attachments both ways. It reads what the task's
 /// tickets link to, and the tickets that link to the task's issues and PRs. A ref another
 /// task holds stays there. Folding two tasks together is the full sweep's job.
-pub fn refetch_task(env: &Env, gh: &mut Gh, id: &str, no_linear: bool) -> Result<String> {
+pub fn refetch_task(env: &Env, id: &str, skip: &dyn Fn(&str) -> bool) -> Result<String> {
     let rec = env.store.read(id);
     let Some((rec, before)) = rec.as_ref().and_then(|rec| Some((rec, rec.front.as_ref()?))) else {
         return Err(anyhow!("no task {id}"));
@@ -294,8 +319,9 @@ pub fn refetch_task(env: &Env, gh: &mut Gh, id: &str, no_linear: bool) -> Result
         }
     }
 
-    let (lin, note) = linear_for_task(env, refs, no_linear)?;
-    // A ticket found through an attachment joins only while it is mine.
+    let mut notes: Vec<String> = Vec::new();
+    let lin = for_task(env, refs, skip, &mut notes)?;
+    // An issue found through a link joins only while it is mine.
     // Nor does one you split off this task by hand.
     let split = env.store.apart();
     let cut = |t: &Ref| held.iter().any(|r| kept_apart(&split, &t.r#ref, r));
@@ -303,6 +329,7 @@ pub fn refetch_task(env: &Env, gh: &mut Gh, id: &str, no_linear: bool) -> Result
     let tickets: Vec<Ref> = lin
         .items
         .iter()
+        .filter(|t| !t.is_pr())
         .filter(|t| held.contains(&t.r#ref.to_lowercase()) || (!handed(t) && !cut(t)))
         .cloned()
         .collect();
@@ -314,23 +341,18 @@ pub fn refetch_task(env: &Env, gh: &mut Gh, id: &str, no_linear: bool) -> Result
         .map(|(_, to)| to.to_lowercase())
         .collect();
 
-    let mut asked = held.clone();
+    // What an issue links to is read too, when the first asking did not bring it.
+    let mut items: Vec<Ref> = lin.items.iter().filter(|i| i.is_pr()).cloned().collect();
+    let read: HashSet<String> = lin.items.iter().map(|i| i.r#ref.to_lowercase()).collect();
+    let mut more: Vec<String> = Vec::new();
     for key in &attached {
-        if !asked.contains(key) {
-            asked.push(key.clone());
+        if !read.contains(key) && !more.contains(key) {
+            more.push(key.clone());
         }
     }
-    let mut items: Vec<Ref> = Vec::new();
-    if let Some(query) = refetch_query(&asked) {
-        let answer = gh.query(&format!("refetch of {id}"), &query)?;
-        items = parse_github(&fold_refetch(&answer["data"])).items;
-        mark_held(gh, &mut items)?;
-        mark_asks(gh, &mut items)?;
-        mark_threads(gh, &mut items)?;
-        mark_optional(gh, &mut items)?;
-    }
-    let found: Vec<Ref> = items.into_iter().chain(tickets.iter().cloned()).collect();
-    let mut notes: Vec<String> = note.into_iter().collect();
+    items.extend(fetch_more(env, &more, skip, &mut notes)?);
+    let mut found: Vec<Ref> = items.into_iter().chain(tickets.iter().cloned()).collect();
+    super::detail_all(env, &mut found, &mut notes)?;
     if found.is_empty() {
         return Ok(told(format!("{id} holds nothing to refetch"), &notes));
     }
@@ -362,7 +384,7 @@ pub fn refetch_task(env: &Env, gh: &mut Gh, id: &str, no_linear: bool) -> Result
     front.status = implied_status(Some(before), &front.refs);
     let_go(&mut front);
     for t in &tickets {
-        let key = ticket_key(&t.r#ref);
+        let Some(key) = skbd_store::refs::text_key(&t.r#ref) else { continue };
         if let Some(text) = lin.texts.get(&t.r#ref).filter(|text| !text.is_empty()) {
             env.store.write_ticket_text(&key, text)?;
         }
@@ -372,7 +394,7 @@ pub fn refetch_task(env: &Env, gh: &mut Gh, id: &str, no_linear: bool) -> Result
     }
     let seen: HashMap<String, Option<String>> =
         found.iter().map(|i| (i.r#ref.to_lowercase(), i.updated_at.clone())).collect();
-    notes.extend(refresh_feedback(env, gh, &[&front], &seen, no_linear));
+    notes.extend(refresh_feedback(env, &[&front], &seen, skip));
     if !changed_front(before, &front) {
         return Ok(told(format!("{id} is already current"), &notes));
     }

@@ -1,56 +1,18 @@
 //! What the board itself knows of Linear's tickets. The Linear plugin asks Linear.
 
-use std::collections::HashSet;
-use std::sync::LazyLock;
-
-use regex::Regex;
-use skbd_store::store::Record;
-
-static TICKET_REF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^linear:([A-Za-z][A-Za-z0-9]*-\d+)$").expect("a valid pattern"));
-
-/// Whether a ref names a Linear ticket the way the store keys one.
-pub(crate) fn is_ticket_ref(r: &str) -> bool {
-    TICKET_REF.is_match(r)
-}
-
-/// A ticket's key, as Linear writes it.
-pub(crate) fn ticket_key(r: &str) -> String {
-    r.strip_prefix("linear:").unwrap_or(r).to_uppercase()
-}
-
-/// Unfinished items of one provider that the store holds and its sweep did not return.
-///
-/// A sweep asks only for what is unfinished and yours. An item that is
-/// finished or handed to somebody else stops matching, and the stored copy
-/// would say `In Review` forever, holding its task out of done.
-pub fn strays_of<S: AsRef<str>>(records: &[Record], scanned: &[S], prefix: &str) -> Vec<String> {
-    let seen: HashSet<String> = scanned.iter().map(|r| r.as_ref().to_lowercase()).collect();
-    let mut out: Vec<String> = Vec::new();
-    for r in records.iter().filter_map(|rec| rec.front.as_ref()).flat_map(|f| &f.refs) {
-        if !r.r#ref.to_lowercase().starts_with(prefix) || seen.contains(&r.r#ref.to_lowercase()) {
-            continue;
-        }
-        let finished = ["completed", "canceled", "duplicate"].contains(&r.state_type.as_deref().unwrap_or_default());
-        if !finished && !out.contains(&r.r#ref) {
-            out.push(r.r#ref.clone());
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::*;
+    use regex::Regex;
     use serde_json::{Value, json};
     use skbd_plugin_linear::{
         QUERY as LINEAR_QUERY, authorization, fold_tickets, only_related, parse as parse_linear,
         recheck_query as linear_recheck_query, task_query as linear_task_query,
     };
     use skbd_store::model::Ref;
+    use skbd_store::store::Record;
 
     fn linear_strays<S: AsRef<str>>(records: &[Record], scanned: &[S]) -> Vec<String> {
-        strays_of(records, scanned, "linear:")
+        crate::scan::strays_of(records, scanned, "linear:")
     }
     use skbd_store::model::Front;
 

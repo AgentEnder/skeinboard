@@ -1,0 +1,14 @@
+{
+  "name": "github",
+  "version": "0.1.0",
+  "api": 1,
+  "capabilities": ["changes", "issues", "change-actions", "issue-actions"],
+  "permissions": { "exec": ["gh"] },
+  "ids": {
+    "prefix": "github",
+    "written": [
+      { "find": "\\b[\\w.-]+/[\\w.-]+#\\d+\\b" },
+      { "find": "https://github\\.com/([\\w.-]+/[\\w.-]+)/(?:issues|pull)/(\\d+)", "id": "$1#$2" }
+    ]
+  }
+}

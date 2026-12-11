@@ -1,21 +1,19 @@
 //! What GitHub says is yours, read through `gh`.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use anyhow::Result;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use super::gh::{Gh, evidence, failure, first_line, parse_answer};
-use skbd_plugin_api::Scanned;
-use skbd_store::model::Ref;
-use skbd_store::rate::parse_ms;
-use skbd_store::refs::ref_of_url;
-use skbd_store::store::Record;
+use skbd_plugin_api::{Ref, Scanned, failure};
+
+use crate::gh::{Gh, evidence, first_line, parse_answer};
+use crate::{parse_ms, ref_of_url};
 
 /// The grammar of a GitHub ref, which is checked before one is written into a query.
-pub(crate) static GH_REF: LazyLock<Regex> =
+pub static GH_REF: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^github:([\w.-]+)/([\w.-]+)#(\d+)$").expect("a valid pattern"));
 
 /// GitHub's rollup states as the board names them.
@@ -648,23 +646,6 @@ pub fn fold_refetch(data: &Value) -> Value {
     Value::Object(out)
 }
 
-/// Open GitHub refs the store still holds that the sweep did not return.
-///
-/// The sweep asks for open issues assigned to you and open PRs you authored or
-/// are assigned. A PR that merges, or an issue that closes or is reassigned,
-/// simply stops matching, and the stored copy would say `open` forever.
-/// Whatever fell out of the query's scope has to be asked about by name.
-pub fn strays<S: AsRef<str>>(records: &[Record], scanned: &[S]) -> Vec<String> {
-    let seen: HashSet<String> = scanned.iter().map(|r| r.as_ref().to_lowercase()).collect();
-    let mut out: Vec<String> = Vec::new();
-    for r in records.iter().filter_map(|rec| rec.front.as_ref()).flat_map(|f| &f.refs) {
-        if r.is_open_pr() && r.is_github() && !seen.contains(&r.r#ref.to_lowercase()) && !out.contains(&r.r#ref) {
-            out.push(r.r#ref.clone());
-        }
-    }
-    out
-}
-
 /// Look the named refs up, forty at a time.
 pub fn fetch_refs<S: AsRef<str>>(gh: &mut Gh, what: &str, refs: &[S]) -> Result<Scanned> {
     let mut found = Scanned::default();
@@ -743,7 +724,6 @@ fn keep_page(all: &mut Map<String, Value>, data: &Value) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use skbd_store::model::Front;
 
     pub(crate) fn gh_fixture() -> Value {
         json!({
@@ -937,37 +917,6 @@ pub(crate) mod tests {
         assert_eq!(one("CLOSED", true), "closed", "a closed draft is closed, not still a draft");
         assert_eq!(one("MERGED", true), "merged", "a merged draft is merged");
         assert_eq!(one("OPEN", false), "open", "an open pr that is not a draft is open");
-    }
-
-    fn held(refs: Vec<Ref>) -> Record {
-        Record { front: Some(Front { refs, ..Front::default() }), ..Record::default() }
-    }
-
-    fn stored(r: &str, kind: &str, state: &str) -> Ref {
-        Ref { state: Some(state.into()), ..Ref::new(r, kind, None) }
-    }
-
-    #[test]
-    fn refs_that_left_the_sweep() {
-        let records = [
-            held(vec![stored("github:o/r#1", "pr", "open"), stored("github:o/r#2", "issue", "open")]),
-            held(vec![stored("github:o/r#3", "pr", "merged"), stored("linear:A-1", "issue", "open")]),
-        ];
-        assert_eq!(
-            strays(&records, &["github:o/r#2"]),
-            ["github:o/r#1"],
-            "an open pr the sweep no longer returns is asked about by name"
-        );
-        assert!(strays(&records, &["github:O/R#1", "github:o/r#2"]).is_empty(), "a ref the sweep did return is not");
-        let none: [&str; 0] = [];
-        assert!(
-            !strays(&records, &none).contains(&"github:o/r#3".to_string()),
-            "an already-merged pr is not rechecked forever"
-        );
-        assert!(
-            !strays(&records, &none).contains(&"linear:A-1".to_string()),
-            "linear refs are not GitHub's to answer for"
-        );
     }
 
     #[test]

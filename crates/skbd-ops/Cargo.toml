@@ -13,6 +13,7 @@ skbd-agents.workspace = true
 skbd-board.workspace = true
 skbd-config.workspace = true
 skbd-plugin-api.workspace = true
+skbd-plugins.workspace = true
 skbd-scan.workspace = true
 skbd-store.workspace = true
 skbd-worktrees.workspace = true

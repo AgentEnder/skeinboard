@@ -61,7 +61,8 @@ fn ids(rows: &[Record]) -> String {
 fn parse_ref_checks() {
     let parsed = parse_ref("github:nrwl/nx#36629").unwrap();
     assert_eq!((parsed.adapter.as_str(), parsed.id.as_str()), ("github", "nrwl/nx#36629"), "splits adapter and id");
-    assert_eq!(parse_ref("jira:ABC-1"), None, "rejects an unknown adapter");
+    assert_eq!(parse_ref("jira:ABC-1").map(|parsed| parsed.adapter).as_deref(), Some("jira"), "any provider's prefix");
+    assert_eq!(parse_ref("Not A Ref:1"), None, "rejects what is not a prefix");
     assert_eq!(parse_ref("nrwl/nx#1"), None, "rejects a bare id");
 }
 

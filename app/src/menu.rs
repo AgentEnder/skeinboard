@@ -69,7 +69,7 @@ pub struct Item {
 }
 
 fn short(r: &Ref) -> String {
-    if r.provider == "linear" { r.label.clone() } else { format!("#{}", r.number()) }
+    if r.provider == "github" { format!("#{}", r.number()) } else { r.label.clone() }
 }
 
 /// An open PR whose workflow runs GitHub is holding for a maintainer.
@@ -121,7 +121,7 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
         links.push(item(format!("open PR {}", short(r)), hint, Action::Open(r.url.clone().unwrap_or_default())));
     }
     for r in t.issues.iter().filter(|r| r.url.is_some()).take(3) {
-        let kind = if r.provider == "linear" { "ticket" } else { "issue" };
+        let kind = if r.provider == "github" { "issue" } else { "ticket" };
         links.push(item(format!("open {kind} {}", short(r)), None, Action::Open(r.url.clone().unwrap_or_default())));
     }
     for r in t.prs.iter().filter(|r| r.state.as_deref() == Some("draft") && !r.theirs) {

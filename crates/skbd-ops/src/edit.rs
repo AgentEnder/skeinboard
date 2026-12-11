@@ -14,7 +14,7 @@ use skbd_store::refs;
 use skbd_store::store;
 
 use crate::view::pending;
-use crate::{Ops, Result, SLUG, Summary, Task, clip, github_ref};
+use crate::{Ops, Result, SLUG, Summary, Task, clip, ref_named};
 
 /// The fields `set_fields` sets by name.
 pub const FIELDS: &[&str] =
@@ -89,10 +89,10 @@ pub enum NewTask {
 
 pub fn new(ops: &Ops, args: &New) -> Result<NewTask> {
     if args.url.is_empty() {
-        bail!("new needs a GitHub or Linear URL");
+        bail!("new needs the URL of an issue, pull request or ticket");
     }
     let url = &args.url;
-    let Some(mut parsed) = refs::ref_of_url(url) else { bail!("not a GitHub issue/PR or Linear URL: {url}") };
+    let Some(mut parsed) = crate::ref_of_url(url) else { bail!("not a GitHub issue/PR or Linear URL: {url}") };
     let named = parsed.r#ref.clone();
 
     if let Some(prior) = ops.store.find_by_refs(std::slice::from_ref(&named)).first() {
@@ -213,7 +213,7 @@ pub fn verdict(ops: &Ops, args: &Verdict) -> Result<VerdictGiven> {
         bail!("verdict needs <id> and one of {}", jobs::VERDICTS.join(", "));
     }
     let mut task = ops.must_read(Some(&args.id))?;
-    let named = args.pr.as_deref().map(github_ref);
+    let named = args.pr.as_deref().map(ref_named);
     let pr = match &named {
         Some(named) => task.front.prs().find(|r| r.r#ref == *named),
         None => task.front.prs().find(|r| r.is_open_pr()).or_else(|| task.front.prs().next()),
@@ -328,7 +328,7 @@ pub fn attach(ops: &Ops, args: &Attach) -> Result<Attached> {
         bail!("attach needs <id> <url>");
     }
     let url = &args.url;
-    let Some(mut incoming) = refs::ref_of_url(url) else { bail!("not a GitHub issue/PR or Linear URL: {url}") };
+    let Some(mut incoming) = crate::ref_of_url(url) else { bail!("not a GitHub issue/PR or Linear URL: {url}") };
     let named = incoming.r#ref.clone();
 
     let mut task = ops.must_read(Some(&args.id))?;
@@ -486,7 +486,7 @@ pub struct Finished {
 pub fn finish(ops: &Ops, args: &Finish) -> Result<Finished> {
     let mut task = ops.must_read(Some(&args.id))?;
     if let Some(url) = &args.pr {
-        let Some(mut parsed) = refs::ref_of_url(url) else { bail!("not a GitHub or Linear URL: {url}") };
+        let Some(mut parsed) = crate::ref_of_url(url) else { bail!("no provider knows this URL: {url}") };
         if !parsed.is_pr() {
             bail!("{url} is not a pull request URL");
         }

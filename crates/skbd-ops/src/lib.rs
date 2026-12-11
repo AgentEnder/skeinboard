@@ -183,11 +183,7 @@ pub struct Summary {
     pub broken: bool,
 }
 
-static REPO_REF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$").unwrap());
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9]+$").unwrap());
-static TICKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z][A-Za-z0-9]*-[0-9]+$").unwrap());
-pub(crate) static GITHUB_REF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$").unwrap());
 pub(crate) static SLUG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").unwrap());
 
 /// What every operation works through: one store and the multiplexers around it.
@@ -196,6 +192,16 @@ pub struct Ops {
     pub mux: Registry,
     stack: RefCell<Option<Rc<Stack>>>,
     notes: RefCell<Vec<Note>>,
+}
+
+/// The ref a link addresses, with its kind. A link to something a plugin
+/// reports is read by the patterns its manifest gives.
+pub(crate) fn ref_of_url(url: &str) -> Option<Ref> {
+    refs::ref_of_url(url).or_else(|| {
+        let known = skbd_plugins::manifests(&config::dir().join("plugins"));
+        let (named, kind) = skbd_scan::scan::links::written(url, &known)?;
+        Some(Ref::new(named, kind, Some(url)))
+    })
 }
 
 impl Ops {
@@ -245,7 +251,8 @@ impl Ops {
     ///
     /// A worker knows its issue number and not the task id the store assigned,
     /// so every operation takes a task id, a URL, an `owner/repo#N` ref, a bare
-    /// issue number, or a Linear key and resolves it the same way.
+    /// issue number, a Linear key, or an id a plugin says is its own, and
+    /// resolves it the same way.
     pub fn resolve_id(&self, token: Option<&str>) -> Result<String> {
         let Some(token) = token.filter(|t| !t.is_empty()) else {
             bail!("need a task id, issue number, ref or URL");
@@ -254,21 +261,12 @@ impl Ops {
             return Ok(token.to_string());
         }
 
-        let named = if let Some(from_url) = refs::ref_of_url(token) {
+        let named = if let Some(from_url) = ref_of_url(token) {
             Some(from_url.r#ref)
-        } else if REPO_REF.is_match(token) {
-            Some(format!("github:{token}"))
         } else if NUMBER.is_match(token) {
-            let Some(repo) = config::text("github.defaultRepo").filter(|r| !r.is_empty()) else {
-                bail!(
-                    "{token} names no repo — use owner/repo#{token}, or `skbd config set github.defaultRepo owner/repo`"
-                );
-            };
-            Some(format!("github:{repo}#{token}"))
-        } else if TICKET.is_match(token) {
-            Some(format!("linear:{}", token.to_uppercase()))
+            Some(numbered(token)?)
         } else {
-            None
+            Some(ref_named(token)).filter(|named| named != token)
         };
 
         if let Some(named) = named {
@@ -370,13 +368,31 @@ impl Ops {
     }
 }
 
+/// A ref as it is shown, which for GitHub's is without the prefix.
 pub(crate) fn strip_github(r: &str) -> &str {
     r.strip_prefix("github:").unwrap_or(r)
 }
 
-/// A flag's `owner/repo#N` as the ref a record holds.
-pub(crate) fn github_ref(named: &str) -> String {
-    format!("github:{}", strip_github(named))
+/// The ref a person means by an id they typed, written the way some plugin
+/// says its ids are. An id is often typed in lowercase. What no plugin knows
+/// is given back as it was typed.
+pub(crate) fn ref_named(typed: &str) -> String {
+    let known = skbd_plugins::manifests(&config::dir().join("plugins"));
+    let found = skbd_scan::scan::links::named(typed, &known);
+    found.or_else(|| skbd_scan::scan::links::named(&typed.to_uppercase(), &known)).unwrap_or_else(|| typed.to_string())
+}
+
+/// The ref a bare number stands for: that number in the usual repo of the
+/// one provider that has one set, as `<provider>.defaultRepo`.
+fn numbered(number: &str) -> Result<String> {
+    let known = skbd_plugins::manifests(&config::dir().join("plugins"));
+    let prefixes = known.iter().filter_map(|manifest| manifest.ids.as_ref()).map(|ids| ids.prefix.as_str());
+    let usual = |prefix: &str| config::text(&format!("{prefix}.defaultRepo")).filter(|repo| !repo.is_empty());
+    let named = prefixes.filter_map(|prefix| Some(format!("{prefix}:{}#{number}", usual(prefix)?))).next();
+    let Some(named) = named else {
+        bail!("{number} names no repo — use owner/repo#{number}, or `skbd config set github.defaultRepo owner/repo`");
+    };
+    Ok(named)
 }
 
 /// The first `max` characters of a text.

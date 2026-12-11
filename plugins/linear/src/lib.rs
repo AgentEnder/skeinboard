@@ -12,7 +12,7 @@ mod wasm;
 
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
-use skbd_plugin_api::{Heard, Manifest, Provider, Ref, Scanned, Scope};
+use skbd_plugin_api::{Heard, Manifest, Provider, Ref, Scanned, Scope, failure};
 
 pub use query::{QUERY, recheck_query, task_query, ticket_key};
 pub use read::{comments_text, feedback, fold_tickets, only_related, parse, ref_of_url};
@@ -60,7 +60,9 @@ impl<H: Host> Linear<H> {
             None => Ok(None),
             Some(value) if value.is_empty() => Ok(None),
             Some(value) if value.starts_with("secret://") => {
-                bail!("{TOKEN} is an unresolved secret:// ref — run this under `secreq wrap`")
+                // Skipping Linear would hide a broken setup, so this stops the sweep.
+                let message = format!("{TOKEN} is an unresolved secret:// ref — run this under `secreq wrap`");
+                Err(failure("", message, Vec::new()).into())
             }
             Some(value) => Ok(Some(value)),
         }

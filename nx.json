@@ -33,6 +33,7 @@
     "crates": [
       "sharedGlobals",
       "{workspaceRoot}/crates/**/*",
+      "{workspaceRoot}/plugins/**/*",
       "{workspaceRoot}/Cargo.toml",
       "{workspaceRoot}/Cargo.lock",
       "{workspaceRoot}/rustfmt.toml",

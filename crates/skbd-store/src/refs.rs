@@ -53,10 +53,27 @@ pub struct Parsed {
 /// Split a ref into its adapter and provider id. `None` if it is not a ref.
 pub fn parse_ref(r: &str) -> Option<Parsed> {
     let (adapter, id) = r.split_once(':')?;
-    if adapter.is_empty() || id.is_empty() || !["github", "linear"].contains(&adapter) {
+    // The adapter is the prefix a provider's plugin gives its ids.
+    let plain = adapter.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    // A link has a scheme where a ref has its adapter.
+    if adapter.is_empty() || id.is_empty() || !plain || id.starts_with("//") {
         return None;
     }
     Some(Parsed { adapter: adapter.to_string(), id: id.to_string() })
+}
+
+/// What a ticket's saved text and comments are kept under, or `None` for a
+/// ref that has none. A GitHub issue is read from GitHub when it is needed.
+/// A Linear ticket goes by its key, and any other provider's by its prefix and id.
+pub fn text_key(r: &str) -> Option<String> {
+    let Parsed { adapter, id } = parse_ref(r)?;
+    let plain = id.chars().all(|c| c.is_ascii_alphanumeric() || ['.', '_', '-'].contains(&c));
+    match adapter.as_str() {
+        _ if !plain => None,
+        "github" => None,
+        "linear" => Some(id.to_uppercase()),
+        _ => Some(format!("{adapter}.{id}")),
+    }
 }
 
 /// Compare refs case-insensitively, because Linear uppercases and GitHub does not.
@@ -277,10 +294,15 @@ mod tests {
     #[test]
     fn a_ref_splits_into_adapter_and_id() {
         assert_eq!(parse_ref("github:o/r#1").unwrap().id, "o/r#1");
-        assert!(parse_ref("jira:X-1").is_none());
+        assert_eq!(parse_ref("jira:X-1").unwrap().adapter, "jira");
+        assert!(parse_ref("https://x").is_none());
         assert!(parse_ref("github:").is_none());
         assert!(parse_ref("nothing").is_none());
         assert!(same_ref("linear:nxc-1", "linear:NXC-1"));
+        assert_eq!(text_key("linear:nxc-1").as_deref(), Some("NXC-1"));
+        assert_eq!(text_key("tracker:TR-7").as_deref(), Some("tracker.TR-7"));
+        assert_eq!(text_key("github:o/r#1"), None);
+        assert_eq!(text_key("tracker:../x"), None, "a key is a file's name");
     }
 
     #[test]

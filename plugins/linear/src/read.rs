@@ -182,3 +182,22 @@ pub fn fold_tickets(data: &Value) -> Value {
     }
     Value::Object(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_ticket_keeps_what_others_wrote() {
+        let read = feedback(&[
+            json!({ "body": "mine", "createdAt": "2026-11-01T00:00:00Z", "user": { "isMe": true } }),
+            json!({ "body": "the cache key is wrong", "createdAt": "2026-11-02T00:00:00Z", "url": "l1", "user": { "name": "Ada", "isMe": false } }),
+        ]);
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].author.as_deref(), Some("Ada"));
+        assert_eq!(read[0].extra["url"], "l1");
+        assert_eq!(read[0].extra["body"], "the cache key is wrong");
+    }
+}

@@ -413,10 +413,11 @@ impl BoardView {
 
     fn detail_ref(&self, r: &Ref, actions: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
+        let provider = r.provider.to_uppercase();
         let kind = match (r.provider.as_str(), r.kind.as_str()) {
-            ("linear", _) => "LINEAR",
-            (_, "pr") => "PR",
-            _ => "ISSUE",
+            (_, "pr") => "PR".to_string(),
+            ("github", _) => "ISSUE".to_string(),
+            _ => provider,
         };
         let state =
             if r.kind == "pr" { derive::pr_state(r).0.to_string() } else { r.state.clone().unwrap_or_default() };

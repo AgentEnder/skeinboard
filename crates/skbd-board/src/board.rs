@@ -45,11 +45,12 @@ fn launchable(records: &[Record]) -> Vec<String> {
 
 /// One ref as a card's row shows it.
 pub fn ref_view(r: &Ref) -> Value {
-    let bare = r.r#ref.strip_prefix("github:").or_else(|| r.r#ref.strip_prefix("linear:")).unwrap_or(&r.r#ref);
+    // The provider is the prefix its plugin gives its ids.
+    let (provider, bare) = r.r#ref.split_once(':').unwrap_or(("github", &r.r#ref));
     json!({
         "ref": r.r#ref,
         "kind": if r.kind.is_empty() { "issue" } else { r.kind.as_str() },
-        "provider": if r.is_linear() { "linear" } else { "github" },
+        "provider": provider,
         "label": bare,
         "url": r.url,
         "title": r.title,

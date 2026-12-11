@@ -133,7 +133,8 @@ pub struct TicketComments {
     pub at: String,
 }
 
-static TICKET_KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Z][A-Z0-9]*-\d+$").expect("a valid pattern"));
+static TICKET_KEY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$").expect("a valid pattern"));
 
 /// The directory records, notes and the journal live in.
 #[derive(Clone, Debug)]
@@ -328,7 +329,7 @@ impl Store {
         TICKET_KEY.is_match(key).then(|| self.dir.join("tickets").join(format!("{key}{suffix}.md")))
     }
 
-    /// Save a Linear ticket's text as the scan last saw it.
+    /// Save a ticket's text as the scan last saw it, under its [`text_key`](crate::refs::text_key).
     pub fn write_ticket_text(&self, key: &str, text: &str) -> Result<()> {
         let Some(file) = self.ticket_file(key, "") else { return Ok(()) };
         let next = clip(text, 40000);
@@ -340,12 +341,12 @@ impl Store {
         Ok(())
     }
 
-    /// A Linear ticket's saved text, or `None` when no scan has captured it.
+    /// A ticket's saved text, or `None` when no scan has captured it.
     pub fn read_ticket_text(&self, key: &str) -> Option<String> {
         std::fs::read_to_string(self.ticket_file(key, "")?).ok()
     }
 
-    /// Save a Linear ticket's comments as the last refetch saw them. Empty means none.
+    /// Save a ticket's comments as the last refetch saw them. Empty means none.
     pub fn write_ticket_comments(&self, key: &str, text: &str) -> Result<()> {
         let Some(file) = self.ticket_file(key, ".comments") else { return Ok(()) };
         std::fs::create_dir_all(self.dir.join("tickets"))?;
@@ -400,19 +401,20 @@ pub fn blank_task(refs: Vec<Ref>, title: &str, status: Option<&str>) -> Option<F
 
 /// An issue or ticket nobody will work again.
 ///
-/// GitHub says `closed`. Linear has its own state names per team, so its state
-/// type is what counts: completed, canceled, or marked a duplicate.
+/// GitHub says `closed`. A provider whose teams name their own states, as
+/// Linear's do, gives a state type, and then that is what counts: completed,
+/// canceled, or marked a duplicate.
 pub fn finished_issue(r: &Ref) -> bool {
-    if r.is_linear() {
-        ["completed", "canceled", "duplicate"].contains(&r.state_type.as_deref().unwrap_or_default())
-    } else {
-        r.state_is("closed")
+    match r.state_type.as_deref() {
+        Some(kind) => ["completed", "canceled", "duplicate"].contains(&kind),
+        None if r.is_linear() => false,
+        None => r.state_is("closed"),
     }
 }
 
-/// A task that is nothing but duplicate Linear tickets is not work at all.
+/// A task that is nothing but duplicate tickets is not work at all.
 pub fn only_duplicates(front: &Front) -> bool {
-    !front.refs.is_empty() && front.refs.iter().all(|r| r.is_linear() && r.state_type.as_deref() == Some("duplicate"))
+    !front.refs.is_empty() && front.refs.iter().all(|r| r.state_type.as_deref() == Some("duplicate"))
 }
 
 /// Changes requested that the author still has to answer. `openThreads` counts
@@ -604,6 +606,15 @@ fn yours(r: &Ref) -> bool {
     !r.beyond && !r.unresolved && r.handed_to.is_none()
 }
 
+/// Whether work on an issue has begun, where its provider says. A GitHub
+/// issue has no such state, so an open one counts.
+fn started(r: &Ref) -> bool {
+    match r.state_type.as_deref() {
+        Some(kind) => kind == "started",
+        None => !r.is_linear(),
+    }
+}
+
 /// Tickets and issues still in progress on a task whose PRs of yours have all
 /// merged. The work landed, so what is left is a decision: close the ticket,
 /// or say what it still needs. One that was never started is plain backlog.
@@ -611,10 +622,7 @@ pub fn left_open(front: &Front) -> Vec<&Ref> {
     if front.open_prs().next().is_some() || !front.prs().any(|r| r.state_is("merged") && !r.theirs) {
         return Vec::new();
     }
-    front
-        .issues()
-        .filter(|r| yours(r) && !finished_issue(r) && (!r.is_linear() || r.state_type.as_deref() == Some("started")))
-        .collect()
+    front.issues().filter(|r| yours(r) && !finished_issue(r) && started(r)).collect()
 }
 
 /// Whether a task's part is over while its ticket goes on in another task.
@@ -698,7 +706,7 @@ pub fn merge_ready(r: &Ref, stack: &Stack) -> bool {
         && !stack.base_of.contains_key(&r.r#ref)
 }
 
-/// Open GitHub issues of yours on a task that was found not reproducible.
+/// Open issues of yours on a task that was found not reproducible.
 ///
 /// The finding ends the work, not the issue. Somebody still has to close it or
 /// tell the reporter, so the task is yours until the issue is closed.
@@ -706,7 +714,7 @@ pub fn unclosed(front: &Front) -> Vec<&Ref> {
     if front.status != "not-reproducible" {
         return Vec::new();
     }
-    front.issues().filter(|r| r.is_github() && r.state_is("open") && yours(r)).collect()
+    front.issues().filter(|r| r.state_is("open") && yours(r)).collect()
 }
 
 /// Somebody else's open PRs with a review verdict you have not delivered, each

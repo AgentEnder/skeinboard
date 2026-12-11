@@ -6,7 +6,6 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 
-use super::github::tests::gh_fixture;
 use super::linear::tests::lin_fixture;
 use super::*;
 use skbd_store::model::{Agent, MuxBlock};
@@ -23,6 +22,20 @@ struct Fixture {
     _tmp: tempfile::TempDir,
     dir: PathBuf,
     env: Env,
+}
+
+/// `gh` as the GitHub plugin reaches it: the fake program a test wrote.
+struct Runs(String);
+
+impl skbd_plugin_github::Host for Runs {
+    fn gh(&self, args: &[String]) -> Result<skbd_plugin_github::Output, skbd_plugin_github::Failed> {
+        let output = |o: Output| skbd_plugin_github::Output { stdout: o.stdout, stderr: o.stderr, code: o.code };
+        gh::run(&self.0, args)
+            .map(output)
+            .map_err(|err| skbd_plugin_github::Failed { message: err.message, output: output(err.output) })
+    }
+
+    fn wait(&self, _milliseconds: u64) {}
 }
 
 /// Linear as the plugin reaches it, answering from a test.
@@ -54,7 +67,9 @@ impl Fixture {
         let host = Canned { token: token.map(str::to_string), call: Box::new(call) };
         let mut loaded = self.env.plugins.loaded.lock().unwrap();
         loaded.retain(|plugin| plugin.manifest().name != "linear");
-        loaded.insert(0, Box::new(skbd_plugin_linear::Linear::new(host)));
+        // Linear comes after GitHub, as it does in the board.
+        let at = loaded.len().min(1);
+        loaded.insert(at, Box::new(skbd_plugin_linear::Linear::new(host)));
     }
 
     fn run(&self, args: &[&str]) -> Outcome {
@@ -104,22 +119,28 @@ fn fake_gh(dir: &Path, routes: &[(&str, Answer)]) -> String {
     file.to_string_lossy().into_owned()
 }
 
+fn strings(args: &[&str]) -> Vec<String> {
+    args.iter().map(|arg| (*arg).to_string()).collect()
+}
+
 fn fixture(routes: &[(&str, Answer)]) -> Fixture {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let env = Env {
         store: Store::at(dir.join("store")),
         gh_bin: fake_gh(&dir, routes),
-        claude_bin: dir.join("no-claude").to_string_lossy().into_owned(),
         org: None,
         gh_limit: 100,
         linear_limit: 100,
         repos: Some(Repos::default()),
-        retry: Duration::from_millis(1),
         hooks: Hooks::none(),
         plugins: Plugins::default(),
+        spent: Mutex::default(),
     };
     let fx = Fixture { _tmp: tmp, dir, env };
+    let mut github = skbd_plugin_github::Github::new(Runs(fx.env.gh_bin.clone()));
+    github.gh.retry = 1;
+    fx.env.plugins.loaded.lock().unwrap().push(Box::new(github));
     fx.linear(None, |_, _, _| panic!("linear is not asked without a token"));
     fx
 }
@@ -170,9 +191,44 @@ fn task(id: &str, status: &str, created: &str, refs: Vec<Ref>) -> Front {
     Front { id: id.into(), status: status.into(), created: Some(created.into()), refs, ..Front::default() }
 }
 
+/// What GitHub answers a sweep with, for the fixture below.
+fn gh_fixture() -> Value {
+    json!({
+        "issues": {
+            "nodes": [
+                {
+                    "url": "https://github.com/nrwl/nx/issues/36629",
+                    "title": "a bug",
+                    "state": "OPEN",
+                    "labels": { "nodes": [{ "name": "type: bug" }] },
+                },
+                null,
+                { "title": "no url, skipped" },
+            ],
+        },
+        "prs": {
+            "nodes": [
+                {
+                    "url": "https://github.com/nrwl/nx/pull/37730",
+                    "title": "the fix",
+                    "state": "OPEN",
+                    "isDraft": true,
+                    "mergeable": "MERGEABLE",
+                    "mergeStateStatus": "BEHIND",
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "headRefName": "fix/x",
+                    "baseRefName": "master",
+                    "closingIssuesReferences": { "nodes": [{ "url": "https://github.com/nrwl/nx/issues/36629" }] },
+                    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] },
+                },
+            ],
+        },
+    })
+}
+
 #[test]
 fn end_to_end_a_ticket_two_issues_and_a_pr_become_one_task() {
-    let (gh, lin) = (parse_github(&gh_fixture()), skbd_plugin_linear::parse(&lin_fixture()));
+    let (gh, lin) = (skbd_plugin_github::parse_github(&gh_fixture()), skbd_plugin_linear::parse(&lin_fixture()));
     let items: Vec<Ref> = gh.items.into_iter().chain(lin.items).collect();
     let edges: Vec<(String, String)> = gh.edges.into_iter().chain(lin.edges).collect();
     assert_eq!(group_work(&items, &edges, &[]).len(), 1, "three refs, one piece of work");
@@ -194,7 +250,7 @@ fn help_names_the_scope_and_asks_github_nothing() {
     let mut fx = fixture(&[]);
     let out = fx.run(&["--help"]);
     assert_eq!(out.code, 0);
-    assert!(out.stdout.starts_with("skbd scan — refresh the task store from GitHub and Linear.\n"));
+    assert!(out.stdout.starts_with("skbd scan — refresh the task store from every provider.\n"));
     assert!(out.stdout.contains("Scope: everything of yours (`skbd config set github.org <org>`)."));
     assert_eq!(fx.calls(), "");
     fx.env.org = Some("nrwl".into());
@@ -214,7 +270,8 @@ fn a_sweep_makes_one_task_of_an_issue_and_the_pr_that_closes_it() {
         ("issues: search", swept(vec![issue_node(1)], vec![pr_node(2, "me", Some(1))])),
         ("comments(last: 30)", Answer::Prints(comments)),
     ]);
-    fx.env.hooks = Hooks { sweep_agents: Box::new(|_| vec!["closed 1 finished agent(s)".to_string()]) };
+    fx.env.hooks =
+        Hooks { sweep_agents: Box::new(|_| vec!["closed 1 finished agent(s)".to_string()]), ..Hooks::none() };
 
     let out = fx.run(&[]);
     assert_eq!(out.stderr, "");
@@ -442,7 +499,7 @@ fn a_pr_that_left_the_sweep_is_asked_about_by_name() {
     let fx = fixture(&[("issues: search", swept(vec![], vec![])), ("issueOrPullRequest", Answer::Prints(looked_up))]);
     fx.keep(task("t-o-r-2", "pr-open", "2026-01-01", vec![stored_pr(2)]), "");
     let out = fx.run(&["--no-cleanup"]);
-    assert!(out.stdout.contains("  ! rechecked 1 ref(s) that left the sweep's scope\n"), "{}", out.stdout);
+    assert!(out.stdout.contains("  ! rechecked 1 github item(s) that left the sweep's scope\n"), "{}", out.stdout);
     let r = &fx.front("t-o-r-2").refs[0];
     assert_eq!((r.state.as_deref(), r.merged_at.as_deref()), (Some("merged"), Some("2026-11-06T00:00:00Z")));
 }
@@ -454,7 +511,8 @@ fn one_task_is_refetched_without_a_sweep() {
     merged["__typename"] = json!("PullRequest");
     let answer = priced_data(json!({ "viewer": { "login": "me" }, "r0": { "issueOrPullRequest": merged } }));
     let mut fx = fixture(&[("issueOrPullRequest", Answer::Prints(answer))]);
-    fx.env.hooks = Hooks { sweep_agents: Box::new(|_| vec!["closed 1 finished agent(s)".to_string()]) };
+    fx.env.hooks =
+        Hooks { sweep_agents: Box::new(|_| vec!["closed 1 finished agent(s)".to_string()]), ..Hooks::none() };
     fx.keep(task("t-o-r-2", "pr-open", "2026-01-01", vec![stored_pr(2)]), "notes\n");
 
     let out = fx.run(&["--task", "t-o-r-2", "--no-linear"]);
@@ -593,7 +651,7 @@ fn a_plugins_items_join_the_sweep_and_a_pr_that_names_one_is_linked_to_it() {
     let out = fx.run(&[]);
     assert_eq!(out.stderr, "");
     assert!(
-        out.stdout.starts_with("github 1 item(s), linear 0 item(s), plugins 2 item(s), 1 link edge(s)\n"),
+        out.stdout.starts_with("github 1 item(s), linear 0 item(s), example 2 item(s), 1 link edge(s)\n"),
         "{}",
         out.stdout
     );
@@ -646,7 +704,11 @@ fn a_plugin_that_fails_costs_only_its_own_items() {
     fx.env.plugins.failed.push("the plugin in /p/broken cannot be loaded: it has no name".into());
     let out = fx.run(&[]);
     assert_eq!(out.stderr, "");
-    assert!(out.stdout.starts_with("github 1 item(s), linear 0 item(s), 0 link edge(s)\n"), "{}", out.stdout);
+    assert!(
+        out.stdout.starts_with("github 1 item(s), linear 0 item(s), example 0 item(s), 0 link edge(s)\n"),
+        "{}",
+        out.stdout
+    );
     assert!(out.stdout.contains("example skipped: the tracker is down"), "{}", out.stdout);
     assert!(!out.stdout.contains("long trace"));
     assert!(out.stdout.contains("/p/broken cannot be loaded"), "{}", out.stdout);

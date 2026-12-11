@@ -13,7 +13,6 @@ use skbd_board::jobs::{self, Ask};
 use skbd_config::config;
 use skbd_store::model::{Agent, AgentSession, Front, Loop, MuxBlock, Ref, Request};
 use skbd_store::reconcile::merge_refs;
-use skbd_store::refs;
 use skbd_store::store;
 use skbd_worktrees::worktrees::{self, Cleaned, Plan};
 
@@ -66,7 +65,7 @@ fn tree_root(slug: &str) -> PathBuf {
 /// `None` when the task names nothing to work on there. Nothing is made.
 fn tree_of(front: &Front, url: Option<&str>) -> Result<Option<(String, Plan)>> {
     // A review of a PR in another repo than the task's first ref runs in the PR's repo.
-    let named = url.and_then(refs::ref_of_url).filter(Ref::is_pr);
+    let named = url.and_then(crate::ref_of_url).filter(Ref::is_pr);
     let named = named.as_ref().and_then(|pr| strip_github(&pr.r#ref).split('#').next());
     let mut found = match named {
         Some(slug) => worktrees::checkout_for(Some(slug)),
@@ -804,6 +803,9 @@ pub struct Spawn {
     /// Start a fresh agent beside a live one.
     pub force: bool,
     pub dry_run: bool,
+    /// An agent that comes back in its session is told `say` as it stands, with no brief
+    /// around it, because the session already holds the task.
+    pub plain: bool,
     /// The repos picked for a worktree when work on an issue or a ticket
     /// starts. `None` leaves the choice to the task's refs.
     pub repos: Option<Vec<String>>,
@@ -1033,7 +1035,11 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
     if let (Some(issue), Some((_, plan))) = (issue, &place.tree) {
         prompt = prepare_issue_worker(ops, &task, issue, plan, &extra)?;
     }
-    if job == Some("ticket") || action == "ask" {
+    let back =
+        args.plain && mux::acting_lead(&statuses).is_none() && session_to_resume(&task, action, args.force)?.is_some();
+    if let Some(said) = filled(&args.say).filter(|_| back) {
+        prompt = said.to_string();
+    } else if job == Some("ticket") || action == "ask" {
         // What was asked comes first, then everything the task already holds.
         prompt = prepare_ticket_worker(ops, &task, &format!("{prompt}{extra}"))?;
     } else if job != Some("issue") {
@@ -1181,7 +1187,7 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
 /// straight away to give the card its title, author and CI state. Whatever
 /// asked for the task goes ahead without them if that read fails.
 fn task_for(ops: &Ops, url: &str) -> Result<Task> {
-    let Some(parsed) = refs::ref_of_url(url) else { bail!("not a GitHub issue/PR or Linear URL: {url}") };
+    let Some(parsed) = crate::ref_of_url(url) else { bail!("not a GitHub issue/PR or Linear URL: {url}") };
     let named = parsed.r#ref.clone();
     let id = match ops.store.find_by_refs(std::slice::from_ref(&named)).first() {
         Some(rec) => rec.id.clone(),
@@ -1261,7 +1267,7 @@ pub enum Reviewed {
 /// by, so it is made first and stays even when no tab could be opened.
 pub fn review(ops: &Ops, url: &str, order: usize, args: &Review) -> Result<Reviewed> {
     if args.dry_run {
-        let Some(parsed) = refs::ref_of_url(url) else { bail!("not a GitHub pull request link: {url}") };
+        let Some(parsed) = crate::ref_of_url(url) else { bail!("not a GitHub pull request link: {url}") };
         let held = ops.store.find_by_refs(std::slice::from_ref(&parsed.r#ref)).into_iter().next();
         let front = held
             .as_ref()
@@ -1307,7 +1313,7 @@ pub fn review(ops: &Ops, url: &str, order: usize, args: &Review) -> Result<Revie
 /// opened tied to it. An agent told to adopt its PR would otherwise make a
 /// second task for it and leave the one it is working for with nothing.
 fn started_here(ops: &Ops, url: &str) -> Result<Option<Task>> {
-    let Some(parsed) = refs::ref_of_url(url).filter(Ref::is_pr) else { return Ok(None) };
+    let Some(parsed) = crate::ref_of_url(url).filter(Ref::is_pr) else { return Ok(None) };
     let Ok(here) = ops.mux.here(None) else { return Ok(None) };
     let found =
         ops.store.list(false).into_iter().find(|t| {
@@ -1369,7 +1375,7 @@ pub enum Adopted {
 pub fn adopt(ops: &Ops, args: &Adopt) -> Result<Adopted> {
     let token = args.target.as_deref();
     // A link nothing holds yet gets a task, so a PR can be adopted as it is opened.
-    let link = token.filter(|t| refs::ref_of_url(t).is_some() && !args.clear);
+    let link = token.filter(|t| crate::ref_of_url(t).is_some() && !args.clear);
     let mut task = match link {
         Some(url) => match started_here(ops, url)? {
             Some(task) => task,
@@ -1699,6 +1705,50 @@ pub fn tell(ops: &Ops, args: &Tell) -> Result<Told> {
     };
     ops.mux.send(&block, &prompt)?;
     Ok(Told::Sent { to, from: sender, at: where_of(ops, &block)? })
+}
+
+/// Type the person's own words to a task's agent, exactly as written.
+///
+/// A message between agents is framed by [`tell`], so that its reader does not
+/// take it for an instruction. The person's own message needs no frame: it is
+/// what they would have typed in the terminal. It goes to the agent at `who`
+/// in the task's list when that one's terminal answers, and to the lead
+/// otherwise. With none there, the lead comes back in its session with the words
+/// as its prompt, or a fresh agent starts. The agent's session keeps the
+/// words, so the record does not.
+pub fn say(ops: &Ops, to: &str, text: &str, who: Option<usize>) -> Result<Told> {
+    let text = text.trim();
+    if text.is_empty() {
+        bail!("there is nothing to say");
+    }
+    if text.chars().count() > TELL_MAX {
+        bail!(
+            "that message is over {TELL_MAX} characters. Say it shorter, or put the detail in a file and name the file"
+        );
+    }
+    let target = ops.must_read(Some(to))?;
+    let to = target.id.clone();
+    let statuses = ops.statuses(&target.front);
+    let picked = who.filter(|at| statuses.get(*at).is_some_and(|status| status.is_some()));
+    let lead = picked.or_else(|| mux::acting_lead(&statuses)).and_then(|at| target.front.agents[at].mux.clone());
+    let Some(block) = lead else {
+        if store::is_terminal(&target.front.status) {
+            return Ok(Told::Noted { to, from: None, why: "the task is finished".to_string() });
+        }
+        let job = Spawn {
+            id: to.clone(),
+            action: Some("ask".to_string()),
+            say: Some(text.to_string()),
+            plain: true,
+            ..Spawn::default()
+        };
+        return Ok(match spawn(ops, &job)? {
+            Spawned::Started { at, resumed, .. } => Told::Started { to, from: None, at, resumed: resumed.is_some() },
+            _ => Told::Noted { to, from: None, why: "no agent could be started for it".to_string() },
+        });
+    };
+    ops.mux.send(&block, text)?;
+    Ok(Told::Sent { to, from: None, at: where_of(ops, &block)? })
 }
 
 /// What a cleanup closed and removed, or would.

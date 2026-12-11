@@ -387,9 +387,9 @@ impl Ref {
         self.label.rsplit_once('#').filter(|_| self.provider == "github").map(|(repo, _)| repo)
     }
 
-    /// The team key of a Linear ticket, which is `NXC` in `NXC-9`.
+    /// The team key of a ticket, which is `NXC` in `NXC-9`.
     pub fn team(&self) -> Option<&str> {
-        self.label.rsplit_once('-').filter(|_| self.provider == "linear").map(|(team, _)| team)
+        self.label.rsplit_once('-').filter(|_| self.provider != "github").map(|(team, _)| team)
     }
 
     /// The part after `#`, which is how a card names its own refs.

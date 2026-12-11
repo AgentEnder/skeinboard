@@ -7,12 +7,11 @@
 //! never used, because a wrong edge silently fuses two unrelated jobs into one
 //! row.
 
+use std::collections::BTreeMap;
 use std::collections::{HashMap, HashSet};
-use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
+use std::sync::Mutex;
 
-use anyhow::{Result, bail};
-use regex::Regex;
+use anyhow::Result;
 use serde_json::{Map, Value, json};
 
 use skbd_config::config;
@@ -29,25 +28,18 @@ use gh::first_line;
 pub mod apply;
 pub mod feedback;
 pub mod gh;
-pub mod github;
 pub mod linear;
 pub mod links;
-pub mod providers;
+pub mod strays;
 
 pub use apply::{
     agent_outlived, carry_claim, changed_front, follow_moves, implied_status, let_go, merge_scanned, named,
     rebase_landed, reclaim, refetch_task, title_of,
 };
-pub use feedback::{feedback_query, github_feedback, refresh_feedback};
-pub use gh::{Allowance, Failed, Failure, Gh, Output, evidence, failure, parse_answer, priced};
-pub use github::{
-    CI_STATE, Ci, ReviewTiming, awaits_approval, ci_of, failed_already, fetch_refs, fold_refetch, mark_asks, mark_held,
-    mark_optional, mark_threads, my_review_at, only_replaced, open_threads, optional_failures, parse_github, pr_item,
-    refetch_query, review_timing, scan_github, strays, threads_resolved,
-};
-pub use linear::strays_of;
-pub use providers::Github;
-pub use skbd_plugin_api::{Capability, Manifest, Provider, Scanned, Scope, UNRESOLVED};
+pub use feedback::refresh_feedback;
+pub use gh::{Failed, Output};
+pub use skbd_plugin_api::{Allowance, Capability, Failure, Manifest, Provider, Scanned, Scope, Spent, failure};
+pub use strays::strays_of;
 
 /// Ends the agents of finished tasks in a store and answers with notes for the report.
 pub type AgentSweep = Box<dyn Fn(&Store) -> Vec<String>>;
@@ -55,12 +47,14 @@ pub type AgentSweep = Box<dyn Fn(&Store) -> Vec<String>>;
 /// What a scan leaves to the multiplexer.
 pub struct Hooks {
     pub sweep_agents: AgentSweep,
+    /// What is left of the plans the agents run on.
+    pub plans: Box<dyn Fn() -> Vec<skbd_plugin_api::Plan>>,
 }
 
 impl Hooks {
     /// Hooks that leave every agent alone.
     pub fn none() -> Self {
-        Hooks { sweep_agents: Box::new(|_| Vec::new()) }
+        Hooks { sweep_agents: Box::new(|_| Vec::new()), plans: Box::new(Vec::new) }
     }
 }
 
@@ -68,17 +62,16 @@ impl Hooks {
 pub struct Env {
     pub store: Store,
     pub gh_bin: String,
-    pub claude_bin: String,
     /// The one org a sweep covers.
     pub org: Option<String>,
     pub gh_limit: i64,
     pub linear_limit: i64,
     /// Where repos are checked out. `None` reads the settings when worktrees are swept.
     pub repos: Option<Repos>,
-    /// How long the first retry of a gateway error waits.
-    pub retry: Duration,
     pub hooks: Hooks,
     pub plugins: Plugins,
+    /// What the providers' calls cost so far in this run.
+    pub spent: Mutex<Spent>,
 }
 
 /// The providers that plugins supply, and why any other plugin would not load.
@@ -89,22 +82,26 @@ pub struct Plugins {
 }
 
 impl Plugins {
-    /// Every installed plugin that reports items. They sit in `plugins` beside the settings file.
-    pub fn installed() -> Self {
+    /// Every plugin that reports items: the ones the board is built with, then
+    /// the installed ones, which sit in `plugins` beside the settings file.
+    /// `gh` is the program the settings choose for a plugin that runs `gh`.
+    pub fn installed(gh: &str) -> Self {
         let home = config::home_dir();
+        let programs = BTreeMap::from([("gh".to_string(), gh.to_string())]);
+        let setup = skbd_plugins::Setup { programs, ..Default::default() };
         let (mut loaded, mut failed) = (Vec::new(), Vec::new());
-        match skbd_plugins::built_in(&home, &Default::default()) {
+        match skbd_plugins::built_in(&home, &setup) {
             Ok(built_in) => loaded.extend(built_in),
             Err(err) => failed.push(format!("{err:#}")),
         }
-        let (installed, broken) = skbd_plugins::load_all(&config::dir().join("plugins"), &home);
+        let (installed, broken) = skbd_plugins::load_all(&config::dir().join("plugins"), &home, &setup);
         loaded.extend(installed);
         failed.extend(broken);
         let reports = |manifest: &Manifest| manifest.can(Capability::Changes) || manifest.can(Capability::Issues);
         // Two providers under one prefix could each rewrite what the other said.
         let prefix_of =
             |manifest: &Manifest| manifest.ids.as_ref().map(|ids| ids.prefix.to_lowercase()).unwrap_or_default();
-        let mut taken: Vec<String> = providers::manifests().into_iter().map(prefix_of).collect();
+        let mut taken: Vec<String> = Vec::new();
         let mut kept: Vec<Box<dyn Provider + Send>> = Vec::new();
         for plugin in loaded.into_iter().filter(|plugin| reports(&plugin.manifest)) {
             let prefix = prefix_of(&plugin.manifest);
@@ -126,17 +123,17 @@ impl Env {
     /// The settings and the environment as they are.
     pub fn from_config(hooks: Hooks) -> Self {
         let limit = |key: &str| config::num(key).map_or(100, |n| n as i64);
+        let gh_bin = config::text("github.bin").unwrap_or_else(|| "gh".to_string());
         Env {
             store: Store::open(),
-            gh_bin: config::text("github.bin").unwrap_or_else(|| "gh".to_string()),
-            claude_bin: config::text("claude.bin").unwrap_or_else(|| "claude".to_string()),
+            gh_bin: gh_bin.clone(),
             org: config::text("github.org").filter(|org| !org.is_empty()),
             gh_limit: limit("github.limit"),
             linear_limit: limit("linear.limit"),
             repos: None,
-            retry: Duration::from_secs(3),
             hooks,
-            plugins: Plugins::installed(),
+            plugins: Plugins::installed(&gh_bin),
+            spent: Mutex::default(),
         }
     }
 }
@@ -215,12 +212,12 @@ impl Flags {
 fn help(org: Option<&str>) -> String {
     let scope = org.map_or_else(|| "everything of yours".to_string(), |org| format!("org:{org}"));
     format!(
-        "skbd scan — refresh the task store from GitHub and Linear.
+        "skbd scan — refresh the task store from every provider.
 
   --dry-run      report what would change, write nothing
   --json         machine-readable summary
-  --no-linear    skip Linear even when a token is present
-  --task <id>    refetch one task from GitHub and Linear instead of sweeping
+  --no-<name>    leave one provider out of this run, as --no-linear does
+  --task <id>    refetch one task from its providers instead of sweeping
   --no-cleanup   leave finished tasks' worktrees in place
 
 Scope: {scope} (`skbd config set github.org <org>`). Linear needs
@@ -231,9 +228,8 @@ LINEAR_TOKEN in the environment; without it the sweep covers GitHub only and say
 
 /// What a sweep found and did, for its report.
 struct Summary {
-    github: usize,
-    linear: usize,
-    plugins: usize,
+    /// How many items each provider reported, in the order they were asked.
+    scanned: Vec<(String, usize)>,
     edges: usize,
     tasks: usize,
     notes: Vec<String>,
@@ -245,13 +241,10 @@ fn report(summary: &Summary, actions: &Plan, as_json: bool) -> String {
     let (create, update, merge) = (actions.create.len(), actions.update.len(), actions.merge.len());
     if as_json {
         let mut out = Map::new();
-        out.insert(
-            "scanned".into(),
-            json!({ "github": summary.github, "linear": summary.linear, "edges": summary.edges }),
-        );
-        if summary.plugins > 0 {
-            out["scanned"]["plugins"] = json!(summary.plugins);
-        }
+        let mut scanned: Map<String, Value> =
+            summary.scanned.iter().map(|(name, count)| (name.clone(), json!(count))).collect();
+        scanned.insert("edges".into(), json!(summary.edges));
+        out.insert("scanned".into(), Value::Object(scanned));
         out.insert("tasks".into(), json!(summary.tasks));
         out.insert("create".into(), json!(create));
         out.insert("update".into(), json!(update));
@@ -265,12 +258,9 @@ fn report(summary: &Summary, actions: &Plan, as_json: bool) -> String {
         }
         return format!("{}\n", serde_json::to_string_pretty(&Value::Object(out)).unwrap_or_default());
     }
-    let plugins = if summary.plugins > 0 { format!("plugins {} item(s), ", summary.plugins) } else { String::new() };
+    let scanned: String = summary.scanned.iter().map(|(name, count)| format!("{name} {count} item(s), ")).collect();
     let mut lines = vec![
-        format!(
-            "github {} item(s), linear {} item(s), {plugins}{} link edge(s)",
-            summary.github, summary.linear, summary.edges
-        ),
+        format!("{scanned}{} link edge(s)", summary.edges),
         format!("correlated into {} task(s)", summary.tasks),
         format!(
             "  new {create}   updated {update}   merged {merge}{}",
@@ -294,45 +284,101 @@ fn keys(items: &[Ref]) -> Vec<String> {
     items.iter().map(|i| i.r#ref.clone()).collect()
 }
 
-/// What each plugin says is yours, with what left its sweep looked up by name.
+/// A provider's prefix as it starts a ref.
+fn prefix_of(manifest: &Manifest) -> Option<String> {
+    manifest.ids.as_ref().map(|ids| format!("{}:", ids.prefix.to_lowercase()))
+}
+
+type Asked<'a> = &'a mut (dyn Provider + Send);
+
+/// Count what a provider's calls cost since it was last asked. With a
+/// label, the whole cost goes under it.
+fn charge(env: &Env, plugin: Asked, label: Option<&str>) {
+    let Spent { steps, left } = plugin.spent();
+    let mut spent = env.spent.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    for (step, cost) in steps {
+        let step = label.map_or(step, str::to_string);
+        match spent.steps.iter_mut().find(|(name, _)| *name == step) {
+            Some((_, total)) => *total += cost,
+            None => spent.steps.push((step, cost)),
+        }
+    }
+    spent.left.extend(left);
+}
+
+/// Ask a provider one thing the board has its own name for, and log the cost
+/// under that name. A lookup costs the same whatever it is for, and the log
+/// is read to find out what a run spent its allowance on.
+pub(crate) fn asking<T>(env: &Env, plugin: Asked, label: &str, ask: impl FnOnce(Asked) -> Result<T>) -> Result<T> {
+    charge(env, plugin, None);
+    let answer = ask(plugin);
+    charge(env, plugin, Some(label));
+    answer
+}
+
+/// Take a provider's error. A [`Failure`] stops the run. Anything else costs
+/// only what was asked and becomes a note.
+fn noted(err: anyhow::Error, what: &str, notes: &mut Vec<String>) -> Result<()> {
+    if err.is::<Failure>() {
+        return Err(err);
+    }
+    notes.push(format!("{what}: {}", first_line(&format!("{err:#}"))));
+    Ok(())
+}
+
+impl Env {
+    /// The scope one provider sweeps, from the settings under its name.
+    fn scope(&self, name: &str) -> Scope {
+        match name {
+            "github" => Scope { org: self.org.clone(), limit: self.gh_limit },
+            "linear" => Scope { org: None, limit: self.linear_limit },
+            _ => Scope {
+                org: config::text(&format!("{name}.org")).filter(|org| !org.is_empty()),
+                limit: config::num(&format!("{name}.limit")).map_or(100, |n| n as i64),
+            },
+        }
+    }
+}
+
+/// What each provider says is yours, with what left its sweep looked up by name.
 ///
-/// A plugin answers only for its own ids. An item under another provider's
-/// prefix is dropped, so a plugin cannot rewrite what GitHub said. A plugin
+/// A provider answers only for its own ids. An item under another provider's
+/// prefix is dropped, so one cannot rewrite what another said. A provider
 /// that fails costs its own items and nothing else, and it is reported on
-/// every run until it works. An unresolved credential is the exception and
-/// stops the sweep. Routing around one leaves a broken setup broken for
-/// weeks while the board looks complete.
-fn sweep_plugins(env: &Env, no_linear: bool, notes: &mut Vec<String>) -> Result<(Scanned, Vec<Manifest>)> {
+/// every run until it works. A [`Failure`] is the exception and stops the
+/// sweep, because going on would leave a broken setup broken for weeks while
+/// the board looks complete.
+fn sweep_providers(
+    env: &Env,
+    live: &[Record],
+    skip: &dyn Fn(&str) -> bool,
+    notes: &mut Vec<String>,
+) -> Result<(Scanned, Vec<Manifest>)> {
     notes.extend(env.plugins.failed.iter().cloned());
-    let held = env.store.list(false);
     let (mut all, mut manifests) = (Scanned::default(), Vec::new());
     let mut loaded = env.plugins.loaded.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     for plugin in loaded.iter_mut() {
         let manifest = plugin.manifest().clone();
         manifests.push(manifest.clone());
         let name = &manifest.name;
-        let Some(prefix) = manifest.ids.as_ref().map(|ids| format!("{}:", ids.prefix.to_lowercase())) else { continue };
+        let Some(prefix) = prefix_of(&manifest) else { continue };
         let own = |r: &str| r.to_lowercase().starts_with(&prefix);
-        if no_linear && name == "linear" {
-            notes.push("linear skipped (--no-linear)".to_string());
+        if skip(name) {
+            notes.push(format!("{name} skipped (--no-{name})"));
             continue;
         }
-        let limit = if name == "linear" { env.linear_limit } else { env.gh_limit };
-        let mut swept = match plugin.sweep(&Scope { org: None, limit }) {
+        let mut swept = match plugin.sweep(&env.scope(name)) {
             Ok(swept) => swept,
             Err(err) => {
-                let said = format!("{err:#}");
-                if said.contains(UNRESOLVED) {
-                    bail!(said);
-                }
-                notes.push(format!("{name} skipped: {}", first_line(&said)));
+                noted(err, &format!("{name} skipped"), notes)?;
                 continue;
             }
         };
         // Only a sweep that answered can say which items it left out.
-        let left = strays_of(&held, &keys(&swept.items), &prefix);
+        let left = strays_of(live, &keys(&swept.items), &prefix);
         if !left.is_empty() {
-            match plugin.fetch(&left) {
+            let rechecked = asking(env, plugin.as_mut(), "recheck of refs that left the sweep", |p| p.fetch(&left));
+            match rechecked {
                 // The sweep's own answer wins where both saw an item.
                 Ok(mut caught) => {
                     let unread: String = caught.notes.drain(..).map(|note| format!(", {note}")).collect();
@@ -340,7 +386,7 @@ fn sweep_plugins(env: &Env, no_linear: bool, notes: &mut Vec<String>) -> Result<
                     caught.absorb(swept);
                     swept = caught;
                 }
-                Err(err) => notes.push(format!("{name} recheck skipped: {}", first_line(&format!("{err:#}")))),
+                Err(err) => noted(err, &format!("{name} recheck skipped"), notes)?,
             }
         }
         let had = swept.items.len();
@@ -357,23 +403,47 @@ fn sweep_plugins(env: &Env, no_linear: bool, notes: &mut Vec<String>) -> Result<
     Ok((all, manifests))
 }
 
-/// Sweep everything of yours and fold it into the store.
-fn sweep(env: &Env, gh: &mut Gh, f: &Flags) -> Result<String> {
-    let dry_run = f.on("dry-run");
-    let no_linear = f.on("no-linear");
-    let mut notes: Vec<String> = Vec::new();
-    let scope = Scope { org: env.org.clone(), limit: env.gh_limit };
-    let github = Github::on(gh).sweep(&scope)?;
-    let (extra, plugin_manifests) = sweep_plugins(env, no_linear, &mut notes)?;
-    let tickets: Vec<Ref> = extra.items.iter().filter(|item| item.is_linear()).cloned().collect();
-    let ticket_texts: Vec<(String, String)> = extra
-        .texts
-        .iter()
-        .filter(|(named, _)| linear::is_ticket_ref(named))
-        .map(|(r, text)| (r.clone(), text.clone()))
-        .collect();
+/// Look refs up by name, each from the provider that owns it. A ref no
+/// provider owns is left out.
+fn fetch_named(env: &Env, refs: &[String], notes: &mut Vec<String>) -> Result<Vec<Ref>> {
+    let mut found = Vec::new();
+    let mut loaded = env.plugins.loaded.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    for plugin in loaded.iter_mut() {
+        let Some(prefix) = prefix_of(plugin.manifest()) else { continue };
+        let own: Vec<String> = refs.iter().filter(|r| r.to_lowercase().starts_with(&prefix)).cloned().collect();
+        if own.is_empty() {
+            continue;
+        }
+        let name = plugin.manifest().name.clone();
+        match asking(env, plugin.as_mut(), "lookup of linked refs", |p| p.fetch(&own)) {
+            Ok(fetched) => {
+                found.extend(fetched.items.into_iter().filter(|item| item.r#ref.to_lowercase().starts_with(&prefix)))
+            }
+            Err(err) => noted(err, &format!("{name} lookup of linked refs skipped"), notes)?,
+        }
+    }
+    Ok(found)
+}
 
-    // Catch up anything that left the sweep's scope since it was last seen.
+/// Have every provider fill in what its sweep left out of its own items.
+pub(crate) fn detail_all(env: &Env, items: &mut [Ref], notes: &mut Vec<String>) -> Result<()> {
+    let mut loaded = env.plugins.loaded.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    for plugin in loaded.iter_mut() {
+        let name = plugin.manifest().name.clone();
+        if let Err(err) = plugin.detail(items) {
+            noted(err, &format!("{name} detail skipped"), notes)?;
+        }
+    }
+    Ok(())
+}
+
+/// Sweep everything of yours and fold it into the store.
+fn sweep(env: &Env, f: &Flags) -> Result<String> {
+    let dry_run = f.on("dry-run");
+    let skip = |name: &str| f.on(&format!("no-{name}"));
+    let mut notes: Vec<String> = Vec::new();
+
+    // Anything that left a sweep's scope since it was last seen is caught up.
     // A task found not reproducible stays yours until its issue closes, so its
     // issue is asked about too once it leaves the sweep.
     let live: Vec<Record> = env
@@ -382,31 +452,31 @@ fn sweep(env: &Env, gh: &mut Gh, f: &Flags) -> Result<String> {
         .into_iter()
         .filter(|rec| rec.front.as_ref().is_none_or(|front| !is_terminal(&front.status) || !unclosed(front).is_empty()))
         .collect();
-    let left = strays(&live, &keys(&github.items));
-    let caught = Github::on(gh).asked("recheck of refs that left the sweep").fetch(&left)?;
-    if !left.is_empty() {
-        notes.push(format!("rechecked {} ref(s) that left the sweep's scope", left.len()));
-    }
+    let (swept, manifests) = sweep_providers(env, &live, &skip, &mut notes)?;
+    let ticket_texts: Vec<(String, String)> = swept
+        .texts
+        .iter()
+        .filter_map(|(named, text)| Some((skbd_store::refs::text_key(named)?, text.clone())))
+        .collect();
 
-    let (github_count, linear_count) = (github.items.len(), tickets.len());
-    let plugin_count = extra.items.len() - linear_count;
+    let scanned: Vec<(String, usize)> = manifests
+        .iter()
+        .filter_map(|manifest| Some((manifest.name.clone(), prefix_of(manifest)?)))
+        .map(|(name, prefix)| {
+            (name, swept.items.iter().filter(|item| item.r#ref.to_lowercase().starts_with(&prefix)).count())
+        })
+        .collect();
+    // An item that was renamed names what it used to be called.
+    let renamed: Vec<Ref> = swept.items.iter().filter(|item| item.extra.contains_key("was")).cloned().collect();
     // A link you split by hand is not followed again.
     let split = env.store.apart();
-    let mut edges: Vec<(String, String)> = caught
-        .edges
-        .into_iter()
-        .chain(github.edges)
-        .chain(extra.edges)
-        .filter(|(a, b)| !kept_apart(&split, a, b))
-        .collect();
-    let mut texts = caught.texts;
-    texts.extend(github.texts);
-    texts.extend(extra.texts);
+    let mut edges: Vec<(String, String)> = swept.edges.into_iter().filter(|(a, b)| !kept_apart(&split, a, b)).collect();
+    let mut texts = swept.texts;
 
     // Later entries win, so the sweep's own answer replaces a recheck's.
     let mut by_ref: Vec<Ref> = Vec::new();
     let mut place: HashMap<String, usize> = HashMap::new();
-    for it in caught.items.into_iter().chain(github.items).chain(extra.items) {
+    for it in swept.items {
         match place.get(&it.r#ref.to_lowercase()) {
             Some(at) => by_ref[*at] = it,
             None => {
@@ -422,7 +492,7 @@ fn sweep(env: &Env, gh: &mut Gh, f: &Flags) -> Result<String> {
     // ends must be in this sweep, so a pattern that matches something that is
     // not an item links nothing.
     texts.retain(|r, _| place.get(&r.to_lowercase()).is_some_and(|at| by_ref[*at].is_pr()));
-    let known: Vec<&Manifest> = providers::manifests().into_iter().chain(&plugin_manifests).collect();
+    let known: Vec<&Manifest> = manifests.iter().collect();
     for (from, to) in links::candidates(&texts, &known) {
         let Some(to) = place.get(&to.to_lowercase()).map(|at| by_ref[*at].r#ref.clone()) else { continue };
         let had = edges.iter().any(|(a, b)| (*a == from && *b == to) || (*a == to && *b == from));
@@ -446,16 +516,16 @@ fn sweep(env: &Env, gh: &mut Gh, f: &Flags) -> Result<String> {
     let mut named_refs: Vec<String> = Vec::new();
     for r in edges.iter().flat_map(|(a, b)| [a, b]).chain(&stale) {
         let key = r.to_lowercase();
-        if key.starts_with("github:") && !place.contains_key(&key) && !named_refs.contains(&key) {
+        if !place.contains_key(&key) && !named_refs.contains(&key) {
             named_refs.push(key);
         }
     }
-    let beyond = Github::on(gh).asked("lookup of linked refs").fetch(&named_refs)?.items;
+    let beyond = fetch_named(env, &named_refs, &mut notes)?;
     scanned_refs.extend(beyond.iter().map(|it| it.r#ref.to_lowercase()));
 
     let own = by_ref.len();
     by_ref.extend(beyond);
-    Github::on(gh).detail(&mut by_ref)?;
+    detail_all(env, &mut by_ref, &mut notes)?;
     let beyond = by_ref.split_off(own);
     let beyond_of: HashMap<String, &Ref> = beyond.iter().map(|it| (it.r#ref.to_lowercase(), it)).collect();
     let resolved = |r: Ref| match beyond_of.get(&r.r#ref.to_lowercase()) {
@@ -466,32 +536,23 @@ fn sweep(env: &Env, gh: &mut Gh, f: &Flags) -> Result<String> {
 
     let mut existing = env.store.list(true);
     for rec in &mut existing {
-        let Some(front) = rec.front.as_ref().and_then(|front| follow_moves(front, &tickets)) else { continue };
+        let Some(front) = rec.front.as_ref().and_then(|front| follow_moves(front, &renamed)) else { continue };
         if !dry_run {
             env.store.write(&rec.id, &front, &rec.body)?;
         }
-        notes.push(format!("{} follows a linear ticket that moved teams", rec.id));
+        notes.push(format!("{} follows an item that was renamed", rec.id));
         rec.front = Some(front);
     }
     let actions = plan(&components, &existing);
 
-    let mut summary = Summary {
-        github: github_count,
-        linear: linear_count,
-        plugins: plugin_count,
-        edges: edges.len(),
-        tasks: components.len(),
-        notes,
-        dry_run,
-        written: None,
-    };
+    let mut summary = Summary { scanned, edges: edges.len(), tasks: components.len(), notes, dry_run, written: None };
     if dry_run {
         return Ok(report(&summary, &actions, f.on("json")));
     }
 
     // What a worker's brief quotes. Written only when the text changed.
-    for (named, text) in &ticket_texts {
-        env.store.write_ticket_text(&linear::ticket_key(named), text)?;
+    for (key, text) in &ticket_texts {
+        env.store.write_ticket_text(key, text)?;
     }
 
     let mut written = 0;
@@ -577,7 +638,7 @@ fn sweep(env: &Env, gh: &mut Gh, f: &Flags) -> Result<String> {
         by_ref.iter().chain(&beyond).map(|i| (i.r#ref.to_lowercase(), i.updated_at.clone())).collect();
     let live = env.store.list(false);
     let fronts: Vec<&Front> = live.iter().filter_map(|rec| rec.front.as_ref()).collect();
-    summary.notes.extend(refresh_feedback(env, gh, &fronts, &seen, no_linear));
+    summary.notes.extend(refresh_feedback(env, &fronts, &seen, &skip));
 
     // A task that just finished no longer needs its worktree. Doing this here
     // means it happens on the board's own schedule, with nobody remembering to.
@@ -605,41 +666,27 @@ fn sweep(env: &Env, gh: &mut Gh, f: &Flags) -> Result<String> {
     Ok(report(&summary, &actions, f.on("json")))
 }
 
-fn strings(args: &[&str]) -> Vec<String> {
-    args.iter().map(|a| a.to_string()).collect()
-}
-
-/// What is left of the GraphQL allowance, read from a GraphQL response's own
-/// headers, which a refused query still carries.
-fn graphql_allowance(bin: &str) -> Option<Allowance> {
-    static HEADER: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?im)^x-ratelimit-(limit|remaining|reset):\s*(\d+)").expect("a valid pattern"));
-    let args = strings(&["api", "graphql", "-i", "-f", "query={ rateLimit { remaining } }"]);
-    let out = match gh::run(bin, &args) {
-        Ok(res) => res.stdout,
-        Err(err) => err.output.stdout,
-    };
-    let head = |name: &str| {
-        HEADER.captures_iter(&out).find(|m| m[1].eq_ignore_ascii_case(name)).and_then(|m| m[2].parse::<i64>().ok())
-    };
-    Some(Allowance { limit: head("limit")?, remaining: head("remaining")?, reset: head("reset")? as f64 })
-}
-
-/// Record GitHub's allowance for the board and log what this run spent of it.
+/// Record what a provider says is left of its allowance and log what this run spent of it.
 /// It is asked last, so a spent limit still gets recorded.
-fn note_rate(env: &Env, gh: &Gh, args: &[String]) {
+fn note_rate(env: &Env, args: &[String]) {
     let has = |flag: &str| args.iter().any(|a| a == flag);
     if has("--dry-run") || has("--help") {
         return;
     }
+    // What each provider's calls cost, which the providers counted as they went.
+    // The board keeps one reading, from the first provider that has one.
+    let mut read: Option<Value> = None;
+    for plugin in env.plugins.loaded.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter_mut() {
+        if read.is_none() {
+            read = plugin.allowance();
+        }
+        charge(env, plugin.as_mut(), None);
+    }
+    let spent = std::mem::take(&mut *env.spent.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
     let now = chrono::Utc::now().timestamp_millis();
     let before = rate::read(&env.store);
-    // The board keeps its last reading when GitHub gives none.
-    let Ok(res) = gh::run(&env.gh_bin, &strings(&["api", "rate_limit"])) else { return };
-    let Ok(mut answer) = serde_json::from_str::<Value>(&res.stdout) else { return };
-    if !answer["resources"].is_object() {
-        return;
-    }
+    // The board keeps its last reading when no provider gives one.
+    let Some(mut answer) = read.filter(|answer| answer["resources"].is_object()) else { return };
     // GitHub keeps more than one counter for the same token, each with its own
     // reset time, and an answer reports whichever it landed on. The lowest one
     // still running is the one that refuses queries.
@@ -652,8 +699,7 @@ fn note_rate(env: &Env, gh: &Gh, args: &[String]) {
     let own = Some(answer["resources"]["graphql"].clone()).filter(Value::is_object);
     let seen: Vec<Value> = own
         .into_iter()
-        .chain(graphql_allowance(&env.gh_bin).as_ref().map(limit))
-        .chain(gh.left.iter().map(limit))
+        .chain(spent.left.iter().map(limit))
         .chain(kept.as_ref().map(limit))
         .filter(|r| r["reset"].as_f64().is_some_and(|reset| reset * 1000.0 > now as f64))
         .collect();
@@ -663,50 +709,40 @@ fn note_rate(env: &Env, gh: &Gh, args: &[String]) {
     }
     rate::record(&env.store, &answer, now);
 
-    // A whole sweep also asks what is left of the Copilot and Claude plans. One
+    // A whole sweep also asks what is left of the plans each plugin knows. One
     // that gives no answer keeps its last reading, or shows no chip at all.
     if !has("--task") {
-        let (store, gh_bin, claude_bin) = (&env.store, env.gh_bin.as_str(), env.claude_bin.as_str());
-        std::thread::scope(|scope| {
-            scope.spawn(move || {
-                let Ok(res) = gh::run(gh_bin, &strings(&["api", "copilot_internal/user"])) else { return };
-                if let Ok(answer) = serde_json::from_str::<Value>(&res.stdout) {
-                    usage::record_copilot(store, &answer, now);
-                }
-            });
-            // `/usage` is answered by Claude Code itself, so no model is asked.
-            scope.spawn(move || {
-                let args = strings(&["-p", "/usage", "--no-session-persistence"]);
-                if let Ok(res) = gh::run_within(claude_bin, &args, &std::env::temp_dir(), Duration::from_secs(60)) {
-                    usage::record_claude(store, &res.stdout, now);
-                }
-            });
-        });
+        let mut plans = (env.hooks.plans)();
+        for plugin in env.plugins.loaded.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter_mut() {
+            plans.extend(plugin.usage());
+        }
+        for plan in &plans {
+            usage::record(&env.store, plan, now);
+        }
     }
     let what = match args.iter().position(|a| a == "--task") {
         Some(at) => format!("refetch {}", args.get(at + 1).map_or("undefined", String::as_str)),
         None => "sweep".to_string(),
     };
-    rate::log(&env.store, &what, &gh.spent, before.as_ref(), rate::read(&env.store).as_ref());
+    rate::log(&env.store, &what, &spent.steps, before.as_ref(), rate::read(&env.store).as_ref());
 }
 
 /// `skbd scan <args>` against the given surroundings, with what it printed kept.
 pub fn run_in(env: &Env, args: &[String]) -> Outcome {
     let f = Flags::parse(args);
-    let mut gh = Gh { retry: env.retry, ..Gh::new(env.gh_bin.clone()) };
     let done = if f.on("help") || f.on("h") {
         Ok(help(env.org.as_deref()))
     } else if let Some(id) = f.text("task") {
-        refetch_task(env, &mut gh, id, f.on("no-linear")).map(|told| format!("{told}\n"))
+        refetch_task(env, id, &|name: &str| f.on(&format!("no-{name}"))).map(|told| format!("{told}\n"))
     } else {
-        sweep(env, &mut gh, &f)
+        sweep(env, &f)
     };
-    note_rate(env, &gh, args);
+    note_rate(env, args);
     match done {
         Ok(stdout) => Outcome { code: 0, stdout, stderr: String::new() },
         Err(err) => {
             let failed = err.downcast_ref::<Failure>();
-            let step = failed.map(|f| format!("{}: ", f.step)).unwrap_or_default();
+            let step = failed.filter(|f| !f.step.is_empty()).map(|f| format!("{}: ", f.step)).unwrap_or_default();
             let mut stderr = format!("skbd scan: {step}{err}\n");
             for line in failed.map(|f| f.detail.as_slice()).unwrap_or_default() {
                 stderr.push_str(&format!("  {}\n", line.trim()));

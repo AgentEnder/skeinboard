@@ -205,13 +205,13 @@ correlated into 38 task(s)
 
 Lines that start with `!` are notes. A sweep that skipped Linear says so in a note every time. A fold prints `= <from> folded into <into>`.
 
-| Flag           | What it does                                             |
-| -------------- | -------------------------------------------------------- |
-| `--dry-run`    | reports what would change and writes nothing             |
-| `--json`       | prints the summary as JSON                               |
-| `--no-linear`  | skips Linear even when a token is present                |
-| `--task <id>`  | refetches one task and does not sweep                    |
-| `--no-cleanup` | leaves finished tasks' agent tabs and worktrees in place |
+| Flag           | What it does                                               |
+| -------------- | ---------------------------------------------------------- |
+| `--dry-run`    | reports what would change and writes nothing               |
+| `--json`       | prints the summary as JSON                                 |
+| `--no-<name>`  | leaves one provider out of this run, as `--no-linear` does |
+| `--task <id>`  | refetches one task and does not sweep                      |
+| `--no-cleanup` | leaves finished tasks' agent tabs and worktrees in place   |
 
 `skbd scan` reads `LINEAR_TOKEN` from its own environment. `skbd scan --help` prints the scope in effect. `--dry-run` writes no `quota` entry. `skbd scan --task <id>` prints `<id> refetched`, or `<id> is already current` when nothing moved.
 
