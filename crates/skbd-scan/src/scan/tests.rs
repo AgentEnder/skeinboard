@@ -88,6 +88,7 @@ fn fixture(routes: &[(&str, Answer)]) -> Fixture {
         repos: Some(Repos::default()),
         retry: Duration::from_millis(1),
         hooks: Hooks::none(),
+        plugins: Plugins::default(),
     };
     Fixture { _tmp: tmp, dir, env }
 }
@@ -498,4 +499,127 @@ fn a_sweep_reads_each_search_a_page_at_a_time() {
         fx.env.store.list(false).iter().flat_map(|rec| rec.front.clone().unwrap().ref_keys()).collect();
     assert!(held.contains(&"github:o/r#2".to_string()) && held.contains(&"github:o/r#3".to_string()), "{held:?}");
     assert_eq!(fx.calls().matches("prs: search").count(), 2, "the second page is asked for by its cursor");
+}
+
+/// A provider as a plugin supplies one: issues under the `example` prefix.
+struct Tracker {
+    manifest: Manifest,
+    answer: Option<Scanned>,
+    fetched: std::sync::Arc<Mutex<Vec<String>>>,
+}
+
+fn tracker(answer: Option<Scanned>) -> Tracker {
+    let manifest = serde_json::from_value(json!({
+        "name": "example",
+        "version": "1",
+        "api": 1,
+        "capabilities": ["issues"],
+        "ids": { "prefix": "example", "written": [{ "find": "\\bEX-\\d+\\b" }] },
+    }))
+    .unwrap();
+    Tracker { manifest, answer, fetched: Default::default() }
+}
+
+fn tracked(id: &str, title: &str) -> Ref {
+    Ref {
+        r#ref: format!("example:{id}"),
+        kind: "issue".into(),
+        title: Some(title.into()),
+        state: Some("open".into()),
+        ..Ref::default()
+    }
+}
+
+impl Provider for Tracker {
+    fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    fn sweep(&mut self, _scope: &Scope) -> Result<Scanned> {
+        self.answer.clone().ok_or_else(|| anyhow::anyhow!("the tracker is down\nwith a long trace"))
+    }
+
+    fn fetch(&mut self, refs: &[String]) -> Result<Scanned> {
+        self.fetched.lock().unwrap().extend(refs.iter().cloned());
+        let items = refs
+            .iter()
+            .map(|r| Ref { state: Some("closed".into()), ..tracked(&r["example:".len()..], "gone") })
+            .collect();
+        Ok(Scanned { items, ..Scanned::default() })
+    }
+}
+
+#[test]
+fn a_plugins_items_join_the_sweep_and_a_pr_that_names_one_is_linked_to_it() {
+    let mut pr = pr_node(2, "me", None);
+    pr["body"] = json!("Does EX-1, as o/r#9 and UTF-8 and EX-404 do not.");
+    let fx = fixture(&[("issues: search", swept(vec![], vec![pr]))]);
+    let answer = Scanned {
+        items: vec![tracked("EX-1", "Tidy the shed"), tracked("EX-7", "Mend the gate"), tracked_as("github:o/r#2")],
+        ..Scanned::default()
+    };
+    let plugin = tracker(Some(answer));
+    let fetched = plugin.fetched.clone();
+    fx.env.plugins.loaded.lock().unwrap().push(Box::new(plugin));
+
+    let out = fx.run(&[]);
+    assert_eq!(out.stderr, "");
+    assert!(
+        out.stdout.starts_with("github 1 item(s), linear 0 item(s), plugins 2 item(s), 1 link edge(s)\n"),
+        "{}",
+        out.stdout
+    );
+    assert!(
+        out.stdout.contains("correlated into 2 task(s)"),
+        "the pr and the issue it names are one task: {}",
+        out.stdout
+    );
+    assert!(out.stdout.contains("example answered with 1 item(s) that are not its own"), "{}", out.stdout);
+    let held: Vec<Vec<String>> = fx
+        .env
+        .store
+        .list(false)
+        .iter()
+        .filter_map(|rec| rec.front.as_ref())
+        .map(|front| front.refs.iter().map(|r| r.r#ref.clone()).collect())
+        .collect();
+    assert!(
+        held.contains(&strings(&["github:o/r#2", "example:EX-1"]))
+            || held.contains(&strings(&["example:EX-1", "github:o/r#2"])),
+        "{held:?}"
+    );
+    assert!(held.contains(&strings(&["example:EX-7"])), "{held:?}");
+    let pr_title =
+        fx.env.store.list(false).iter().filter_map(|rec| rec.front.clone()).find(|f| f.refs.len() == 2).unwrap();
+    assert_eq!(
+        pr_title.refs.iter().find(|r| r.is_github()).unwrap().title.as_deref(),
+        Some("the fix"),
+        "the plugin did not rewrite github's item"
+    );
+
+    // An item that left the plugin's sweep is asked about by name.
+    fx.env.plugins.loaded.lock().unwrap().clear();
+    let later = tracker(Some(Scanned { items: vec![tracked("EX-1", "Tidy the shed")], ..Scanned::default() }));
+    let asked = later.fetched.clone();
+    fx.env.plugins.loaded.lock().unwrap().push(Box::new(later));
+    assert_eq!(fx.run(&[]).stderr, "");
+    assert_eq!(*asked.lock().unwrap(), ["example:EX-7"]);
+    assert!(fetched.lock().unwrap().is_empty(), "the first sweep held nothing to ask about");
+}
+
+fn tracked_as(named: &str) -> Ref {
+    Ref { r#ref: named.into(), kind: "pr".into(), title: Some("not mine to say".into()), ..Ref::default() }
+}
+
+#[test]
+fn a_plugin_that_fails_costs_only_its_own_items() {
+    let mut fx = fixture(&[("issues: search", swept(vec![issue_node(1)], vec![]))]);
+    fx.env.plugins.loaded.lock().unwrap().push(Box::new(tracker(None)));
+    fx.env.plugins.failed.push("the plugin in /p/broken cannot be loaded: it has no name".into());
+    let out = fx.run(&[]);
+    assert_eq!(out.stderr, "");
+    assert!(out.stdout.starts_with("github 1 item(s), linear 0 item(s), 0 link edge(s)\n"), "{}", out.stdout);
+    assert!(out.stdout.contains("example skipped: the tracker is down"), "{}", out.stdout);
+    assert!(!out.stdout.contains("long trace"));
+    assert!(out.stdout.contains("/p/broken cannot be loaded"), "{}", out.stdout);
 }

@@ -5,10 +5,13 @@ use std::collections::HashMap;
 use anyhow::Result;
 use serde_json::{Value, json};
 
+use skbd_plugin_api::{Heard, Provider};
+
 use super::Env;
 use super::gh::{Gh, first_line, parse_answer};
 use super::github::GH_REF;
 use super::linear::{LinearToken, comments_text, is_ticket_ref, linear_token, ticket_key};
+use super::providers::{Github, Linear};
 use skbd_store::model::{Extra, Front, Ref};
 use skbd_store::store::{FeedbackItem, feedback_sources};
 
@@ -156,8 +159,10 @@ pub fn refresh_feedback(
 
     let mut notes = Vec::new();
     let github: Vec<&Wanted> = want.iter().map(|(_, w)| w).filter(|w| w.r.is_github()).collect();
+    let items = |batch: &[&Wanted]| batch.iter().map(|w| w.r.clone()).collect::<Vec<Ref>>();
     for batch in github.chunks(20) {
-        if let Err(err) = read_github(env, gh, batch) {
+        let heard = Github::on(gh).heard(&items(batch)).and_then(|heard| keep(env, batch, heard, &mut notes));
+        if let Err(err) = heard {
             notes.push(format!("comments not read: {}", first_line(&err.to_string())));
         }
     }
@@ -165,53 +170,73 @@ pub fn refresh_feedback(
     let tickets: Vec<&Wanted> = want.iter().map(|(_, w)| w).filter(|w| is_ticket_ref(&w.r.r#ref)).collect();
     let token = if no_linear { LinearToken::Absent } else { linear_token(env.linear_token.as_deref()) };
     let LinearToken::Present(token) = token else { return notes };
+    let mut linear = Linear { env, token: &token };
     for batch in tickets.chunks(25) {
-        if let Err(err) = read_linear(env, &token, batch, &mut notes) {
+        let heard = linear.heard(&items(batch)).and_then(|heard| keep(env, batch, heard, &mut notes));
+        if let Err(err) = heard {
             notes.push(format!("linear comments not read: {err}"));
         }
     }
     notes
 }
 
-fn read_github(env: &Env, gh: &mut Gh, batch: &[&Wanted]) -> Result<()> {
-    let step = format!("read of comments ({} ref(s) from {})", batch.len(), batch[0].r.r#ref);
-    let refs: Vec<Ref> = batch.iter().map(|w| w.r.clone()).collect();
-    let Some(query) = feedback_query(&refs) else { return Ok(()) };
-    // One ref that is gone makes `gh` exit non-zero while still printing the rest.
-    let res = gh.partial("read of comments", &query)?;
-    let answer = parse_answer(&step, &res)?;
-    let viewer = answer["data"]["viewer"]["login"].as_str();
-    for (n, w) in batch.iter().enumerate() {
-        let node = &answer["data"][format!("f{n}")];
-        let said = if node["pullRequest"].is_null() { &node["issue"] } else { &node["pullRequest"] };
-        if !said.is_null() {
-            env.store.write_feedback(&w.r.r#ref, w.stamp.as_deref(), &github_feedback(said, viewer))?;
+/// Keep what a provider heard, each item under the stamp it was asked at.
+fn keep(env: &Env, batch: &[&Wanted], heard: Heard, notes: &mut Vec<String>) -> Result<()> {
+    notes.extend(heard.notes);
+    for w in batch {
+        if let Some(said) = heard.said.get(&w.r.r#ref) {
+            env.store.write_feedback(&w.r.r#ref, w.stamp.as_deref(), said)?;
+        }
+        if let Some(text) = heard.texts.get(&w.r.r#ref) {
+            env.store.write_ticket_comments(&ticket_key(&w.r.r#ref), text)?;
         }
     }
     Ok(())
 }
 
-fn read_linear(env: &Env, token: &str, batch: &[&Wanted], notes: &mut Vec<String>) -> Result<()> {
-    let parts: Vec<String> = batch
+/// What was said on some GitHub issues and pull requests.
+pub(crate) fn hear_github(gh: &mut Gh, items: &[Ref]) -> Result<Heard> {
+    let mut heard = Heard::default();
+    let Some(first) = items.first() else { return Ok(heard) };
+    let step = format!("read of comments ({} ref(s) from {})", items.len(), first.r#ref);
+    let Some(query) = feedback_query(items) else { return Ok(heard) };
+    // One ref that is gone makes `gh` exit non-zero while still printing the rest.
+    let res = gh.partial("read of comments", &query)?;
+    let answer = parse_answer(&step, &res)?;
+    let viewer = answer["data"]["viewer"]["login"].as_str();
+    for (n, item) in items.iter().enumerate() {
+        let node = &answer["data"][format!("f{n}")];
+        let said = if node["pullRequest"].is_null() { &node["issue"] } else { &node["pullRequest"] };
+        if !said.is_null() {
+            heard.said.insert(item.r#ref.clone(), github_feedback(said, viewer));
+        }
+    }
+    Ok(heard)
+}
+
+/// What was said on some Linear tickets.
+pub(crate) fn hear_linear(env: &Env, token: &str, items: &[Ref]) -> Result<Heard> {
+    let mut heard = Heard::default();
+    let parts: Vec<String> = items
         .iter()
         .enumerate()
-        .map(|(n, w)| {
+        .map(|(n, item)| {
             format!(
                 "  t{n}: issue(id: \"{}\") {{ comments(last: 50) {{ nodes {{ url body createdAt user {{ name isMe }} }} }} }}",
-                ticket_key(&w.r.r#ref)
+                ticket_key(&item.r#ref)
             )
         })
         .collect();
     let json = (env.linear)(token, &format!("query {{\n{}\n}}", parts.join("\n")), &json!({}))?;
     if let Some(first) = list(&json["errors"]).first() {
-        notes.push(format!("linear comments not read: {}", first["message"].as_str().unwrap_or("undefined")));
+        heard.notes.push(format!("linear comments not read: {}", first["message"].as_str().unwrap_or("undefined")));
     }
-    for (n, w) in batch.iter().enumerate() {
+    for (n, item) in items.iter().enumerate() {
         let Some(nodes) = json["data"][format!("t{n}")]["comments"]["nodes"].as_array() else { continue };
-        env.store.write_feedback(&w.r.r#ref, w.stamp.as_deref(), &linear_feedback(nodes))?;
-        env.store.write_ticket_comments(&ticket_key(&w.r.r#ref), &comments_text(nodes))?;
+        heard.said.insert(item.r#ref.clone(), linear_feedback(nodes));
+        heard.texts.insert(item.r#ref.clone(), comments_text(nodes));
     }
-    Ok(())
+    Ok(heard)
 }
 
 #[cfg(test)]

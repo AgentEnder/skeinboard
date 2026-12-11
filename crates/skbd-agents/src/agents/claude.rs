@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::transcripts::{head, text_of, truthy, walk};
-use super::{Adapter, ArgOpts, ID, Opening, Said, Transcript};
+use super::{Activity, Adapter, ArgOpts, ID, Opening, Said, Transcript};
 use skbd_config::config;
 
 /// The Claude Code adapter, reading transcripts under `root`.
@@ -42,12 +42,35 @@ fn with_settings(opts: &ArgOpts) -> Vec<String> {
     }
 }
 
+/// How much of a transcript's end says what Claude is doing now.
+const ACTIVITY_TAIL: u64 = 512 * 1024;
+
+/// The text between two markers in a line.
+fn between<'a>(line: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    let rest = &line[line.find(open)? + open.len()..];
+    Some(&rest[..rest.find(close)?])
+}
+
 impl Adapter for Claude {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "claude"
     }
 
-    fn bin(&self) -> &'static str {
+    fn title(&self) -> &str {
+        "Claude"
+    }
+
+    /// The last name given with `/rename`. The title Claude makes up itself is not one.
+    fn session_name(&self, file: &Path) -> Option<String> {
+        use std::io::BufRead;
+        let file = std::fs::File::open(file).ok()?;
+        let lines = std::io::BufReader::new(file).lines().map_while(Result::ok);
+        let named = lines.filter(|line| line.contains("\"type\":\"custom-title\""));
+        let last = named.filter_map(|line| serde_json::from_str::<Value>(&line).ok()).last()?;
+        last["customTitle"].as_str().map(str::trim).filter(|name| !name.is_empty()).map(str::to_string)
+    }
+
+    fn bin(&self) -> &str {
         "claude"
     }
 
@@ -122,6 +145,51 @@ impl Adapter for Claude {
             }
         }
         out
+    }
+
+    /// The last thing in the transcript says what Claude is on: a block of
+    /// thinking, of text or of a tool call, or a tool's result coming back. A
+    /// turn that ended with a background task still out is waiting on it.
+    fn activity(&self, file: &Path) -> Option<Activity> {
+        let tail = super::transcripts::tail(file, ACTIVITY_TAIL);
+        let mut out: Vec<String> = Vec::new();
+        let mut last = None;
+        for line in tail.lines() {
+            // A background task is out from the result that names it to the notice that it finished.
+            if let Some(id) = between(line, "\"backgroundTaskId\":\"", "\"") {
+                out.push(id.to_string());
+            }
+            out.retain(|id| !line.contains(&format!("<task-id>{id}</task-id>")));
+            let assistant = line.contains("\"type\":\"assistant\"");
+            if !assistant && !line.contains("\"type\":\"user\"") {
+                continue;
+            }
+            let Ok(l) = serde_json::from_str::<Value>(line) else { continue };
+            if truthy(l.get("isSidechain")) || truthy(l.get("isMeta")) {
+                continue;
+            }
+            last = match l["type"].as_str() {
+                Some("user") => Some(Activity::Thinking),
+                Some("assistant") => {
+                    let block = l["message"]["content"].as_array().and_then(|blocks| blocks.last());
+                    match block.and_then(|b| b["type"].as_str()) {
+                        Some("tool_use") => {
+                            Some(Activity::Running(block?["name"].as_str().unwrap_or_default().to_string()))
+                        }
+                        Some("text") if l["message"]["stop_reason"].as_str() == Some("end_turn") => {
+                            Some(Activity::Idle)
+                        }
+                        Some("text") => Some(Activity::Typing),
+                        _ => Some(Activity::Thinking),
+                    }
+                }
+                _ => last,
+            };
+        }
+        match last? {
+            Activity::Idle if !out.is_empty() => Some(Activity::Waiting("a command".to_string())),
+            other => Some(other),
+        }
     }
 
     /// What was first said to a session, and where it ran.

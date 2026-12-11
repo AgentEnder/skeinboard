@@ -1,6 +1,6 @@
 //! What GitHub says is yours, read through `gh`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::LazyLock;
 
 use anyhow::Result;
@@ -8,6 +8,7 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use super::gh::{Gh, evidence, failure, first_line, parse_answer};
+use skbd_plugin_api::Scanned;
 use skbd_store::model::Ref;
 use skbd_store::rate::parse_ms;
 use skbd_store::refs::ref_of_url;
@@ -124,7 +125,7 @@ query($q: String!, $n: Int!, $after: String) {{
 
 const PR_FRAGMENT: &str = r#"
 fragment Pr on PullRequest {
-  url title state isDraft updatedAt mergedAt
+  url title body state isDraft updatedAt mergedAt
   mergeable mergeStateStatus reviewDecision headRefName baseRefName
   isCrossRepository maintainerCanModify
   author { login }
@@ -538,17 +539,17 @@ pub fn pr_item(n: &Value, viewer: Option<&str>) -> Option<Ref> {
     Some(item)
 }
 
-/// Items and the links a provider recorded between them.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Scanned {
-    pub items: Vec<Ref>,
-    pub edges: Vec<(String, String)>,
-}
-
 /// Turn a GitHub GraphQL response's `data` into items and correlation edges.
 pub fn parse_github(data: &Value) -> Scanned {
     let mut items: Vec<Ref> = Vec::new();
     let mut edges: Vec<(String, String)> = Vec::new();
+    // What a PR says of itself, where the board looks for another provider's ids.
+    let mut texts: BTreeMap<String, String> = BTreeMap::new();
+    let mut said = |pr: &Ref, node: &Value| {
+        if let Some(body) = node["body"].as_str().filter(|body| !body.trim().is_empty()) {
+            texts.insert(pr.r#ref.clone(), body.to_string());
+        }
+    };
     let viewer = data["viewer"]["login"].as_str();
     // A PR seen twice keeps its first place and its last reading.
     let mut prs: Vec<Ref> = Vec::new();
@@ -570,6 +571,7 @@ pub fn parse_github(data: &Value) -> Scanned {
         for link in list(&n["closedByPullRequestsReferences"]["nodes"]) {
             let Some(pr) = pr_item(link, viewer) else { continue };
             edges.push((pr.r#ref.clone(), item.r#ref.clone()));
+            said(&pr, link);
             keep(pr);
         }
         items.push(item);
@@ -583,10 +585,11 @@ pub fn parse_github(data: &Value) -> Scanned {
                 edges.push((pr.r#ref.clone(), issue.r#ref));
             }
         }
+        said(&pr, n);
         keep(pr);
     }
     items.extend(prs);
-    Scanned { items, edges }
+    Scanned { items, edges, texts, ..Scanned::default() }
 }
 
 /// A query for exactly the GitHub refs one task holds.

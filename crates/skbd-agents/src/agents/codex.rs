@@ -11,7 +11,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use super::transcripts::{head, text_of, truthy, walk};
-use super::{Adapter, ArgOpts, Opening, Said, Transcript};
+use super::{Activity, Adapter, ArgOpts, Opening, Said, Transcript};
 use skbd_config::config;
 use skbd_config::paths;
 
@@ -161,11 +161,15 @@ impl Default for Codex {
 }
 
 impl Adapter for Codex {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "codex"
     }
 
-    fn bin(&self) -> &'static str {
+    fn title(&self) -> &str {
+        "Codex"
+    }
+
+    fn bin(&self) -> &str {
         "codex"
     }
 
@@ -203,6 +207,30 @@ impl Adapter for Codex {
         began.sort_by(|a, b| a.born.total_cmp(&b.born));
         let rollout = began.iter().find(|t| self.opening(&t.file).cwd.is_some_and(|dir| same_dir(&dir, cwd)))?;
         state_of(&tail(&rollout.file))
+    }
+
+    /// The last item of the rollout says what Codex is on, between the events
+    /// that start and end a turn.
+    fn activity(&self, file: &Path) -> Option<Activity> {
+        let mut last = None;
+        for line in tail(file).lines() {
+            let Ok(l) = serde_json::from_str::<Value>(line) else { continue };
+            let p = &l["payload"];
+            let name = || p["name"].as_str().unwrap_or("a tool").to_string();
+            last = match (l["type"].as_str(), p["type"].as_str()) {
+                (Some("event_msg"), Some("task_started")) => Some(Activity::Thinking),
+                (Some("event_msg"), Some("task_complete" | "turn_aborted")) => Some(Activity::Idle),
+                (Some("response_item"), Some("function_call" | "custom_tool_call")) => Some(Activity::Running(name())),
+                (Some("response_item"), Some("function_call_output" | "custom_tool_call_output" | "reasoning")) => {
+                    Some(Activity::Thinking)
+                }
+                (Some("response_item"), Some("message")) if p["role"].as_str() == Some("assistant") => {
+                    Some(Activity::Typing)
+                }
+                _ => last,
+            };
+        }
+        last
     }
 
     /// A rollout holds what was typed as user messages, beside the project's

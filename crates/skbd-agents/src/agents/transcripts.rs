@@ -29,6 +29,22 @@ pub fn head(file: &Path) -> Vec<Value> {
     String::from_utf8_lossy(&bytes).split('\n').filter_map(|line| serde_json::from_str(line).ok()).collect()
 }
 
+/// The last `most` bytes of a transcript, from the first whole line in them.
+pub fn tail(file: &Path, most: u64) -> String {
+    use std::io::{Seek, SeekFrom};
+    let mut bytes = Vec::new();
+    let read = std::fs::File::open(file).and_then(|mut f| {
+        let size = f.metadata()?.len();
+        f.seek(SeekFrom::Start(size.saturating_sub(most)))?;
+        f.read_to_end(&mut bytes).map(|_| size > most)
+    });
+    let Ok(cut) = read else { return String::new() };
+    let text = String::from_utf8_lossy(&bytes);
+    // A read that began mid-file began mid-line.
+    let from = if cut { text.find('\n').map_or(text.len(), |at| at + 1) } else { 0 };
+    text[from..].to_string()
+}
+
 /// Every `.jsonl` under a directory, `depth` levels down, with when it began.
 pub fn walk(dir: &Path, depth: usize) -> Vec<Found> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };

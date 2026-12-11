@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use crate::model::{Addressing, Extra, Front, Hold, Ref};
 use crate::refs::{locale_cmp, same_ref, task_id_of};
 use skbd_config::config;
+pub use skbd_plugin_api::item::FeedbackItem;
 
 /// Live means it can still want something from you.
 pub const LIVE: &[&str] = &["triaged", "queued", "running", "needs-input", "reproduced", "pr-open", "failed"];
@@ -123,19 +124,6 @@ pub struct Feedback {
     pub stamp: Option<String>,
     #[serde(default)]
     pub items: Vec<FeedbackItem>,
-}
-
-/// One comment or review.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct FeedbackItem {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub r#ref: Option<String>,
-    #[serde(default)]
-    pub author: Option<String>,
-    #[serde(default)]
-    pub at: Option<String>,
-    #[serde(flatten)]
-    pub extra: Extra,
 }
 
 /// A ticket's saved comments and when they were read.

@@ -11,7 +11,6 @@ pub mod claude;
 pub mod codex;
 pub mod transcripts;
 
-use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use anyhow::{Result, bail};
@@ -31,75 +30,7 @@ pub const NAMES: &[&str] = &["claude", "codex"];
 pub(crate) static ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$").unwrap());
 
-/// What goes on an agent's command line beside the prompt or the session.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ArgOpts<'a> {
-    /// Hooks as `claude --settings` takes them.
-    pub settings: Option<&'a str>,
-    /// What a resumed session is told first.
-    pub prompt: Option<&'a str>,
-}
-
-/// One saved session.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Transcript {
-    pub id: String,
-    pub file: PathBuf,
-    /// When the session began, in milliseconds.
-    pub born: f64,
-}
-
-/// One side of a session's conversation: something the person typed, or the
-/// answer the agent ended a turn with.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub struct Said {
-    pub at: String,
-    /// Whether the agent said it. The person did otherwise.
-    pub agent: bool,
-    pub text: String,
-}
-
-/// What a session began with.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Opening {
-    pub prompts: Vec<String>,
-    pub cwd: Option<String>,
-}
-
-/// One agent program.
-pub trait Adapter: Send + Sync {
-    /// What records and settings call it.
-    fn name(&self) -> &'static str;
-    /// Its program.
-    fn bin(&self) -> &'static str;
-    /// Whether `--settings` hooks can report its state.
-    fn takes_settings(&self) -> bool;
-    /// Arguments that start it on a prompt.
-    fn prompt_args(&self, prompt: &str, opts: &ArgOpts) -> Vec<String>;
-    /// Arguments that pick a session back up.
-    fn resume_args(&self, id: &str, opts: &ArgOpts) -> Vec<String>;
-    /// The session this process runs inside, or `None`.
-    fn session_here(&self) -> Option<String>;
-    /// Every saved session.
-    fn transcripts(&self) -> Vec<Transcript>;
-    /// The prompts and directory a session began with.
-    fn opening(&self, file: &Path) -> Opening;
-    /// What the person typed in a session and what the agent ended each turn
-    /// with, oldest first, when its transcript tells those apart from the rest.
-    fn said(&self, _file: &Path) -> Vec<Said> {
-        Vec::new()
-    }
-    /// Arguments it takes ahead of the rest when a terminal of the daemon's hosts it.
-    fn hosted_args(&self) -> Vec<String> {
-        Vec::new()
-    }
-    /// `working` or `idle`, for the session that began in `cwd` no earlier
-    /// than `since` (milliseconds), when its transcript says which.
-    fn state_in(&self, _cwd: &str, _since: f64) -> Option<&'static str> {
-        None
-    }
-}
+pub use skbd_plugin_api::agent::{Activity, Adapter, ArgOpts, Opening, Said, Transcript};
 
 /// How an adapter is found by name. Tests pass one that reads a temp dir.
 pub type Lookup<'a> = &'a (dyn Fn(&str) -> Result<Box<dyn Adapter>> + Send + Sync);
@@ -498,6 +429,9 @@ mod tests {
             json!({"type":"user","timestamp":"t4c","message":{"content":"a prompt from another program"}}),
             json!({"type":"assistant","timestamp":"t5","message":{"stop_reason":"tool_use","content":[{"type":"text","text":"looking"}]}}),
             json!({"type":"assistant","timestamp":"t6","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"Pushed."}]}}),
+            json!({"type":"ai-title","aiTitle":"T-x brief"}),
+            json!({"type":"custom-title","customTitle":"first name"}),
+            json!({"type":"custom-title","customTitle":"cache pinning"}),
         ];
         std::fs::write(&claude, lines.map(|l| l.to_string()).join("\n")).unwrap();
         let said = |at: &str, agent: bool, text: &str| Said { at: at.into(), agent, text: text.into() };
@@ -509,6 +443,11 @@ mod tests {
                 said("t6", true, "Pushed.")
             ]
         );
+
+        // A session goes by the last name the person gave it, and the agent by its own.
+        let agent = named("claude").unwrap();
+        assert_eq!((agent.title(), agent.session_name(&claude).as_deref()), ("Claude", Some("cache pinning")));
+        assert_eq!(named("codex").unwrap().title(), "Codex");
 
         let codex = tmp.path().join("x.jsonl");
         let message = |at: &str, role: &str, phase: Option<&str>, texts: &[&str]| {
@@ -531,5 +470,41 @@ mod tests {
             named("codex").unwrap().said(&codex),
             [said("t2", false, "review it again"), said("t4", true, "No findings.")]
         );
+    }
+
+    #[test]
+    fn the_end_of_a_session_says_what_the_agent_is_doing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("c.jsonl");
+        let assistant = |kind: &str, stop: Option<&str>| json!({"type":"assistant","message":{"stop_reason":stop,"content":[{"type":kind,"name":"Bash","text":"x"}]}});
+        let result =
+            |more: Value| json!({"type":"user","toolUseResult":more,"message":{"content":[{"type":"tool_result"}]}});
+        let claude = named("claude").unwrap();
+        let after = |lines: &[Value]| {
+            std::fs::write(&file, lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+            claude.activity(&file)
+        };
+        assert_eq!(after(&[]), None);
+        assert_eq!(after(&[assistant("thinking", None)]), Some(Activity::Thinking));
+        assert_eq!(after(&[assistant("text", None)]), Some(Activity::Typing));
+        assert_eq!(after(&[assistant("tool_use", Some("tool_use"))]), Some(Activity::Running("Bash".into())));
+        assert_eq!(after(&[assistant("tool_use", Some("tool_use")), result(json!({}))]), Some(Activity::Thinking));
+        assert_eq!(after(&[assistant("text", Some("end_turn"))]), Some(Activity::Idle));
+
+        // A turn that ended with a background command out waits on it until the notice of its end.
+        let started = result(json!({"backgroundTaskId":"b1"}));
+        let ended = assistant("text", Some("end_turn"));
+        assert_eq!(after(&[started.clone(), ended.clone()]), Some(Activity::Waiting("a command".into())));
+        let notice =
+            json!({"type":"queue-operation","content":"<task-notification><task-id>b1</task-id></task-notification>"});
+        assert_eq!(after(&[started, ended.clone(), notice, ended]), Some(Activity::Idle));
+
+        let rollout = tmp.path().join("x.jsonl");
+        let lines = [
+            json!({"type":"event_msg","payload":{"type":"task_started"}}),
+            json!({"type":"response_item","payload":{"type":"function_call","name":"shell"}}),
+        ];
+        std::fs::write(&rollout, lines.map(|l| l.to_string()).join("\n")).unwrap();
+        assert_eq!(named("codex").unwrap().activity(&rollout), Some(Activity::Running("shell".into())));
     }
 }

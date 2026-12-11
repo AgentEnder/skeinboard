@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 use skbd_config::config;
 use skbd_config::paths;
+use skbd_plugin_api::{Action, Actor, Done};
 use skbd_store::model::Ref;
 use skbd_store::refs;
 use skbd_store::store;
@@ -87,7 +88,7 @@ pub enum Closed {
 }
 
 /// What one run of a program said and how it ended.
-struct Done {
+struct Ran {
     ok: bool,
     stdout: String,
     stderr: String,
@@ -95,22 +96,22 @@ struct Done {
 
 /// Run `gh`, or whatever the `github.bin` setting names. A program that
 /// cannot be started reads as a run that failed and said nothing.
-fn gh(args: &[&str]) -> Done {
+fn gh(args: &[&str]) -> Ran {
     let bin = config::text("github.bin").unwrap_or_else(|| "gh".to_string());
     let ran = Command::new(paths::program(&bin)).args(args).env_remove("LINEAR_TOKEN").stdin(Stdio::null()).output();
     match ran {
-        Ok(out) => Done {
+        Ok(out) => Ran {
             ok: out.status.success(),
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         },
-        Err(_) => Done { ok: false, stdout: String::new(), stderr: String::new() },
+        Err(_) => Ran { ok: false, stdout: String::new(), stderr: String::new() },
     }
 }
 
 /// What a failed command said. secreq's own progress lines come first on
 /// stderr and say nothing about the failure, so they are left out.
-fn why_failed(done: &Done, fallback: &str) -> String {
+fn why_failed(done: &Ran, fallback: &str) -> String {
     let said = |text: &str| {
         text.split('\n').filter(|line| !line.starts_with("[secreq ")).collect::<Vec<_>>().join("\n").trim().to_string()
     };
@@ -157,21 +158,188 @@ fn repo_and_number(r: &Ref) -> (String, String) {
     (repo.to_string(), number.to_string())
 }
 
-/// Change one of a task's refs and write the task back.
-fn reflect(ops: &Ops, task: &mut Task, target: &Ref, change: impl Fn(&mut Ref)) -> Result<()> {
-    if let Some(held) = task.front.refs.iter_mut().find(|r| r.r#ref == target.r#ref && r.kind == target.kind) {
-        change(held);
+/// GitHub as something that acts on items, through `gh`. Each action is one
+/// narrow call on the repo and number of a ref whose shape was checked.
+pub struct Github;
+
+/// A GitHub ref as its repo and its number, or a failure naming what it is not.
+fn parts(r: &str) -> Result<(String, String)> {
+    if !GITHUB_REF.is_match(r) {
+        bail!("{r} is not a GitHub issue or pull request");
     }
-    ops.save(task)?;
-    Ok(())
+    let (repo, number) = strip_github(r).split_once('#').unwrap_or_default();
+    Ok((repo.to_string(), number.to_string()))
 }
 
-/// Mark a draft PR ready for review on GitHub.
+fn set(field: &str, to: &str) -> serde_json::Map<String, Value> {
+    [(field.to_string(), Value::from(to))].into_iter().collect()
+}
+
+fn refused(why: String) -> Done {
+    Done { refused: Some(why), ..Done::default() }
+}
+
+impl Github {
+    /// Marking a PR ready notifies its reviewers and cannot be quietly taken back.
+    fn ready(repo: &str, number: &str) -> Result<Done> {
+        let ran = gh(&["pr", "ready", number, "--repo", repo]);
+        if !ran.ok {
+            bail!("{}", why_failed(&ran, "gh pr ready failed"));
+        }
+        Ok(Done { set: set("state", "open"), ..Done::default() })
+    }
+
+    /// Approving lets the author's workflow code run, so only the runs on the
+    /// commit GitHub shows as the head right now are approved.
+    fn approve_ci(repo: &str, number: &str) -> Result<Done> {
+        let (owner, name) = repo.split_once('/').unwrap_or_default();
+        // The check suites name every held run. The REST run list leaves some out.
+        let query = format!(
+            "{{ repository(owner: \"{owner}\", name: \"{name}\") {{ pullRequest(number: {number}) {{\n    headRefOid commits(last: 1) {{ nodes {{ commit {{ checkSuites(first: 50) {{ nodes {{ conclusion app {{ slug }} workflowRun {{ databaseId }} }} }} }} }} }} }} }} }}"
+        );
+        let answer = gh_step(
+            "reading the held runs",
+            &[
+                "api",
+                "graphql",
+                "-f",
+                &format!("query={query}"),
+                "--jq",
+                ".data.repository.pullRequest | .headRefOid, (.commits.nodes[0].commit.checkSuites.nodes[] | select(.conclusion == \"ACTION_REQUIRED\" and .app.slug == \"github-actions\") | .workflowRun.databaseId)",
+            ],
+        )?;
+        let mut lines = answer.split('\n').filter(|line| !line.is_empty());
+        let sha = lines.next().unwrap_or_default();
+        let runs: Vec<&str> = lines.collect();
+        if !SHA.is_match(sha) {
+            return Ok(refused(format!("{repo}#{number} has no head commit to approve runs for")));
+        }
+        if !runs.iter().all(|run| RUN_ID.is_match(run)) {
+            return Ok(refused(format!("{repo}#{number}: could not read its held runs")));
+        }
+        let short = clip(sha, 7);
+        if runs.is_empty() {
+            // The card was out of date, so stop it asking.
+            let why = format!("{repo}#{number} has no workflow run held at {short} any more");
+            return Ok(Done { set: set("ci", "pending"), ..refused(why) });
+        }
+        for run in &runs {
+            gh_step(
+                &format!("approving run {run}"),
+                &["api", "-X", "POST", &format!("repos/{repo}/actions/runs/{run}/approve")],
+            )?;
+        }
+        let facts = [("runs".to_string(), Value::from(runs.len())), ("commit".to_string(), Value::from(short))];
+        Ok(Done { set: set("ci", "pending"), facts: facts.into_iter().collect(), ..Done::default() })
+    }
+
+    /// A squash merge with the PR's own title and body as the commit message,
+    /// pinned to the head commit that was checked. A PR GitHub says is merged
+    /// already counts as done.
+    fn merge(repo: &str, number: &str, dry_run: bool) -> Result<Done> {
+        let seen = gh_step(
+            "reading the pull request",
+            &["pr", "view", number, "--repo", repo, "--json", "title,body,state,reviewDecision,mergeable,headRefOid"],
+        )?;
+        let Ok(pr) = serde_json::from_str::<Value>(&seen) else {
+            bail!("{repo}#{number}: gh answered with something that is not JSON");
+        };
+        let text = |key: &str| pr[key].as_str();
+        let merged = || if dry_run { Default::default() } else { set("state", "merged") };
+        if text("state") == Some("MERGED") {
+            let facts = [("already".to_string(), Value::from(true))].into_iter().collect();
+            return Ok(Done { set: merged(), facts, ..Done::default() });
+        }
+        if text("state") != Some("OPEN") {
+            let state = text("state").unwrap_or("undefined").to_lowercase();
+            return Ok(refused(format!("{repo}#{number} is {state}, not open")));
+        }
+        if text("reviewDecision") != Some("APPROVED") {
+            return Ok(refused(format!("{repo}#{number} is no longer approved")));
+        }
+        if text("mergeable") == Some("CONFLICTING") {
+            return Ok(refused(format!("{repo}#{number} has conflicts now")));
+        }
+        let Some(head) = text("headRefOid").filter(|sha| SHA.is_match(sha)) else {
+            return Ok(refused(format!("{repo}#{number} has no head commit to merge")));
+        };
+        let subject = format!("{} (#{number})", text("title").unwrap_or("undefined"));
+        let body = text("body").unwrap_or_default();
+        let facts: serde_json::Map<String, Value> = [
+            ("commit".to_string(), Value::from(clip(head, 7))),
+            ("subject".to_string(), Value::from(subject.clone())),
+            ("body".to_string(), Value::from(body)),
+        ]
+        .into_iter()
+        .collect();
+        if dry_run {
+            return Ok(Done { facts, ..Done::default() });
+        }
+        gh_step(
+            "merging",
+            &[
+                "pr",
+                "merge",
+                number,
+                "--repo",
+                repo,
+                "--squash",
+                "--subject",
+                &subject,
+                "--body",
+                body,
+                "--match-head-commit",
+                head,
+            ],
+        )?;
+        Ok(Done { set: merged(), facts, ..Done::default() })
+    }
+
+    fn close(repo: &str, number: &str, reason: &str, comment: &str) -> Result<Done> {
+        let ran = gh(&["issue", "close", number, "--repo", repo, "--reason", reason, "--comment", comment]);
+        if !ran.ok {
+            bail!("{}", why_failed(&ran, "gh issue close failed"));
+        }
+        Ok(Done { set: set("state", "closed"), ..Done::default() })
+    }
+}
+
+impl Actor for Github {
+    fn act(&mut self, action: &Action) -> anyhow::Result<Done> {
+        let (repo, number) = parts(action.target())?;
+        let done = match action {
+            Action::Ready { .. } => Self::ready(&repo, &number),
+            Action::ApproveCi { .. } => Self::approve_ci(&repo, &number),
+            Action::Merge { dry_run, .. } => Self::merge(&repo, &number, *dry_run),
+            Action::Close { reason, comment, .. } => Self::close(&repo, &number, reason, comment),
+        };
+        Ok(done?)
+    }
+}
+
+/// Have the item's provider take an action, and write what it changed onto
+/// the task straight away. The next sweep confirms it. An action the provider
+/// looked at and refused fails with its reason, after what it changed is kept.
+fn take(ops: &Ops, task: &mut Task, target: &Ref, action: &Action) -> Result<Done> {
+    // The provider's own words are the failure, with nothing put in front of them.
+    let done = Github.act(action).map_err(crate::Error::Other)?;
+    if !done.set.is_empty() {
+        if let Some(held) = task.front.refs.iter_mut().find(|r| r.r#ref == target.r#ref && r.kind == target.kind) {
+            done.reflect(held);
+        }
+        ops.save(task)?;
+    }
+    if let Some(why) = &done.refused {
+        bail!("{why}");
+    }
+    Ok(done)
+}
+
+/// Mark a draft PR ready for review.
 ///
-/// It acts only on a draft PR the task already holds, only on your own, and
-/// passes `gh` the repo and number from the stored ref after checking their
-/// shape. Marking a PR ready notifies its reviewers and cannot be quietly
-/// taken back, which is why the board asks before calling it.
+/// It acts only on a draft PR the task already holds, and only on your own.
+/// Marking a PR ready notifies its reviewers and cannot be quietly taken
+/// back, which is why the board asks before calling it.
 pub fn ready(ops: &Ops, id: &str, pr: Option<&str>) -> Result<Pr> {
     let mut task = ops.must_read(Some(id))?;
     let id = task.id.clone();
@@ -190,23 +358,15 @@ pub fn ready(ops: &Ops, id: &str, pr: Option<&str>) -> Result<Pr> {
         |want| format!("{want} is not a draft of yours on {id}"),
         |n| format!("{id} has {n} drafts — say which with --pr owner/repo#N"),
     )?;
-
+    take(ops, &mut task, &target, &Action::Ready { r#ref: target.r#ref.clone() })?;
     let (repo, number) = repo_and_number(&target);
-    let done = gh(&["pr", "ready", &number, "--repo", &repo]);
-    if !done.ok {
-        bail!("{}", why_failed(&done, "gh pr ready failed"));
-    }
-
-    // Reflect it straight away. The next sweep confirms it against GitHub.
-    reflect(ops, &mut task, &target, |r| r.state = Some("open".to_string()))?;
     Ok(Pr { repo, number })
 }
 
-/// Approve the workflow runs GitHub is holding on somebody else's PR.
+/// Approve the workflow runs held on somebody else's PR.
 ///
 /// Approving lets the author's workflow code run, so this is only ever called
-/// for one named PR, and only for the runs on the commit GitHub shows as its
-/// head right now.
+/// for one named PR.
 pub fn approve_ci(ops: &Ops, id: &str, pr: Option<&str>) -> Result<Approved> {
     let mut task = ops.must_read(Some(id))?;
     let id = task.id.clone();
@@ -225,58 +385,18 @@ pub fn approve_ci(ops: &Ops, id: &str, pr: Option<&str>) -> Result<Approved> {
         |want| format!("{want} is not waiting for approval on {id}"),
         |n| format!("{id} has {n} held PRs — say which with --pr owner/repo#N"),
     )?;
-
+    let done = take(ops, &mut task, &target, &Action::ApproveCi { r#ref: target.r#ref.clone() })?;
     let (repo, number) = repo_and_number(&target);
-    let (owner, name) = repo.split_once('/').unwrap_or_default();
-    // The check suites name every held run. The REST run list leaves some out.
-    let query = format!(
-        "{{ repository(owner: \"{owner}\", name: \"{name}\") {{ pullRequest(number: {number}) {{\n    headRefOid commits(last: 1) {{ nodes {{ commit {{ checkSuites(first: 50) {{ nodes {{ conclusion app {{ slug }} workflowRun {{ databaseId }} }} }} }} }} }} }} }} }}"
-    );
-    let answer = gh_step(
-        "reading the held runs",
-        &[
-            "api",
-            "graphql",
-            "-f",
-            &format!("query={query}"),
-            "--jq",
-            ".data.repository.pullRequest | .headRefOid, (.commits.nodes[0].commit.checkSuites.nodes[] | select(.conclusion == \"ACTION_REQUIRED\" and .app.slug == \"github-actions\") | .workflowRun.databaseId)",
-        ],
-    )?;
-    let mut lines = answer.split('\n').filter(|line| !line.is_empty());
-    let sha = lines.next().unwrap_or_default();
-    let runs: Vec<&str> = lines.collect();
-    if !SHA.is_match(sha) {
-        bail!("{repo}#{number} has no head commit to approve runs for");
-    }
-    if !runs.iter().all(|run| RUN_ID.is_match(run)) {
-        bail!("{repo}#{number}: could not read its held runs");
-    }
-    let short = clip(sha, 7);
-    if runs.is_empty() {
-        // The card was out of date, so stop it asking.
-        reflect(ops, &mut task, &target, |r| r.ci = Some("pending".to_string()))?;
-        bail!("{repo}#{number} has no workflow run held at {short} any more");
-    }
-    for run in &runs {
-        gh_step(
-            &format!("approving run {run}"),
-            &["api", "-X", "POST", &format!("repos/{repo}/actions/runs/{run}/approve")],
-        )?;
-    }
-
-    // Reflect it straight away. The next sweep confirms it against GitHub.
-    reflect(ops, &mut task, &target, |r| r.ci = Some("pending".to_string()))?;
-    Ok(Approved { runs: runs.len(), commit: short, repo, number })
+    let runs = done.facts.get("runs").and_then(Value::as_u64).unwrap_or(0) as usize;
+    Ok(Approved { runs, commit: done.fact("commit"), repo, number })
 }
 
-/// Squash-merge one of a task's PRs, with the PR's own title and body as the
-/// commit message.
+/// Merge one of a task's PRs.
 ///
 /// Only a PR the board calls ready is taken: approved, green, clean and not
-/// stacked on an unmerged one. GitHub is asked again before the merge, and the
-/// merge is pinned to the head commit that was checked. A PR GitHub says is
-/// already merged counts as done, and the record is brought up to date.
+/// stacked on an unmerged one. The provider asks again before the merge. A PR
+/// it says is already merged counts as done, and the record is brought up to
+/// date.
 pub fn merge(ops: &Ops, args: &Merge) -> Result<Merged> {
     let mut task = ops.must_read(Some(&args.id))?;
     let id = task.id.clone();
@@ -292,66 +412,20 @@ pub fn merge(ops: &Ops, args: &Merge) -> Result<Merged> {
         |want| format!("{want} is not ready to merge on {id}"),
         |n| format!("{id} has {n} PRs ready — say which with --pr owner/repo#N"),
     )?;
-
+    let action = Action::Merge { r#ref: target.r#ref.clone(), dry_run: args.dry_run };
+    let done = take(ops, &mut task, &target, &action)?;
     let (repo, number) = repo_and_number(&target);
-    let seen = gh_step(
-        "reading the pull request",
-        &["pr", "view", &number, "--repo", &repo, "--json", "title,body,state,reviewDecision,mergeable,headRefOid"],
-    )?;
-    let Ok(pr) = serde_json::from_str::<Value>(&seen) else {
-        bail!("{repo}#{number}: gh answered with something that is not JSON");
-    };
-    let text = |key: &str| pr[key].as_str();
-    let dry_run = args.dry_run;
-    if text("state") == Some("MERGED") {
-        if !dry_run {
-            reflect(ops, &mut task, &target, |r| r.state = Some("merged".to_string()))?;
-        }
+    if done.facts.get("already").and_then(Value::as_bool) == Some(true) {
         return Ok(Merged::Already { repo, number });
     }
-    if text("state") != Some("OPEN") {
-        bail!("{repo}#{number} is {}, not open", text("state").unwrap_or("undefined").to_lowercase());
+    let commit = done.fact("commit");
+    if args.dry_run {
+        return Ok(Merged::Would { repo, number, commit, subject: done.fact("subject"), body: done.fact("body") });
     }
-    if text("reviewDecision") != Some("APPROVED") {
-        bail!("{repo}#{number} is no longer approved");
-    }
-    if text("mergeable") == Some("CONFLICTING") {
-        bail!("{repo}#{number} has conflicts now");
-    }
-    let Some(head) = text("headRefOid").filter(|sha| SHA.is_match(sha)) else {
-        bail!("{repo}#{number} has no head commit to merge");
-    };
-    let short = clip(head, 7);
-
-    let subject = format!("{} (#{number})", text("title").unwrap_or("undefined"));
-    let body = text("body").unwrap_or_default();
-    if dry_run {
-        return Ok(Merged::Would { repo, number, commit: short, subject, body: body.to_string() });
-    }
-    gh_step(
-        "merging",
-        &[
-            "pr",
-            "merge",
-            &number,
-            "--repo",
-            &repo,
-            "--squash",
-            "--subject",
-            &subject,
-            "--body",
-            body,
-            "--match-head-commit",
-            head,
-        ],
-    )?;
-
-    // Reflect it straight away. The next sweep confirms it against GitHub.
-    reflect(ops, &mut task, &target, |r| r.state = Some("merged".to_string()))?;
-    Ok(Merged::Done { repo, number, commit: short })
+    Ok(Merged::Done { repo, number, commit })
 }
 
-/// Close a GitHub issue a task was found not reproducible for, with a comment
+/// Close an issue a task was found not reproducible for, with a comment
 /// saying why.
 ///
 /// A close with no explanation reads as a brush-off, so the comment is
@@ -386,12 +460,7 @@ pub fn close_issue(ops: &Ops, args: &CloseIssue) -> Result<Closed> {
     if args.dry_run {
         return Ok(Closed::Would { repo, number, reason, comment: comment.to_string() });
     }
-    let done = gh(&["issue", "close", &number, "--repo", &repo, "--reason", &reason, "--comment", comment]);
-    if !done.ok {
-        bail!("{}", why_failed(&done, "gh issue close failed"));
-    }
-
-    // Reflect it straight away. The next sweep confirms it against GitHub.
-    reflect(ops, &mut task, &target, |r| r.state = Some("closed".to_string()))?;
+    let action = Action::Close { r#ref: target.r#ref.clone(), reason: reason.clone(), comment: comment.to_string() };
+    take(ops, &mut task, &target, &action)?;
     Ok(Closed::Done { repo, number, reason })
 }
