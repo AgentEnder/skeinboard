@@ -1121,9 +1121,10 @@ fn the_footer_shows_the_api_allowance_and_a_toast_takes_its_own_clicks(cx: &mut 
     )
     .unwrap();
 
+    std::fs::create_dir_all(store.dir.join("cache").join("plans")).unwrap();
     std::fs::write(
-        store.dir.join("cache").join("copilot.json"),
-        r#"{"at":"2026-12-02T19:00:00Z","plan":"individual","unlimited":false,"percent":12.4,"remaining":186,"entitlement":1500,"resetAt":"2999-01-01T00:00:00Z"}"#,
+        store.dir.join("cache").join("plans").join("copilot.json"),
+        r#"{"at":"2026-12-02T19:00:00Z","plan":{"id":"copilot","title":"Copilot","plan":"individual","limits":[{"name":"premium requests","used":88,"remaining":186,"entitlement":1500,"resetsAt":"2999-01-01T00:00:00Z"}]}}"#,
     )
     .unwrap();
 
