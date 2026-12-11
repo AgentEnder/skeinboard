@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::Value;
 use skbd_plugin_api::agent::{Activity, Adapter, ArgOpts, Hooked, Opening, Said, Transcript};
 use skbd_plugin_api::sessions::Reading;
-use skbd_plugin_api::sessions::{Machine, head, is_id, lines, tail, text_of, truthy};
+use skbd_plugin_api::sessions::{Machine, head, is_id, lines, tail, text_of};
 use skbd_plugin_api::{Limit, Plan};
 
 /// Where Codex keeps its rollouts, as the manifest lists it.
@@ -304,26 +304,37 @@ impl<M: Machine> Adapter for Codex<M> {
     }
 
     /// Codex puts the project's instructions in as user messages ahead of the
-    /// prompt, so every user message before its first reply counts.
+    /// prompt, so every user message of the first turn before its reply counts.
     fn opening(&self, file: &Path) -> Opening {
         let lines = head(&self.machine, &path(file));
         let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_string);
-        let mut prompts = Vec::new();
+        let (mut prompts, mut turns) = (Vec::new(), 0);
         for l in &lines {
-            if text(l, "type").as_deref() != Some("response_item") || !truthy(l.get("payload")) {
+            let p = &l["payload"];
+            // The first turn ends where the second one starts.
+            if text(l, "type").as_deref() == Some("event_msg") && text(p, "type").as_deref() == Some("task_started") {
+                turns += 1;
+                if turns > 1 {
+                    break;
+                }
+            }
+            // Tool lists and developer messages come ahead of what the person said.
+            if text(l, "type").as_deref() != Some("response_item") || text(p, "type").as_deref() != Some("message") {
                 continue;
             }
-            let p = &l["payload"];
-            let message = text(p, "type").as_deref() == Some("message");
-            let role = text(p, "role");
-            if message && role.as_deref() == Some("user") {
-                prompts.push(text_of(p.get("content")));
-            } else if !message || role.as_deref() == Some("assistant") {
-                break;
+            match text(p, "role").as_deref() {
+                Some("user") => prompts.push(text_of(p.get("content"))),
+                Some("assistant") => break,
+                _ => {}
             }
         }
-        let meta = lines.iter().find(|l| text(l, "type").as_deref() == Some("session_meta"));
-        Opening { prompts, cwd: meta.and_then(|l| l.get("payload")).and_then(|p| text(p, "cwd")) }
+        let meta = lines.iter().find(|l| text(l, "type").as_deref() == Some("session_meta")).map(|l| &l["payload"]);
+        // A session Codex started for itself, such as the one that reviews an
+        // approval, quotes its parent's history. Nobody typed what it was told.
+        if meta.is_some_and(|meta| meta["source"].get("subagent").is_some()) {
+            prompts.clear();
+        }
+        Opening { prompts, cwd: meta.and_then(|meta| text(meta, "cwd")) }
     }
 }
 
@@ -469,6 +480,46 @@ mod tests {
         assert_eq!(after("Interrupt"), Some("idle"));
         assert_eq!(after("SessionStart"), None);
         assert_eq!(codex.hook_state("not json"), None);
+    }
+
+    #[test]
+    fn the_opening_reads_past_tool_lists_and_developer_messages_to_what_the_person_said() {
+        let said = |role: &str, text: &str| {
+            json!({ "type": "response_item",
+                    "payload": { "type": "message", "role": role, "content": [{ "type": "input_text", "text": text }] } })
+        };
+        let started = json!({ "type": "event_msg", "payload": { "type": "task_started" } });
+        let (_tmp, codex, file) = codex(&[
+            json!({ "type": "session_meta", "payload": { "id": ID, "cwd": "/w" } }),
+            started.clone(),
+            json!({ "type": "response_item", "payload": { "type": "additional_tools", "role": "developer" } }),
+            said("developer", "how to behave"),
+            said("user", "AGENTS.md says"),
+            said("user", "Brief for task t-a."),
+            json!({ "type": "response_item", "payload": { "type": "reasoning" } }),
+            said("assistant", "on it"),
+            said("user", "and another thing"),
+        ]);
+        let opening = codex.opening(&file);
+        assert_eq!(opening.prompts.len(), 2, "{:?}", opening.prompts);
+        assert!(opening.prompts[0].contains("AGENTS.md says") && opening.prompts[1].contains("Brief for task t-a."));
+        assert_eq!(opening.cwd.as_deref(), Some("/w"));
+
+        let own = json!({ "type": "session_meta", "payload": { "cwd": "/w", "source": { "subagent": { "other": "guardian" } } } });
+        let (_tmp, codex, file) = self::codex(&[own, started.clone(), said("user", "Brief for task t-a.")]);
+        assert_eq!(
+            codex.opening(&file).prompts,
+            Vec::<String>::new(),
+            "a session Codex began for itself opens with nothing"
+        );
+        let typed = json!({ "type": "session_meta", "payload": { "cwd": "/w", "source": "cli" } });
+        let (_tmp, codex, file) = self::codex(&[typed, started.clone(), said("user", "Brief for task t-a.")]);
+        assert_eq!(codex.opening(&file).prompts.len(), 1);
+
+        let (_tmp, codex, file) =
+            self::codex(&[started.clone(), said("user", "first"), started, said("user", "second")]);
+        let prompts = codex.opening(&file).prompts;
+        assert!(prompts.len() == 1 && prompts[0].contains("first"), "a turn with no reply ends where the next starts");
     }
 
     #[test]

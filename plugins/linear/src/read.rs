@@ -96,7 +96,7 @@ pub fn feedback(nodes: &[Value]) -> Vec<FeedbackItem> {
             let mut extra = Extra::new();
             extra.insert("kind".into(), json!("comment"));
             extra.insert("url".into(), c["url"].clone());
-            extra.insert("body".into(), json!(body.chars().take(4000).collect::<String>()));
+            extra.insert("body".into(), json!(body.chars().take(24_000).collect::<String>()));
             let author = c["user"]["name"].as_str().unwrap_or("an integration");
             Some(FeedbackItem { r#ref: None, author: Some(author.to_string()), at: text(&c["createdAt"]), extra })
         })

@@ -221,7 +221,7 @@ pub fn session_of_among(lookup: Lookup, front: &Front, agent: &Agent) -> Result<
         let id = kept.id.as_deref().is_some_and(is_id);
         let cwd = kept.cwd.as_deref().is_some_and(|c| !c.is_empty());
         if id && cwd && kept.kind.as_deref().is_some_and(|k| names().iter().any(|name| name == k)) {
-            return Ok(Some(kept.clone()));
+            return Ok(Some(begun_since(lookup, front, agent, kept)?.unwrap_or_else(|| kept.clone())));
         }
     }
     let Some(block) = &agent.mux else { return Ok(None) };
@@ -229,6 +229,26 @@ pub fn session_of_among(lookup: Lookup, front: &Front, agent: &Agent) -> Result<
     // never recorded when it opened is searched from the task's own beginning.
     let since = block.opened_at.as_deref().or(front.created.as_deref()).or(block.started_at.as_deref());
     find_among(lookup, block.kind.as_deref().unwrap_or("claude"), &front.id, since)
+}
+
+/// The session an agent's terminal began for the task after it opened, when
+/// the one on record was last written before then. A terminal that started
+/// afresh leaves the record naming a session nothing runs in any more.
+fn begun_since(lookup: Lookup, front: &Front, agent: &Agent, kept: &AgentSession) -> Result<Option<AgentSession>> {
+    let Some(block) = &agent.mux else { return Ok(None) };
+    let opened = store::time(block.opened_at.as_deref());
+    let kind = kept.kind.as_deref().unwrap_or("claude");
+    if opened == 0 || block.kind.as_deref().is_some_and(|of| of != kind) {
+        return Ok(None);
+    }
+    let written = |t: Transcript| std::fs::metadata(&t.file).and_then(|file| file.modified()).ok();
+    let last = lookup(kind)?.transcripts().into_iter().find(|t| Some(&t.id) == kept.id.as_ref()).and_then(written);
+    let since = std::time::UNIX_EPOCH + std::time::Duration::from_millis(opened.unsigned_abs());
+    if last.is_some_and(|last| last >= since) {
+        return Ok(None);
+    }
+    let found = find_among(lookup, kind, &front.id, block.opened_at.as_deref())?;
+    Ok(found.filter(|found| found.id != kept.id))
 }
 
 /// `working`, `blocked` or `idle`, for the session of an agent that began in
@@ -366,6 +386,27 @@ mod tests {
         let mut f = front("t-a", started(&soon()));
         f.agents[0].session = Some(session("claude", id(9), "/x".to_string()));
         assert_eq!(s.of(&f).and_then(|f| f.id), Some(id(9)));
+    }
+
+    #[test]
+    fn a_terminal_that_began_a_new_session_leads_to_it_and_not_to_the_old_one_on_record() {
+        let s = Sessions::new();
+        let block = MuxBlock { opened_at: Some(soon()), ..started(&soon()) };
+        let mut f = front("t-a", block);
+        f.agents[0].session = Some(session("claude", id(2), "/w".to_string()));
+        assert_eq!(
+            s.of(&f).and_then(|f| f.id),
+            Some(id(2)),
+            "a session written since the terminal opened is live in it"
+        );
+
+        let kept = s.root.path().join(format!("claude/-w/{}.jsonl", id(2)));
+        let before = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        std::fs::File::options().write(true).open(&kept).unwrap().set_modified(before).unwrap();
+        assert_eq!(s.of(&f).and_then(|f| f.id), Some(id(1)), "the one on record went quiet before the terminal opened");
+
+        f.agents[0].mux = Some(started(&soon()));
+        assert_eq!(s.of(&f).and_then(|f| f.id), Some(id(2)), "with no time it opened, the record stands");
     }
 
     #[test]

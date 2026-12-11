@@ -18,9 +18,18 @@ fn written(v: &Value) -> Option<&str> {
     v.as_str().filter(|body| !body.trim().is_empty())
 }
 
-/// The first 4000 characters of a body.
+/// The most of a body that is kept. A review's body holds every line comment
+/// it made, so this is room for a long review.
+const MOST_BODY: usize = 24_000;
+
+/// A body, cut at the end of a line and marked when it is over the most kept.
 fn clipped(body: &str) -> String {
-    body.chars().take(4000).collect()
+    if body.chars().count() <= MOST_BODY {
+        return body.to_string();
+    }
+    let kept: String = body.chars().take(MOST_BODY).collect();
+    let whole = kept.rfind('\n').map_or(kept.as_str(), |end| &kept[..end]);
+    format!("{whole}\n… (the rest is on GitHub)")
 }
 
 fn item(kind: &str, author: &str, at: &Value, url: &Value, body: &str) -> FeedbackItem {
@@ -182,8 +191,20 @@ mod tests {
     }
 
     #[test]
-    fn a_long_body_is_cut_at_four_thousand_characters() {
-        let node = json!({ "comments": { "nodes": [{ "body": "é".repeat(5000), "createdAt": "x", "author": { "login": "ada" } }] } });
-        assert_eq!(github_feedback(&node, None)[0].extra["body"].as_str().unwrap().chars().count(), 4000);
+    fn a_long_review_is_kept_whole_and_a_longer_one_is_cut_at_a_line_end() {
+        let body_of = |body: String| {
+            let node =
+                json!({ "comments": { "nodes": [{ "body": body, "createdAt": "x", "author": { "login": "ada" } }] } });
+            github_feedback(&node, None)[0].extra["body"].as_str().unwrap().to_string()
+        };
+        let long = "é".repeat(5000);
+        assert_eq!(body_of(long.clone()), long, "a review of a few findings is kept whole");
+
+        let line = format!("{}\n", "é".repeat(999));
+        let kept = body_of(line.repeat(30));
+        assert!(kept.ends_with("\n… (the rest is on GitHub)"), "what is cut is marked");
+        let lines: Vec<&str> = kept.lines().collect();
+        assert_eq!(lines.len(), 25);
+        assert!(lines[..24].iter().all(|line| line.chars().count() == 999), "no line is cut part way");
     }
 }

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// How much of a session's start says how it began.
-const HEAD: u64 = 256 * 1024;
+const HEAD: u64 = 1024 * 1024;
 /// How much of a session is read at a time when all of it is.
 const CHUNK: u64 = 4 * 1024 * 1024;
 
