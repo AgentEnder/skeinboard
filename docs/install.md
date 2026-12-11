@@ -1,6 +1,6 @@
 # Install
 
-Skeinboard runs from a checkout. You clone the repo, build the app, link one command onto your `PATH` and write a few settings.
+Skeinboard installs with Homebrew or runs from a checkout. Both build it from source on your machine. A contributor wants the checkout.
 
 ## Requirements
 
@@ -21,26 +21,57 @@ The CLI and the sweep work without the app. `skbd board` prints the same columns
 
 `skbd` runs on Windows 10 version 1809 or later, with the daemon, sweeps and the built-in terminals. The board does not, so use `skbd board` and `skbd term`. Build the command with `cargo build --release -p skbd-cli`, which writes `app\target\release\skbd.exe`, and put that directory on your `PATH`. [Agents](./agents.md#on-windows) describes how terminals and reloads differ there.
 
-## Clone
+## With Homebrew
+
+```bash
+brew tap AgentEnder/skeinboard https://github.com/AgentEnder/skeinboard
+brew install AgentEnder/skeinboard/skbd
+```
+
+The tap command names the repo's address because the formula lives in the Skeinboard repo itself, in `Formula/skbd.rb`. You run it once.
+
+The install builds the board and `skbd` with `cargo`, which takes a few minutes. Homebrew brings its own Rust.
+
+| What is installed          | Where                                     |
+| -------------------------- | ----------------------------------------- |
+| `skbd`                     | on your `PATH`, in Homebrew's `bin`       |
+| the board, with its themes | `$(brew --prefix skbd)/Skeinboard.app`    |
+| the Claude Code skills     | `$(brew --prefix skbd)/share/skbd/skills` |
+
+Link the skills from there, then go to [First settings](#first-settings).
+
+```bash
+mkdir -p ~/.claude/skills
+ln -sfn "$(brew --prefix skbd)/share/skbd/skills/skeinboard"           ~/.claude/skills/skeinboard
+ln -sfn "$(brew --prefix skbd)/share/skbd/skills/work-assigned-issues" ~/.claude/skills/work-assigned-issues
+```
+
+The formula follows the `main` branch and has no releases yet, so `brew upgrade` does not see new commits. Run `brew reinstall skbd` to build the latest.
+
+## From a checkout
+
+You clone the repo, build the app and link one command onto your `PATH`. The sections from here to [First settings](#first-settings) are for a checkout only.
+
+### Clone
 
 ```bash
 git clone <repo-url> ~/repos/skeinboard
 cd ~/repos/skeinboard
 ```
 
-## Build the app
+### Build the app
 
 ```bash
 app/bundle
 ```
 
-`app/bundle` runs a release build of the board and of `skbd` with `cargo` and wraps them as `app/target/Skeinboard.app`. The bundle holds both programs, `skeinboard` and `skbd`, in `Contents/MacOS/`. It prints `built target/Skeinboard.app` when it finishes. `pnpm nx run app:bundle` runs the same script.
+`app/bundle` runs a release build of the board and of `skbd` with `cargo` and wraps them as `app/target/Skeinboard.app`. The bundle holds both programs, `skeinboard` and `skbd`, in `Contents/MacOS/`. It also holds a copy of the built-in theme packs, so it runs from wherever it is put. It prints `built target/Skeinboard.app` when it finishes. `pnpm nx run app:bundle` runs the same script.
 
 `skbd ui` opens the bundle when there is one. Without a bundle it falls back to a plain release build in `app/target/release`, then to a debug build. With no build at all it stops and names the `app/bundle` command to run.
 
-Run `app/bundle` again after you pull changes to `app/` or `crates/`. Until you do, `skbd` and the board are the old build.
+Run `app/bundle` again after you pull changes to `app/` or `crates/`. Until you do, `skbd` and the board are the old build. A board that is open during the rebuild shows **↻ relaunch** in its header, and a click restarts it in the new build.
 
-## Link the command
+### Link the command
 
 ```bash
 mkdir -p ~/.local/bin
@@ -54,7 +85,7 @@ skbd help
 skbd scan --help
 ```
 
-## Link the skills
+### Link the skills
 
 The repo ships two Claude Code skills. `skeinboard` teaches an agent how to read and drive the board. `work-assigned-issues` puts agents on a batch of issues.
 
@@ -95,18 +126,20 @@ To keep the store somewhere else, set `store`.
 skbd config set store ~/work/skeinboard-store
 ```
 
-`skbd config` lists every setting with its value and where the value came from. `skbd config unset <key>` takes one out of the file. Every setting is described in [Settings](./settings.md).
+Once the board is open, its settings window (`cmd-,`) edits the same file. It lists every setting with its value and where the value came from, and its **Repos** section finds your checkouts for you. `skbd config` prints the same list in a terminal, and `skbd config unset <key>` takes a setting out of the file. Every setting is described in [Settings](./settings.md).
 
 > [!NOTE]
 > `SKBD_DIR` names a different directory for `config.json`. The store moves there too, unless `store` is set. `SKBD_STORE` sets `store` for one run.
 
 ## Linear
 
-A sweep reads Linear when `LINEAR_TOKEN` is in its environment. `skbd scan` reads the variable directly. `skbd ui` hands it to the sweeps the board runs. Every other `skbd` command hands it to the daemon for later sweeps and then drops it, so no agent inherits it.
+A sweep reads Linear when `LINEAR_TOKEN` is in its environment. Open the board with the variable set, and the board hands it to the sweeps it runs.
 
 ```bash
-LINEAR_TOKEN=<token> skbd ui
+LINEAR_TOKEN=<token> skbd
 ```
+
+`skbd scan` reads the variable directly. Every other `skbd` command hands it to the daemon for later sweeps and then drops it, so no agent inherits it.
 
 The token is never written to the settings file.
 
@@ -116,4 +149,4 @@ The token is never written to the settings file.
 skbd scan --dry-run
 ```
 
-A dry run reports what a sweep would change and writes nothing. When it lists your issues and PRs, go to [Getting started](./getting-started.md). When it fails, see [Troubleshooting](./troubleshooting.md).
+A dry run reports what a sweep would change and writes nothing. When it lists your issues and PRs, open the board with `skbd` and go to [Getting started](./getting-started.md). When it fails, see [Troubleshooting](./troubleshooting.md).
