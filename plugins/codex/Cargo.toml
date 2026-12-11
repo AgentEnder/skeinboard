@@ -1,0 +1,21 @@
+# The board's tests build this crate natively from another workspace, which
+# cannot inherit from this one, so nothing here says `workspace = true`.
+[package]
+name = "skbd-plugin-codex"
+version = "0.1.0"
+edition = "2024"
+description = "Skeinboard's Codex plugin: how to start it and what its sessions say."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json = "1"
+skbd-plugin-api = { path = "../../crates/skbd-plugin-api" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+extism-pdk = "1.4"
+skbd-plugin-sdk = { path = "../sdk" }
+
+[dev-dependencies]
+tempfile = "3"

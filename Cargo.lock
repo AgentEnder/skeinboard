@@ -6174,6 +6174,7 @@ dependencies = [
  "skbd-config",
  "skbd-daemon-client",
  "skbd-plugin-api",
+ "skbd-plugins",
  "skbd-store",
  "tempfile",
  "thiserror 2.0.21",
@@ -6272,6 +6273,7 @@ dependencies = [
  "skbd-board",
  "skbd-config",
  "skbd-plugin-api",
+ "skbd-plugins",
  "skbd-scan",
  "skbd-store",
  "skbd-worktrees",
@@ -6286,6 +6288,20 @@ dependencies = [
  "anyhow",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "skbd-plugin-github"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "extism-pdk",
+ "regex",
+ "serde",
+ "serde_json",
+ "skbd-plugin-api",
+ "skbd-plugin-sdk",
 ]
 
 [[package]]
@@ -6344,6 +6360,7 @@ dependencies = [
  "serde_json",
  "skbd-config",
  "skbd-plugin-api",
+ "skbd-plugin-github",
  "skbd-plugin-linear",
  "skbd-plugins",
  "skbd-store",

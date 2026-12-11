@@ -14,6 +14,13 @@ pub struct Grant {
     pub home: PathBuf,
     /// The program the board's settings choose for a name a manifest lists.
     pub programs: BTreeMap<String, String>,
+    /// Where a directory the manifest lists under `read` is, when the board's
+    /// settings put it somewhere else.
+    pub places: BTreeMap<String, PathBuf>,
+    /// Environment variables a program this plugin runs does not get. They are
+    /// the ones some plugin's manifest asks for and this one's does not, so
+    /// running a program is no way around the `env` permission.
+    pub withheld: Vec<String>,
 }
 
 impl Grant {
@@ -32,7 +39,14 @@ impl Grant {
     }
 
     /// A directory the manifest names, with a leading `~` as the home directory.
-    fn root(&self, named: &str) -> PathBuf {
+    pub fn root(&self, named: &str) -> PathBuf {
+        for (listed, place) in &self.places {
+            match named.strip_prefix(listed.as_str()) {
+                Some("") => return place.clone(),
+                Some(rest) if rest.starts_with(['/', '\\']) => return place.join(rest.trim_start_matches(['/', '\\'])),
+                _ => {}
+            }
+        }
         match named.strip_prefix('~') {
             Some(rest) => self.home.join(rest.trim_start_matches(['/', '\\'])),
             None => PathBuf::from(named),
@@ -47,7 +61,20 @@ impl Grant {
             || format!("{} may not read {path}: its manifest does not list a directory holding it", self.plugin);
         let real = std::fs::canonicalize(self.root(path)).map_err(|err| format!("{path}: {err}"))?;
         let held = |root: &String| std::fs::canonicalize(self.root(root)).is_ok_and(|root| real.starts_with(root));
-        if self.permissions.read.iter().any(held) { Ok(real) } else { Err(refused()) }
+        if self.permissions.read.iter().any(held) || self.writable(path).is_ok() { Ok(real) } else { Err(refused()) }
+    }
+
+    /// Where to write for a path the plugin gave, or why it may not. Only a
+    /// file the manifest names whole is written.
+    pub fn writable(&self, path: &str) -> Result<PathBuf, String> {
+        let asked = self.root(path);
+        let plain = !asked.components().any(|part| matches!(part, std::path::Component::ParentDir));
+        let listed = self.permissions.write.iter().any(|listed| self.root(listed) == asked);
+        if plain && listed {
+            Ok(asked)
+        } else {
+            Err(format!("{} may not write {path}: its manifest does not list that file under write", self.plugin))
+        }
     }
 
     /// The value of an environment variable the manifest lists, or nothing.
@@ -66,7 +93,14 @@ mod tests {
     use super::*;
 
     fn grant(home: &Path, permissions: Permissions) -> Grant {
-        Grant { plugin: "p".into(), permissions, home: home.to_path_buf(), programs: BTreeMap::new() }
+        Grant {
+            plugin: "p".into(),
+            permissions,
+            home: home.to_path_buf(),
+            programs: BTreeMap::new(),
+            places: BTreeMap::new(),
+            withheld: Vec::new(),
+        }
     }
 
     #[test]
@@ -123,5 +157,25 @@ mod tests {
         assert_eq!(grant.program("gh"), Ok("/opt/tools/gh"), "the setting says which program a listed name runs");
         assert!(grant.program("git").is_err(), "a setting does not list a program the manifest left out");
         assert!(grant.program("/opt/tools/gh").is_err(), "the plugin still cannot name a path");
+    }
+
+    #[test]
+    fn only_a_file_the_manifest_names_whole_is_written_and_it_can_be_read_back() {
+        let tmp = std::env::temp_dir().join(format!("skbd-grant-write-{}", std::process::id()));
+        std::fs::create_dir_all(tmp.join("agent")).unwrap();
+        std::fs::write(tmp.join("agent/hooks.json"), "{}").unwrap();
+        std::fs::write(tmp.join("agent/auth.json"), "{}").unwrap();
+        let permissions = Permissions { write: vec!["~/agent/hooks.json".into()], ..Permissions::default() };
+        let mut grant = grant(&tmp, permissions);
+
+        assert_eq!(grant.writable("~/agent/hooks.json").unwrap(), tmp.join("agent/hooks.json"));
+        assert!(grant.readable("~/agent/hooks.json").is_ok(), "what it may write it may read");
+        assert!(grant.writable("~/agent/auth.json").is_err(), "a file beside it is not listed");
+        assert!(grant.readable("~/agent/auth.json").is_err());
+        assert!(grant.writable("~/agent/hooks.json/../auth.json").is_err());
+
+        grant.places.insert("~/agent/hooks.json".into(), tmp.join("moved/hooks.json"));
+        assert_eq!(grant.writable("~/agent/hooks.json").unwrap(), tmp.join("moved/hooks.json"));
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 }

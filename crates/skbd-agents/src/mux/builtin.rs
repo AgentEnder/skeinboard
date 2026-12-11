@@ -11,11 +11,10 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use chrono::{DateTime, Utc};
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::tmux::{HOOK_ARGS, claude_state};
 use super::{Driver, Open, shown};
-use crate::agents::{self, ArgOpts};
+use crate::agents::{self, Adapter, ArgOpts};
 use skbd_daemon_client::daemon::{self, OpenTerm, Request, TermInfo, encode};
 use skbd_store::model::MuxBlock;
 
@@ -37,27 +36,13 @@ impl Builtin {
         Builtin { store: store.to_path_buf(), hook: daemon::skbd_bin() }
     }
 
-    /// Hooks for Claude, as `claude --settings` takes them. The hook finds
-    /// its terminal in its own environment, so every agent gets the same ones.
-    pub fn settings(&self) -> String {
+    /// The hooks that report an agent's state, for one that takes them as it
+    /// starts. The hook finds its terminal in its own environment, so every
+    /// agent of a kind gets the same ones.
+    pub fn settings(&self, agent: &dyn Adapter) -> Option<String> {
         // Forward slashes, which every shell that runs the hook reads as a path.
         let path = self.hook.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
-        let quoted = Value::String(path).to_string();
-        let hook = json!({ "type": "command", "command": format!("{quoted} {}", HOOK_ARGS.join(" ")) });
-        let on = |matcher: Option<&str>| match matcher {
-            Some(matcher) => json!([{ "matcher": matcher, "hooks": [hook] }]),
-            None => json!([{ "hooks": [hook] }]),
-        };
-        json!({
-            "hooks": {
-                "UserPromptSubmit": on(None),
-                "PreToolUse": on(Some("*")),
-                "PostToolUse": on(Some("*")),
-                "Stop": on(None),
-                "Notification": on(None),
-            }
-        })
-        .to_string()
+        agent.settings(&format!("{} hook {}-state", Value::String(path), agent.name()))
     }
 
     fn ask(&self, request: &Request) -> Result<daemon::Reply> {
@@ -80,7 +65,7 @@ fn term_of(block: &MuxBlock) -> Result<String> {
 type Told<'a> = &'a dyn Fn(&str, &str, f64) -> Option<&'static str>;
 
 fn told_by_transcript(kind: &str, cwd: &str, since: f64) -> Option<&'static str> {
-    agents::named(kind).ok()?.state_in(cwd, since)
+    agents::state_in(agents::named(kind).ok()?.as_ref(), cwd, since)
 }
 
 /// What a terminal's agent is doing, from the daemon's row for it. An agent
@@ -131,7 +116,7 @@ impl Driver for Builtin {
     fn open(&self, what: &Open) -> Result<MuxBlock> {
         let agent = what.agent;
         let prompt = what.prompt.filter(|p| !p.is_empty());
-        let settings = agent.takes_settings().then(|| self.settings());
+        let settings = self.settings(agent);
         let opts = ArgOpts { settings: settings.as_deref(), prompt: None };
         let mut argv = vec![agent.bin().to_string()];
         argv.extend(agent.hosted_args());
@@ -205,15 +190,12 @@ impl Driver for Builtin {
     }
 }
 
-/// Tell the daemon what the Claude in this terminal is doing. `input` is the
-/// hook event Claude wrote to stdin. Outside a built-in terminal it does nothing.
-pub fn claude_state_hook(input: &str, store: &Path, term: Option<&str>) -> Result<()> {
-    tell_state(claude_state(input), store, term)
-}
-
-/// The same for the Codex in this terminal.
-pub fn codex_state_hook(input: &str, store: &Path, term: Option<&str>) -> Result<()> {
-    tell_state(crate::agents::codex::hook_state(input), store, term)
+/// Tell the daemon what the agent in this terminal is doing. `input` is the
+/// hook event the agent wrote to stdin, which its plugin reads. Outside a
+/// built-in terminal it does nothing.
+pub fn agent_state_hook(kind: &str, input: &str, store: &Path, term: Option<&str>) -> Result<()> {
+    let state = agents::named(kind)?.hook_state(input).filter(|state| *state != "gone");
+    tell_state(state, store, term)
 }
 
 fn tell_state(state: Option<&str>, store: &Path, term: Option<&str>) -> Result<()> {
@@ -228,6 +210,7 @@ fn tell_state(state: Option<&str>, store: &Path, term: Option<&str>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn block(term: &str) -> MuxBlock {
         let mut block = MuxBlock::default();
@@ -280,7 +263,8 @@ mod tests {
     #[test]
     fn the_hooks_run_this_program_with_no_state_file() {
         let builtin = Builtin { store: PathBuf::from("/s"), hook: PathBuf::from("/bin/sk bd") };
-        let settings: Value = serde_json::from_str(&builtin.settings()).unwrap();
+        let claude = crate::agents::Claude::at("/nonexistent");
+        let settings: Value = serde_json::from_str(&builtin.settings(&claude).unwrap()).unwrap();
         let command = settings["hooks"]["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
         assert_eq!(command, "\"/bin/sk bd\" hook claude-state");
         assert_eq!(settings["hooks"]["PreToolUse"][0]["matcher"], "*");

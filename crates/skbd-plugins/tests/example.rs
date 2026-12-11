@@ -91,7 +91,7 @@ fn a_loaded_plugin_answers_a_sweep_and_a_fetch_through_what_its_manifest_allows(
     let refused = plugin.act(&Action::Ready { r#ref: "example:EX-1".to_string() }).unwrap_err();
     assert!(refused.to_string().contains("does not declare"), "{refused}");
 
-    let (loaded, failed) = skbd_plugins::load_all(&tmp.path().join("plugins"), &home);
+    let (loaded, failed) = skbd_plugins::load_all(&tmp.path().join("plugins"), &home, &Default::default());
     assert_eq!((loaded.len(), failed.len()), (1, 0), "{failed:?}");
 }
 
@@ -110,7 +110,7 @@ fn a_plugin_for_another_contract_version_does_not_load() {
     let tmp = tempfile::tempdir().unwrap();
     let home = home(tmp.path());
     installed(tmp.path(), &shipped().replace("\"api\": 1", "\"api\": 99"));
-    let (loaded, failed) = skbd_plugins::load_all(&tmp.path().join("plugins"), &home);
+    let (loaded, failed) = skbd_plugins::load_all(&tmp.path().join("plugins"), &home, &Default::default());
     assert!(loaded.is_empty());
     assert!(failed[0].contains("version 99"), "{failed:?}");
 }
@@ -214,5 +214,100 @@ fn the_built_in_linear_plugin_asks_linear_with_the_token_and_reads_its_tickets()
 
     // The board holds the built-in copy, which reaches only Linear's own host.
     let built_in = skbd_plugins::built_in(tmp.path(), &Default::default()).unwrap();
-    assert_eq!(built_in[0].manifest.permissions.hosts, ["api.linear.app"]);
+    let linear = built_in.iter().find(|plugin| plugin.manifest.name == "linear").unwrap();
+    assert_eq!(linear.manifest.permissions.hosts, ["api.linear.app"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_built_in_github_plugin_runs_the_gh_the_settings_choose_and_counts_what_it_cost() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    // The first call fails as a gateway does, and the plugin waits and tries again.
+    let (count, calls) = (tmp.path().join("count"), tmp.path().join("calls"));
+    let answer = r#"{"data":{"rateLimit":{"cost":3,"remaining":4000,"limit":5000,"resetAt":"2099-01-01T00:00:00Z"},"viewer":{"login":"me"},"prs":{"pageInfo":{"hasNextPage":false},"nodes":[{"url":"https://github.com/acme/shop/pull/7","title":"the fix","state":"OPEN","author":{"login":"me"}}]}}}"#;
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> '{calls}'\necho x >> '{count}'\n\
+         if [ $(wc -l < '{count}') -lt 2 ]; then echo 'gh: HTTP 502' >&2; exit 1; fi\n\
+         case \"$*\" in *'prs: search'*) cat <<'JSON'\n{answer}\nJSON\n;; *) echo '{{\"data\":{{}}}}';; esac\n",
+        calls = calls.display(),
+        count = count.display(),
+    );
+    let fake = tmp.path().join("fake-gh");
+    std::fs::write(&fake, script).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let setup = skbd_plugins::Setup {
+        config: [("retry".to_string(), "1".to_string())].into_iter().collect(),
+        programs: [("gh".to_string(), fake.to_string_lossy().into_owned())].into_iter().collect(),
+        ..Default::default()
+    };
+    let mut built_in = skbd_plugins::built_in(tmp.path(), &setup).unwrap();
+    let github = built_in.iter_mut().find(|plugin| plugin.manifest.name == "github").unwrap();
+    assert_eq!(github.manifest.permissions.exec, ["gh"], "the manifest names the program, and the settings place it");
+
+    let swept = github.sweep(&Scope { org: Some("acme".into()), limit: 50 }).unwrap();
+    assert_eq!(swept.items.iter().map(|item| item.r#ref.as_str()).collect::<Vec<_>>(), ["github:acme/shop#7"]);
+    let asked = std::fs::read_to_string(&calls).unwrap();
+    assert_eq!(std::fs::read_to_string(&count).unwrap().lines().count(), 4, "three searches and one retry");
+    assert!(asked.contains("org:acme") && asked.contains("rateLimit"), "{asked}");
+
+    // The cost is kept between calls and handed over once.
+    let spent = github.spent();
+    assert_eq!(spent.steps, [("github sweep".to_string(), 3)]);
+    assert_eq!(spent.left.len(), 1);
+    assert_eq!(github.spent().steps, [], "what was handed over is not counted twice");
+
+    // A failure that is not a gateway's stops the sweep, with what gh said under it.
+    std::fs::write(&fake, "#!/bin/sh\necho 'gh: Bad credentials (HTTP 401)' >&2\nexit 1\n").unwrap();
+    let err = github.sweep(&Scope { org: None, limit: 50 }).unwrap_err();
+    let failure = err.downcast_ref::<skbd_plugin_api::Failure>().expect("a failure that stops the sweep");
+    assert_eq!((failure.step.as_str(), failure.message.as_str()), ("github sweep", "gh: Bad credentials (HTTP 401)"));
+    assert!(failure.detail[0].starts_with("gh exit 1, stdout 0 byte(s)"), "{:?}", failure.detail);
+}
+
+#[test]
+fn the_built_in_claude_plugin_reads_sessions_only_where_the_board_says_they_are() {
+    use skbd_plugin_api::agent::{Activity, Adapter, ArgOpts};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let id = "11111111-2222-4333-8444-555555555555";
+    let sessions = tmp.path().join("sessions");
+    std::fs::create_dir_all(sessions.join("-w")).unwrap();
+    let file = sessions.join("-w").join(format!("{id}.jsonl"));
+    let lines = [
+        serde_json::json!({ "type": "user", "cwd": "/w", "timestamp": "t1", "message": { "content": "Brief for t-a." } }),
+        serde_json::json!({ "type": "tool", "output": "x".repeat(4096) }),
+        serde_json::json!({ "type": "assistant", "timestamp": "t2",
+            "message": { "stop_reason": "end_turn", "content": [{ "type": "text", "text": "Done." }] } }),
+    ];
+    std::fs::write(&file, lines.map(|line| line.to_string()).join("\n")).unwrap();
+    let outside = tmp.path().join("outside.jsonl");
+    std::fs::copy(&file, &outside).unwrap();
+
+    let mut setup = skbd_plugins::Setup::default();
+    setup.places.insert("~/.claude/projects".into(), sessions.clone());
+    let plugins = tmp.path().join("plugins");
+    let claude = skbd_plugins::agent(&plugins, &tmp.path().join("home"), &setup, "claude").unwrap();
+
+    assert_eq!(
+        (claude.name(), claude.title(), claude.bin(), claude.takes_settings()),
+        ("claude", "Claude", "claude", true)
+    );
+    let opts = ArgOpts { settings: Some("{}"), prompt: None };
+    assert_eq!(claude.resume_args(id, &opts), ["--settings", "{}", "--resume", id]);
+    let found = claude.transcripts();
+    assert_eq!(found.iter().map(|t| (t.id.as_str(), t.file.as_path())).collect::<Vec<_>>(), [(id, file.as_path())]);
+    assert_eq!(claude.opening(&file).cwd.as_deref(), Some("/w"));
+    let said: Vec<String> = claude.said(&file).into_iter().map(|said| said.text).collect();
+    assert_eq!(said, ["Brief for t-a.", "Done."]);
+    assert_eq!(claude.activity(&file), Some(Activity::Idle));
+    assert_eq!(claude.state(&file), None, "Claude reports its state through hooks");
+
+    assert!(claude.said(&outside).is_empty(), "a file outside the listed directory is not read");
+    assert_eq!(claude.activity(&outside), None);
+
+    assert_eq!(skbd_plugins::agents(&plugins), ["claude", "codex"]);
+    let unknown = skbd_plugins::agent(&plugins, tmp.path(), &setup, "github").err().unwrap();
+    assert_eq!(unknown.to_string(), "no plugin adds an agent named github");
 }

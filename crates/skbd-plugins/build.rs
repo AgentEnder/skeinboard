@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const BUILT_IN: [&str; 1] = ["linear"];
+const BUILT_IN: [&str; 4] = ["github", "linear", "claude", "codex"];
 
 fn main() {
     let here = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());

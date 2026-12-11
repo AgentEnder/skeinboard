@@ -298,7 +298,7 @@ impl Driver for Herdr {
 mod tests {
     use super::super::testing::{logged, script};
     use super::*;
-    use crate::agents::Claude;
+    use crate::agents::{Adapter, Claude};
 
     /// A herdr whose every answer is scripted by the `case` arms given.
     fn fake(dir: &std::path::Path, arms: &str) -> Herdr {
@@ -310,7 +310,7 @@ mod tests {
         Herdr::with(script(dir, "fake-herdr", &body).to_string_lossy(), "skeinboard")
     }
 
-    fn what<'a>(agent: &'a Claude) -> Open<'a> {
+    fn what<'a>(agent: &'a dyn Adapter) -> Open<'a> {
         Open { label: "l", cwd: "/w", prompt: Some("p"), name: "t-1", agent, resume: None }
     }
 

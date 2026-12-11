@@ -148,6 +148,7 @@ pub(super) fn spawn(ops: &Ops, argv: &[String]) -> Result<()> {
         focus: f.on("focus"),
         force: f.on("force"),
         dry_run: f.on("dry-run"),
+        plain: false,
         repos: f.text("repos").map(|repos| repos.split(',').map(str::to_string).collect()),
     };
     println!("{}", said(&told(ops, agents::spawn(ops, &args))?));
@@ -379,23 +380,36 @@ pub(super) fn cleanup(ops: &Ops, argv: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// `skbd hooks codex [--remove]`.
+/// `skbd hooks <agent> [--remove]`.
 pub(super) fn hooks(argv: &[String]) -> Result<()> {
     let f = Flags::parse(argv);
-    if argv.first().map(String::as_str) != Some("codex") {
-        anyhow::bail!("hooks wants codex. Claude takes its hooks from the board each time it starts.");
-    }
-    let file = skbd_agents::agents::codex::hooks_file();
+    let Some(agent) = argv.first().filter(|agent| !agent.starts_with('-')) else {
+        anyhow::bail!("hooks wants an agent, such as codex");
+    };
     let skbd = skbd_daemon_client::daemon::skbd_bin();
-    let changed = skbd_agents::agents::codex::set_hooks(&file, (!f.on("remove")).then_some(skbd.as_path()))?;
-    match (f.on("remove"), changed) {
-        (true, true) => println!("took the state hook out of {}", file.display()),
-        (true, false) => println!("{} had no state hook", file.display()),
+    // Forward slashes, which every shell that runs the hook reads as a path.
+    let path = skbd.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+    let command = format!("{} hook {agent}-state", serde_json::Value::String(path));
+    let adapter = skbd_agents::agents::named(agent)?;
+    let Some(done) = adapter.set_hooks((!f.on("remove")).then_some(command.as_str())) else {
+        anyhow::bail!(
+            "{agent} keeps no hooks file for the board to write. Claude takes its hooks from the board each time it starts."
+        );
+    };
+    if let Some(problem) = done.problem {
+        anyhow::bail!("{} was left as it is: {problem}", done.file);
+    }
+    match (f.on("remove"), done.changed) {
+        (true, true) => println!("took the state hook out of {}", done.file),
+        (true, false) => println!("{} had no state hook", done.file),
         (false, true) => {
-            println!("added the state hook to {}", file.display());
-            println!("Codex skips a hook it has not been told to trust. Run /hooks in Codex once and trust it.");
+            println!("added the state hook to {}", done.file);
+            println!(
+                "{} skips a hook it has not been told to trust. Run /hooks in it once and trust it.",
+                adapter.title()
+            );
         }
-        (false, false) => println!("{} already has the state hook", file.display()),
+        (false, false) => println!("{} already has the state hook", done.file),
     }
     Ok(())
 }

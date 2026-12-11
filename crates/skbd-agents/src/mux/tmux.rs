@@ -9,16 +9,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{Driver, Open, exec, raise, shown};
-use crate::agents::ArgOpts;
+use crate::agents::{Adapter, ArgOpts};
 use skbd_config::config;
 use skbd_daemon_client::daemon::skbd_bin;
 use skbd_store::model::MuxBlock;
-
-/// The arguments that make this program the state hook.
-pub const HOOK_ARGS: &[&str] = &["hook", "claude-state"];
 
 /// What one tmux call answered.
 struct Answer {
@@ -92,31 +89,12 @@ impl Tmux {
         got.out.split('\n').filter(|s| got.ok && !s.is_empty()).map(str::to_string).collect()
     }
 
-    /// The hooks that keep the state file current, as `claude --settings` takes them.
-    pub fn settings_for(&self, session: &str) -> String {
+    /// The hooks that keep the state file current, for an agent that takes
+    /// its hooks as it starts.
+    pub fn settings_for(&self, agent: &dyn Adapter, session: &str) -> Option<String> {
         let quoted = |text: &str| Value::String(text.to_string()).to_string();
-        let command = format!(
-            "{} {} {}",
-            quoted(&self.hook.to_string_lossy()),
-            HOOK_ARGS.join(" "),
-            quoted(&self.state_file(session).to_string_lossy())
-        );
-        let hook = json!({ "type": "command", "command": command });
-        let on = |matcher: Option<&str>| match matcher {
-            Some(matcher) => json!([{ "matcher": matcher, "hooks": [hook] }]),
-            None => json!([{ "hooks": [hook] }]),
-        };
-        json!({
-            "hooks": {
-                "UserPromptSubmit": on(None),
-                "PreToolUse": on(Some("*")),
-                "PostToolUse": on(Some("*")),
-                "Stop": on(None),
-                "Notification": on(None),
-                "SessionEnd": on(None),
-            },
-        })
-        .to_string()
+        let (hook, file) = (self.hook.to_string_lossy(), self.state_file(session));
+        agent.settings(&format!("{} hook {}-state {}", quoted(&hook), agent.name(), quoted(&file.to_string_lossy())))
     }
 
     fn where_is(&self, block: &MuxBlock) -> String {
@@ -204,7 +182,7 @@ impl Driver for Tmux {
         // An agent with no hooks never reports in, so it reads as working for as long as it lives.
         let quiet = what.resume.is_some() && prompt.is_none() && agent.takes_settings();
         std::fs::write(self.state_file(&session), if quiet { "idle" } else { "working" })?;
-        let settings = agent.takes_settings().then(|| self.settings_for(&session));
+        let settings = self.settings_for(agent, &session);
         let opts = ArgOpts { settings: settings.as_deref(), prompt: None };
         let mut argv = vec![agent.bin().to_string()];
         argv.extend(match what.resume {
@@ -299,59 +277,21 @@ impl Driver for Tmux {
     }
 }
 
-fn event_text(input: &str, key: &str) -> Option<String> {
-    // An unreadable event says nothing.
-    let event: Value = serde_json::from_str(input).unwrap_or(Value::Null);
-    event.get(key).and_then(Value::as_str).map(str::to_string)
-}
-
-fn ended(input: &str) -> bool {
-    event_text(input, "hook_event_name").as_deref() == Some("SessionEnd")
-}
-
-/// What a Claude hook event says its session is doing, when it says anything.
-pub fn claude_state(input: &str) -> Option<&'static str> {
-    match event_text(input, "hook_event_name").as_deref() {
-        Some("UserPromptSubmit" | "PreToolUse" | "PostToolUse") => Some("working"),
-        // A turn that ends with its own background work in flight has not stopped.
-        Some("Stop") if waits_on_its_own_work(input) => Some("working"),
-        Some("Stop") => Some("idle"),
-        Some("Notification") => {
-            let asks = ["permission_prompt", "elicitation_dialog"];
-            event_text(input, "notification_type")
-                .is_some_and(|kind| asks.contains(&kind.as_str()))
-                .then_some("blocked")
-        }
-        _ => None,
-    }
-}
-
-/// Whether a Stop event lists a background shell, subagent or other task that
-/// will wake the session when it ends.
-fn waits_on_its_own_work(input: &str) -> bool {
-    const OVER: [&str; 6] = ["completed", "failed", "killed", "stopped", "cancelled", "canceled"];
-    let event: Value = serde_json::from_str(input).unwrap_or(Value::Null);
-    let tasks = event.get("background_tasks").and_then(Value::as_array);
-    tasks.is_some_and(|tasks| {
-        tasks
-            .iter()
-            .any(|task| !task.get("status").and_then(Value::as_str).is_some_and(|status| OVER.contains(&status)))
-    })
-}
-
-/// Record what a Claude Code session is doing, for a multiplexer that cannot
-/// tell. `input` is the hook event Claude wrote to stdin, and `file` is the
-/// state file the hook was given as its only argument.
-pub fn claude_state_hook(input: &str, file: Option<&Path>) -> Result<()> {
+/// Record what an agent's session is doing, for a multiplexer that cannot
+/// tell. `input` is the hook event the agent wrote to stdin, which its plugin
+/// reads, and `file` is the state file the hook was given as its last argument.
+pub fn state_hook(kind: &str, input: &str, file: Option<&Path>) -> Result<()> {
     let Some(file) = file else { return Ok(()) };
-    // The end of the session clears the file.
-    if ended(input) {
-        let _ = std::fs::remove_file(file);
-    }
-    let state = claude_state(input);
-    // A state that cannot be written reads as the last one that could.
-    if let Some(state) = state {
-        let _ = std::fs::write(file, state);
+    match crate::agents::named(kind)?.hook_state(input) {
+        // The end of the session clears the file.
+        Some("gone") => {
+            let _ = std::fs::remove_file(file);
+        }
+        // A state that cannot be written reads as the last one that could.
+        Some(state) => {
+            let _ = std::fs::write(file, state);
+        }
+        None => {}
     }
     Ok(())
 }
@@ -361,6 +301,7 @@ mod tests {
     use super::super::testing::{logged, script};
     use super::*;
     use crate::agents::{Claude, Codex};
+    use serde_json::json;
 
     /// A tmux that keeps its sessions in a file and logs its calls.
     fn fake(dir: &Path) -> Tmux {
@@ -396,7 +337,8 @@ esac"#,
     fn tmux_agents_report_their_own_state_through_hooks() {
         let dir = tempfile::tempdir().unwrap();
         let tmux = Tmux::with("/nonexistent/tmux", "skeinboard", dir.path());
-        let settings: Value = serde_json::from_str(&tmux.settings_for("t-a")).unwrap();
+        let claude = Claude::at(dir.path());
+        let settings: Value = serde_json::from_str(&tmux.settings_for(&claude, "t-a").unwrap()).unwrap();
         let mut events: Vec<&str> = settings["hooks"].as_object().unwrap().keys().map(String::as_str).collect();
         events.sort();
         assert_eq!(events, ["Notification", "PostToolUse", "PreToolUse", "SessionEnd", "Stop", "UserPromptSubmit"]);
@@ -422,7 +364,7 @@ esac"#,
         let dir = tempfile::tempdir().unwrap();
         let state = dir.path().join("s");
         let after = |event: Value| {
-            claude_state_hook(&event.to_string(), Some(&state)).unwrap();
+            state_hook("claude", &event.to_string(), Some(&state)).unwrap();
             std::fs::read_to_string(&state).ok()
         };
         // A tool call means working.
@@ -441,9 +383,9 @@ esac"#,
         assert_eq!(waiting(json!([shell])).as_deref(), Some("working"), "it will be woken when the command ends");
         assert_eq!(waiting(json!([{ "id": "b1", "type": "shell", "status": "completed" }])).as_deref(), Some("idle"));
         // An unreadable event changes nothing.
-        claude_state_hook("not json", Some(&state)).unwrap();
+        state_hook("claude", "not json", Some(&state)).unwrap();
         assert_eq!(std::fs::read_to_string(&state).unwrap(), "idle");
-        claude_state_hook("{\"hook_event_name\":\"Stop\"}", None).unwrap();
+        state_hook("claude", "{\"hook_event_name\":\"Stop\"}", None).unwrap();
         // The end of the session clears the file.
         assert_eq!(after(json!({ "hook_event_name": "SessionEnd" })), None);
         assert_eq!(after(json!({ "hook_event_name": "SessionEnd" })), None);

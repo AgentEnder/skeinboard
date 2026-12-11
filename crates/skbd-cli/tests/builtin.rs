@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use skbd_agents::agents::{Adapter, ArgOpts, Opening, Transcript};
-use skbd_agents::mux::builtin::{Builtin, claude_state_hook};
+use skbd_agents::mux::builtin::{Builtin, agent_state_hook};
 use skbd_agents::mux::{Driver, Open};
 use skbd_daemon_client::daemon::{self, Client, Event, Request, decode};
 use skbd_store::model::MuxBlock;
@@ -157,11 +157,11 @@ fn an_agent_runs_in_a_daemon_terminal_from_open_to_close() {
 
     // The hook is told which terminal it is in by the daemon, and reports through it.
     let asked = r#"{"hook_event_name":"Notification","notification_type":"permission_prompt"}"#;
-    claude_state_hook(asked, &store.0, Some(&term)).unwrap();
+    agent_state_hook("claude", asked, &store.0, Some(&term)).unwrap();
     assert_eq!(builtin.status(&block, &builtin.list()).as_deref(), Some("blocked"));
-    claude_state_hook(r#"{"hook_event_name":"Stop"}"#, &store.0, Some(&term)).unwrap();
+    agent_state_hook("claude", r#"{"hook_event_name":"Stop"}"#, &store.0, Some(&term)).unwrap();
     assert_eq!(builtin.status(&block, &builtin.list()).as_deref(), Some("idle"));
-    claude_state_hook(asked, &store.0, None).unwrap();
+    agent_state_hook("claude", asked, &store.0, None).unwrap();
     assert_eq!(builtin.status(&block, &builtin.list()).as_deref(), Some("idle"), "no terminal, nothing told");
 
     // More work is pasted in and entered, and the agent is working again.

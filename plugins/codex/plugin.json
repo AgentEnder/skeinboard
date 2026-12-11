@@ -1,0 +1,7 @@
+{
+  "name": "codex",
+  "version": "0.1.0",
+  "api": 1,
+  "capabilities": ["agent"],
+  "permissions": { "exec": ["codex"], "read": ["~/.codex/sessions"], "write": ["~/.codex/hooks.json"], "env": ["CODEX_THREAD_ID"] }
+}

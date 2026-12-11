@@ -13,6 +13,7 @@
 
 pub mod agent;
 pub mod item;
+pub mod sessions;
 
 use std::collections::BTreeMap;
 
@@ -50,6 +51,9 @@ pub struct Permissions {
     /// Directories it may read under. A leading `~` is the person's home.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub read: Vec<String>,
+    /// Files it may write, each named whole. It may read them too.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub write: Vec<String>,
     /// Environment variables it may read, such as `LINEAR_TOKEN`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<String>,
@@ -65,6 +69,9 @@ pub struct Written {
     /// The whole match when empty.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub id: String,
+    /// `pr` when what the pattern finds is a change. An issue otherwise.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub kind: String,
 }
 
 /// What an id of a provider's looks like, so the board can find one in text
@@ -96,10 +103,76 @@ pub struct Manifest {
 /// The version of the contract in this crate.
 pub const API: u32 = 1;
 
-/// What a provider's error says when a credential is a `secret://` ref that was
-/// never resolved. A sweep stops on it, because skipping the provider would hide
-/// a broken setup behind a board that looks complete.
-pub const UNRESOLVED: &str = "unresolved secret:// ref";
+/// An error that stops the sweep, with what the failed step saw.
+///
+/// Any other error from a provider costs only that provider's items, and the
+/// sweep goes on. A provider answers with this when going on would hide a
+/// broken setup behind a board that looks complete. `detail` is printed
+/// under the message, one line each, so the board's log can diagnose it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Failure {
+    /// The step that failed, or nothing when the message says it all.
+    pub step: String,
+    pub message: String,
+    #[serde(default)]
+    pub detail: Vec<String>,
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Failure {}
+
+/// An error that names the step that failed.
+pub fn failure(step: &str, message: impl Into<String>, detail: Vec<String>) -> Failure {
+    Failure { step: step.to_string(), message: message.into(), detail }
+}
+
+/// What starts the text of a [`Failure`] that crosses out of a plugin.
+const CARRIED: &str = "skbd-failure:";
+
+impl Failure {
+    /// The failure as the text of a plugin's error, which is all a plugin can raise.
+    pub fn carried(&self) -> String {
+        format!("{CARRIED}{}", serde_json::to_string(self).unwrap_or_default())
+    }
+
+    /// The failure a plugin's error text carries, when it carries one.
+    pub fn read(text: &str) -> Option<Failure> {
+        serde_json::from_str(text.trim().strip_prefix(CARRIED)?).ok()
+    }
+}
+
+/// An error as a plugin raises it, so a [`Failure`] in it reaches the board whole.
+pub fn raised(err: anyhow::Error) -> anyhow::Error {
+    match err.downcast_ref::<Failure>() {
+        Some(failure) => anyhow::anyhow!(failure.carried()),
+        None => err,
+    }
+}
+
+/// What is left of a provider's allowance, as one of its answers gave it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Allowance {
+    pub limit: i64,
+    pub remaining: i64,
+    /// When the allowance is full again, in seconds since the epoch.
+    pub reset: f64,
+}
+
+/// What a provider's calls cost against an allowance its system meters.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Spent {
+    /// Each step's cost, in the system's own points.
+    #[serde(default)]
+    pub steps: Vec<(String, i64)>,
+    /// The allowance as each answer gave it.
+    #[serde(default)]
+    pub left: Vec<Allowance>,
+}
 
 impl Manifest {
     pub fn can(&self, capability: Capability) -> bool {
@@ -302,6 +375,57 @@ pub trait Provider {
     fn heard(&mut self, _items: &[Ref]) -> Result<Heard> {
         Ok(Heard::default())
     }
+
+    /// What the provider's calls cost since this was last asked, for a system
+    /// that meters them. The board logs it and shows what is left.
+    fn spent(&mut self) -> Spent {
+        Spent::default()
+    }
+
+    /// The system's own count of what is left, by counter, for one that
+    /// meters its API: `{ "resources": { "graphql": { "limit", "remaining",
+    /// "reset" } } }`. The board asks last, so a spent limit is still recorded.
+    fn allowance(&mut self) -> Option<serde_json::Value> {
+        None
+    }
+
+    /// What is left of the plans this system sells, where it can say.
+    fn usage(&mut self) -> Vec<Plan> {
+        Vec::new()
+    }
+}
+
+/// What is left of a plan a person pays for, for a chip in the board's footer.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Plan {
+    /// What the chip is called, such as `codex`.
+    pub id: String,
+    /// What a person calls the plan, such as `Codex`.
+    pub title: String,
+    /// The tier, such as `pro`.
+    pub plan: Option<String>,
+    pub unlimited: bool,
+    pub limits: Vec<Limit>,
+    /// When the numbers were true, where that is not when they were read.
+    pub at: Option<String>,
+}
+
+/// One limit of a plan.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Limit {
+    /// What the limit is on, such as `weekly` or `premium requests`.
+    pub name: String,
+    /// How much is used, as a percentage.
+    pub used: f64,
+    /// When it resets, as a timestamp.
+    pub resets_at: Option<String>,
+    /// When it resets, in the system's own words, where it gives no timestamp.
+    pub resets: Option<String>,
+    /// How many are left of how many, where the limit is a count.
+    pub remaining: Option<f64>,
+    pub entitlement: Option<f64>,
 }
 
 /// Something that acts on items. Asked only with the capability [`Action::needs`] names.

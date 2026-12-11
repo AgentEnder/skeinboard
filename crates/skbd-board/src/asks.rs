@@ -9,14 +9,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
+use skbd_agents::agents::Adapter;
 use skbd_store::store::{self, Store};
 
 /// The most questions one ask holds, which is what Claude Code's own tool allows.
 pub const MOST: usize = 4;
-
-/// The tool Claude Code asks with, which a board terminal turns away.
-pub const CLAUDE_TOOL: &str = "AskUserQuestion";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -222,19 +220,14 @@ pub fn task_of_term(store: &Store, term: &str) -> Option<String> {
     store.list(false).into_iter().find(runs).map(|rec| rec.id)
 }
 
-/// What a Claude Code hook answers when the agent reaches for its own question
+/// What an agent's hook answers when the agent reaches for its own question
 /// tool in a task's terminal: a refusal that names the command to run instead.
-/// The questions are saved to a file in `scratch`, so the agent does not retype them.
+/// The agent's plugin reads the event and words the refusal its way. The
+/// questions are saved to a file in `scratch`, so the agent does not retype them.
 /// `None` lets the tool go ahead.
-pub fn refusal(event: &str, skbd: &str, scratch: &Path) -> Option<String> {
-    let event: Value = serde_json::from_str(event).ok()?;
-    let asks = event.get("hook_event_name").and_then(Value::as_str) == Some("PreToolUse")
-        && event.get("tool_name").and_then(Value::as_str) == Some(CLAUDE_TOOL);
-    if !asks {
-        return None;
-    }
-    let saved = event
-        .get("tool_input")
+pub fn refusal(agent: &dyn Adapter, event: &str, skbd: &str, scratch: &Path) -> Option<String> {
+    let asking = agent.asking(event)?;
+    let saved = Some(&asking.questions)
         .filter(|input| parse(&input.to_string()).is_ok_and(|q| !q.is_empty()))
         .and_then(|input| {
             let file = scratch.join(format!("skbd-ask-{}.json", store::time(Some(&store::now()))));
@@ -250,20 +243,19 @@ pub fn refusal(event: &str, skbd: &str, scratch: &Path) -> Option<String> {
             "Run `{skbd} ask-user \"<question>\" --option \"<label>: <what it means>\"`, with one --option for each choice,"
         ),
     };
-    let reason = format!(
-        "{CLAUDE_TOOL} is turned off in a Skeinboard terminal, because the person answers questions in the board. \
+    agent.turn_away(&format!(
+        "{} is turned off in a Skeinboard terminal, because the person answers questions in the board. \
          {run} as a background command (run_in_background: true), then end your turn. \
          The command exits when the person answers, and its output holds the answers. \
-         Do not ask the same thing in plain text instead."
-    );
-    let decision =
-        json!({ "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason });
-    Some(json!({ "hookSpecificOutput": decision }).to_string())
+         Do not ask the same thing in plain text instead.",
+        asking.tool
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn questions() -> Vec<Question> {
         parse(
@@ -326,11 +318,13 @@ mod tests {
                     "tool_input": { "questions": [{ "question": "Which base?", "options": [{ "label": "master" }] }] } })
             .to_string()
         };
-        assert_eq!(refusal(&event("Bash"), "skbd", tmp.path()), None);
-        assert_eq!(refusal("not json", "skbd", tmp.path()), None);
+        let claude = skbd_agents::agents::Claude::at(tmp.path());
+        assert_eq!(refusal(&claude, &event("Bash"), "skbd", tmp.path()), None);
+        assert_eq!(refusal(&claude, "not json", "skbd", tmp.path()), None);
 
         let told: Value =
-            serde_json::from_str(&refusal(&event(CLAUDE_TOOL), "/bin/skbd", tmp.path()).unwrap()).unwrap();
+            serde_json::from_str(&refusal(&claude, &event("AskUserQuestion"), "/bin/skbd", tmp.path()).unwrap())
+                .unwrap();
         let decision = &told["hookSpecificOutput"];
         assert_eq!(decision["permissionDecision"], "deny");
         let reason = decision["permissionDecisionReason"].as_str().unwrap();

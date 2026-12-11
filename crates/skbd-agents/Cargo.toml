@@ -12,6 +12,7 @@ serde.workspace = true
 serde_json.workspace = true
 skbd-config.workspace = true
 skbd-plugin-api.workspace = true
+skbd-plugins.workspace = true
 skbd-daemon-client.workspace = true
 skbd-store.workspace = true
 thiserror.workspace = true

@@ -16,36 +16,37 @@ use skbd_config::config;
 /// `skbd hook claude-state [<state file>]`: what Claude Code runs to report
 /// its state. With a file it is a tmux agent's. Without one it is in a
 /// built-in terminal, which the daemon named in its environment.
-/// `skbd hook codex-state` is the same for a Codex in a built-in terminal.
+/// `skbd hook <agent>-state` is the same for any other agent in a built-in
+/// terminal, such as `codex-state`.
 fn hook(args: &[String]) -> Result<()> {
     let agent = args.first().map(String::as_str);
-    if !matches!(agent, Some("claude-state" | "codex-state")) {
-        bail!("hook wants claude-state or codex-state");
-    }
+    let Some(kind) = agent.and_then(|agent| agent.strip_suffix("-state")) else {
+        bail!("hook wants <agent>-state, such as claude-state or codex-state");
+    };
     let mut event = String::new();
     std::io::stdin().read_to_string(&mut event)?;
     let term = std::env::var(builtin::TERM_VAR).ok();
     match (agent, args.get(1)) {
-        (Some("codex-state"), _) => builtin::codex_state_hook(&event, &config::store_dir(), term.as_deref()),
-        (_, Some(file)) => tmux::claude_state_hook(&event, Some(Path::new(file))),
+        (_, Some(file)) => tmux::state_hook(kind, &event, Some(Path::new(file))),
         (_, None) => {
-            turn_away_a_question(&event, term.as_deref());
-            builtin::claude_state_hook(&event, &config::store_dir(), term.as_deref())
+            turn_away_a_question(kind, &event, term.as_deref());
+            builtin::agent_state_hook(kind, &event, &config::store_dir(), term.as_deref())
         }
     }
 }
 
-/// In a task's built-in terminal, Claude's own question tool is refused and the
-/// agent is told to run `skbd ask-user`, so the question shows in the board.
-fn turn_away_a_question(event: &str, term: Option<&str>) {
+/// In a task's built-in terminal, an agent's own question tool is refused and
+/// the agent is told to run `skbd ask-user`, so the question shows in the board.
+fn turn_away_a_question(kind: &str, event: &str, term: Option<&str>) {
     use skbd_board::asks;
-    if !event.contains(asks::CLAUDE_TOOL) {
+    let Ok(agent) = skbd_agents::agents::named(kind) else { return };
+    if agent.asking(event).is_none() {
         return;
     }
     let store = skbd_store::store::Store::at(config::store_dir());
     let Some(_task) = term.and_then(|term| asks::task_of_term(&store, term)) else { return };
     let skbd = skbd_daemon_client::daemon::skbd_bin().to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
-    if let Some(refusal) = asks::refusal(event, &skbd, &std::env::temp_dir()) {
+    if let Some(refusal) = asks::refusal(agent.as_ref(), event, &skbd, &std::env::temp_dir()) {
         println!("{refusal}");
     }
 }

@@ -1,0 +1,7 @@
+{
+  "name": "claude",
+  "version": "0.1.0",
+  "api": 1,
+  "capabilities": ["agent"],
+  "permissions": { "exec": ["claude"], "read": ["~/.claude/projects"], "env": ["CLAUDE_CODE_SESSION_ID"] }
+}

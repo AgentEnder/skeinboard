@@ -7,25 +7,18 @@
 //! session is the newest one that began after the agent opened and whose
 //! opening names the task. Its id and directory are what a resume needs.
 
-pub mod claude;
-pub mod codex;
-pub mod transcripts;
-
-use std::sync::LazyLock;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 use anyhow::{Result, bail};
 use regex::Regex;
 
 use skbd_config::config;
 use skbd_config::paths;
+use skbd_plugins::{Plugged, Setup};
 use skbd_store::model::{Agent, AgentSession, Front};
 use skbd_store::store;
-
-pub use claude::Claude;
-pub use codex::Codex;
-
-/// The agents the board knows, in the order they are tried.
-pub const NAMES: &[&str] = &["claude", "codex"];
 
 pub(crate) static ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$").unwrap());
@@ -35,8 +28,14 @@ pub use skbd_plugin_api::agent::{Activity, Adapter, ArgOpts, Opening, Said, Tran
 /// How an adapter is found by name. Tests pass one that reads a temp dir.
 pub type Lookup<'a> = &'a (dyn Fn(&str) -> Result<Box<dyn Adapter>> + Send + Sync);
 
-pub fn names() -> &'static [&'static str] {
-    NAMES
+fn plugins() -> PathBuf {
+    config::dir().join("plugins")
+}
+
+/// The agents the board knows, in the order they are tried. Each is a
+/// plugin, and the ones the board is built with come first.
+pub fn names() -> Vec<String> {
+    skbd_plugins::agents(&plugins())
 }
 
 /// Whether text is a session id, which is the only thing a resume is given.
@@ -44,12 +43,87 @@ pub fn is_id(id: &str) -> bool {
     ID.is_match(id)
 }
 
+/// The variable that says where a built-in agent's sessions are, for a test that keeps its own.
+const MOVED: [(&str, &str); 2] = [("claude", "SKBD_CLAUDE_PROJECTS"), ("codex", "SKBD_CODEX_SESSIONS")];
+
+/// The variable an agent's program reads for its home, and where that home is without it.
+const HOMES: [(&str, &str, &str); 1] = [("codex", "CODEX_HOME", "~/.codex")];
+
+/// The plugins already loaded, by agent and by where its sessions are. A
+/// plugin is asked every few seconds, and loading one costs more than asking it.
+static LOADED: LazyLock<Mutex<Loaded>> = LazyLock::new(Mutex::default);
+
+type Loaded = BTreeMap<(String, Option<PathBuf>), Plugged>;
+
+/// An agent's plugin, reading its sessions under `root` when one is given.
+fn load(name: &str, root: Option<&Path>) -> Result<Plugged> {
+    let key = (name.to_string(), root.map(Path::to_path_buf));
+    let mut loaded = LOADED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(had) = loaded.get(&key) {
+        return Ok(had.clone());
+    }
+    let known = names();
+    if !known.iter().any(|known| known == name) {
+        bail!("unknown agent {name} — one of {}", known.join(", "));
+    }
+    let listed = skbd_plugins::manifests(&plugins()).into_iter().find(|manifest| manifest.name == name);
+    let mut setup = Setup::default();
+    // A setting named for a program the plugin runs says which file that is.
+    for program in listed.iter().flat_map(|manifest| &manifest.permissions.exec) {
+        if let Some(chosen) = config::text(&format!("{program}.bin")).filter(|chosen| !chosen.is_empty()) {
+            setup.programs.insert(program.clone(), chosen);
+        }
+    }
+    // An agent's own variable for its home moves the files the plugin writes there.
+    for (_, var, home) in HOMES.iter().filter(|(agent, ..)| *agent == name) {
+        let Some(moved) = std::env::var_os(var).filter(|moved| !moved.is_empty()) else { continue };
+        for file in listed.iter().flat_map(|manifest| &manifest.permissions.write) {
+            if let Some(rest) = file.strip_prefix(home) {
+                setup.places.insert(file.clone(), PathBuf::from(&moved).join(rest.trim_start_matches('/')));
+            }
+        }
+    }
+    // The sessions are under the first directory the plugin may read.
+    if let (Some(root), Some(listed)) = (root, listed.and_then(|manifest| manifest.permissions.read.into_iter().next()))
+    {
+        setup.places.insert(listed, root.to_path_buf());
+    }
+    let agent = skbd_plugins::agent(&plugins(), &config::home_dir(), &setup, name)?;
+    loaded.insert(key, agent.clone());
+    Ok(agent)
+}
+
+/// What is left of the plan each agent runs on, where its plugin can say.
+/// Each is asked at once, because one may run its program to find out.
+pub fn plans() -> Vec<skbd_plugin_api::Plan> {
+    let agents: Vec<Box<dyn Adapter>> = names().iter().filter_map(|name| named(name).ok()).collect();
+    std::thread::scope(|scope| {
+        let asked: Vec<_> = agents.iter().map(|agent| scope.spawn(|| agent.usage())).collect();
+        asked.into_iter().flat_map(|plans| plans.join().unwrap_or_default()).collect()
+    })
+}
+
 /// The adapter for an agent by name.
 pub fn named(name: &str) -> Result<Box<dyn Adapter>> {
-    match name {
-        "claude" => Ok(Box::new(Claude::new())),
-        "codex" => Ok(Box::new(Codex::new())),
-        _ => bail!("unknown agent {name} — one of {}", NAMES.join(", ")),
+    let moved = MOVED.iter().find(|(agent, _)| *agent == name).and_then(|(_, var)| std::env::var_os(var));
+    Ok(Box::new(load(name, moved.map(PathBuf::from).as_deref())?))
+}
+
+/// Claude Code's adapter, reading the sessions kept somewhere else.
+pub struct Claude;
+
+impl Claude {
+    pub fn at(root: impl Into<PathBuf>) -> Plugged {
+        load("claude", Some(&root.into())).expect("the built-in claude plugin loads")
+    }
+}
+
+/// Codex's adapter, reading the sessions kept somewhere else.
+pub struct Codex;
+
+impl Codex {
+    pub fn at(root: impl Into<PathBuf>) -> Plugged {
+        load("codex", Some(&root.into())).expect("the built-in codex plugin loads")
     }
 }
 
@@ -79,10 +153,11 @@ fn second_reviewer_given(want: &str, kind: &str, installed: impl Fn(&str) -> boo
     if want == "off" {
         return None;
     }
+    let names = names();
     if want != "auto" {
-        return (NAMES.contains(&want) && want != kind).then(|| want.to_string());
+        return (names.iter().any(|name| name == want) && want != kind).then(|| want.to_string());
     }
-    NAMES.iter().find(|name| **name != kind && installed(name)).map(|name| name.to_string())
+    names.into_iter().find(|name| name != kind && installed(name))
 }
 
 /// The agent new work is given to.
@@ -121,8 +196,8 @@ fn session(kind: &str, id: String, cwd: String) -> AgentSession {
 
 /// The session this process is running inside, whichever agent started it.
 pub fn here() -> Option<AgentSession> {
-    for name in NAMES {
-        let Ok(adapter) = named(name) else { continue };
+    for name in names() {
+        let Ok(adapter) = named(&name) else { continue };
         let Some(id) = adapter.session_here().filter(|id| is_id(id)) else { continue };
         let known = adapter.transcripts().into_iter().find(|t| t.id == id);
         let cwd = known
@@ -145,7 +220,7 @@ pub fn session_of_among(lookup: Lookup, front: &Front, agent: &Agent) -> Result<
     if let Some(kept) = &agent.session {
         let id = kept.id.as_deref().is_some_and(is_id);
         let cwd = kept.cwd.as_deref().is_some_and(|c| !c.is_empty());
-        if id && cwd && kept.kind.as_deref().is_some_and(|k| NAMES.contains(&k)) {
+        if id && cwd && kept.kind.as_deref().is_some_and(|k| names().iter().any(|name| name == k)) {
             return Ok(Some(kept.clone()));
         }
     }
@@ -154,6 +229,16 @@ pub fn session_of_among(lookup: Lookup, front: &Front, agent: &Agent) -> Result<
     // never recorded when it opened is searched from the task's own beginning.
     let since = block.opened_at.as_deref().or(front.created.as_deref()).or(block.started_at.as_deref());
     find_among(lookup, block.kind.as_deref().unwrap_or("claude"), &front.id, since)
+}
+
+/// `working`, `blocked` or `idle`, for the session of an agent that began in
+/// `cwd` no earlier than `since` (milliseconds), when its transcript says which.
+pub fn state_in(adapter: &dyn Adapter, cwd: &str, since: f64) -> Option<&'static str> {
+    // A session is born a moment after its terminal, and the clocks are one clock.
+    let mut began: Vec<Transcript> = adapter.transcripts().into_iter().filter(|t| t.born >= since - 2000.0).collect();
+    began.sort_by(|a, b| a.born.total_cmp(&b.born));
+    let here = |t: &&Transcript| adapter.opening(&t.file).cwd.is_some_and(|dir| paths::real(&dir) == paths::real(cwd));
+    adapter.state(&began.iter().find(here)?.file)
 }
 
 /// The session each of a task's agents can be resumed in, in list order.
@@ -436,7 +521,7 @@ mod tests {
         std::fs::write(&claude, lines.map(|l| l.to_string()).join("\n")).unwrap();
         let said = |at: &str, agent: bool, text: &str| Said { at: at.into(), agent, text: text.into() };
         assert_eq!(
-            named("claude").unwrap().said(&claude),
+            Claude::at(tmp.path()).said(&claude),
             [
                 said("t1", false, "push it"),
                 said("t4c", false, "a prompt from another program"),
@@ -445,9 +530,9 @@ mod tests {
         );
 
         // A session goes by the last name the person gave it, and the agent by its own.
-        let agent = named("claude").unwrap();
+        let agent = Claude::at(tmp.path());
         assert_eq!((agent.title(), agent.session_name(&claude).as_deref()), ("Claude", Some("cache pinning")));
-        assert_eq!(named("codex").unwrap().title(), "Codex");
+        assert_eq!(Codex::at(tmp.path()).title(), "Codex");
 
         let codex = tmp.path().join("x.jsonl");
         let message = |at: &str, role: &str, phase: Option<&str>, texts: &[&str]| {
@@ -467,7 +552,7 @@ mod tests {
         ];
         std::fs::write(&codex, lines.map(|l| l.to_string()).join("\n")).unwrap();
         assert_eq!(
-            named("codex").unwrap().said(&codex),
+            Codex::at(tmp.path()).said(&codex),
             [said("t2", false, "review it again"), said("t4", true, "No findings.")]
         );
     }
@@ -479,7 +564,7 @@ mod tests {
         let assistant = |kind: &str, stop: Option<&str>| json!({"type":"assistant","message":{"stop_reason":stop,"content":[{"type":kind,"name":"Bash","text":"x"}]}});
         let result =
             |more: Value| json!({"type":"user","toolUseResult":more,"message":{"content":[{"type":"tool_result"}]}});
-        let claude = named("claude").unwrap();
+        let claude = Claude::at(tmp.path());
         let after = |lines: &[Value]| {
             std::fs::write(&file, lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
             claude.activity(&file)
@@ -505,6 +590,6 @@ mod tests {
             json!({"type":"response_item","payload":{"type":"function_call","name":"shell"}}),
         ];
         std::fs::write(&rollout, lines.map(|l| l.to_string()).join("\n")).unwrap();
-        assert_eq!(named("codex").unwrap().activity(&rollout), Some(Activity::Running("shell".into())));
+        assert_eq!(Codex::at(tmp.path()).activity(&rollout), Some(Activity::Running("shell".into())));
     }
 }

@@ -105,7 +105,7 @@ fn usage(store: &Store) {
   ask-user --json <file>                ask the person in the board and wait for the answer. A task's
                                         agent runs it. The first line printed is status=answered,
                                         cancelled or timeout, and each question follows with its answer.
-  hooks codex [--remove]                add the hook that has a Codex in a built-in terminal report whether
+  hooks <agent> [--remove]              add the hook that has an agent in a built-in terminal report whether
                                         it is working, asking or idle, or take it out. Codex asks you to
                                         trust a new hook: run /hooks in Codex once. Claude needs no setup
   move [<id>...] [--agent <n>] [--to <driver>] [--force] [--dry-run]
@@ -162,7 +162,7 @@ fn usage(store: &Store) {
                                         and --force replaces one of the same name
   plugin remove <name>                  take an installed plugin out
 
-  scan [--dry-run] [--task <id>]        refresh the store from GitHub and Linear; `skbd scan --help` for its flags
+  scan [--dry-run] [--task <id>]        refresh the store from every provider; `skbd scan --help` for its flags
   daemon [--json]                       the daemon's pid, and each agent in a built-in terminal with its state:
                                         working, blocked, idle, resumable or ended
   daemon start|stop|restart             any skbd command starts it when it is not running, and hands it the
