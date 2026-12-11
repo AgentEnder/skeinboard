@@ -125,7 +125,7 @@ Under `builtin`, Claude Code reports through hooks that run `skbd hook claude-st
 Codex reports the same way once its hook is installed. The hook is installed from a terminal.
 
 ```sh
-skbd hooks codex            # add the hook to ~/.codex/hooks.json
+skbd hooks codex            # add the hook to ~/.codex/hooks.json, through the codex plugin
 skbd hooks codex --remove   # take it out
 ```
 

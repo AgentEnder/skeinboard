@@ -41,7 +41,7 @@ fn built_app() -> Option<PathBuf> {
 const HELP: &str = "skbd ui — open the board.
 
   --theme <id>   start on this theme pack
-  --rescan 10m   sweep GitHub and Linear this often instead (60s at least)
+  --rescan 10m   sweep every provider this often instead (60s at least)
   --no-rescan    sweep only when asked
   --no-scan      do not sweep as it opens
   --no-spawn     never open agents; cards queue their jobs instead

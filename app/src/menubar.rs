@@ -127,7 +127,7 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
         Menu {
             name: "Board".into(),
             items: vec![
-                item("Scan GitHub and Linear", Command::Scan),
+                item("Scan Every Provider", Command::Scan),
                 item("Reload", Command::Reload),
                 MenuItem::separator(),
                 item("Find\u{2026}", Command::Find),

@@ -107,7 +107,7 @@ pub const KEYS: [(&str, &str); 27] = [
     ("/", "search the cards by text; esc clears"),
     ("F", "open the filter menu: organizations, repositories, teams and more"),
     ("a", "only tasks with a PR you authored"),
-    ("g", "scan GitHub and Linear now"),
+    ("g", "scan every provider now"),
     ("r", "reload from disk"),
     ("d", "show what is done"),
     ("t", "another game"),

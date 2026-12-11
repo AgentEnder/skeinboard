@@ -220,10 +220,10 @@ Ask the person in the board and wait for the answer. A task's agent runs it. The
 ## `skbd hooks`
 
 ```text
-skbd hooks codex [--remove]
+skbd hooks <agent> [--remove]
 ```
 
-Add the hook that has a Codex in a built-in terminal report whether it is working, asking or idle, or take it out. Codex asks you to trust a new hook: run /hooks in Codex once. Claude needs no setup.
+Add the hook that has an agent in a built-in terminal report whether it is working, asking or idle, or take it out. Codex asks you to trust a new hook: run /hooks in Codex once. Claude needs no setup.
 
 ## `skbd move`
 
@@ -423,7 +423,7 @@ Take an installed plugin out.
 skbd scan [--dry-run] [--task <id>]
 ```
 
-Refresh the store from GitHub and Linear; `skbd scan --help` for its flags.
+Refresh the store from every provider; `skbd scan --help` for its flags.
 
 ## `skbd daemon`
 
@@ -462,12 +462,12 @@ skbd watch [--interval=N] [--once] | monitor [--interval=N]
 ## The flags of `skbd scan`
 
 ```text
-skbd scan — refresh the task store from GitHub and Linear.
+skbd scan — refresh the task store from every provider.
 
   --dry-run      report what would change, write nothing
   --json         machine-readable summary
-  --no-linear    skip Linear even when a token is present
-  --task <id>    refetch one task from GitHub and Linear instead of sweeping
+  --no-<name>    leave one provider out of this run, as --no-linear does
+  --task <id>    refetch one task from its providers instead of sweeping
   --no-cleanup   leave finished tasks' worktrees in place
 
 Scope: everything of yours (`skbd config set github.org <org>`). Linear needs

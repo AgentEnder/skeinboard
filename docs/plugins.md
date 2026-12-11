@@ -2,7 +2,7 @@
 
 A plugin teaches Skeinboard about another place your work lives, such as an issue tracker the board does not know. You install one from a directory, and the sweep asks it for your items along with GitHub and Linear.
 
-GitHub and Linear are built in and need no plugin.
+GitHub and Linear are plugins too. The board is built with them, so they need no install, and they use the same contract as a plugin you write. Their source is in `plugins/github` and `plugins/linear`.
 
 ## What a plugin is
 
@@ -73,16 +73,17 @@ A plugin that lists `gh` under `exec` can do anything `gh` can do with your acco
 | `issue-actions`  | closing an issue                                 |
 | `agent`          | a coding agent the board can start and read      |
 
-The sweep asks a plugin with `changes` or `issues` for items. The board does not ask a plugin for actions or for an agent yet, so GitHub handles every action and the agents are Claude and Codex.
+The sweep asks a plugin with `changes` or `issues` for items. An action goes to the plugin that owns the item and declares the capability. A plugin with `agent` adds a coding agent under the plugin's name, and `skbd config set agent <name>` chooses it for new work. Claude and Codex are built-in plugins of this kind.
 
 ### Permissions
 
-| Permission | Lets the plugin                                                          |
-| ---------- | ------------------------------------------------------------------------ |
-| `exec`     | run a program by its bare name, such as `gh`. A path is refused          |
-| `read`     | read files under a directory. A leading `~` is your home directory       |
-| `hosts`    | make HTTP requests to a host. With none listed the plugin has no network |
-| `env`      | read an environment variable                                             |
+| Permission | Lets the plugin                                                                     |
+| ---------- | ----------------------------------------------------------------------------------- |
+| `exec`     | run a program by its bare name, such as `gh`. A path is refused                     |
+| `read`     | read files under a directory. A leading `~` is your home directory                  |
+| `write`    | write one file, named whole, and read it back. A leading `~` is your home directory |
+| `hosts`    | make HTTP requests to a host. With none listed the plugin has no network            |
+| `env`      | read an environment variable                                                        |
 
 The board resolves a path before it checks `read`, so `..` and a symbolic link do not lead out of a listed directory. A refusal names the entry the manifest is missing.
 
@@ -96,6 +97,26 @@ Each request is a call to a function the module exports. The request and the ans
 | `fetch`  | `{ "refs": ["tracker:TR-7"] }` | those items, whatever state they are in |
 
 The board calls `fetch` for an item a task holds that left the sweep, which is how a task learns that its issue closed.
+
+A plugin with more to say exports more functions. The board calls each one only when the module has it.
+
+| Function    | Request                           | Answer                                                         |
+| ----------- | --------------------------------- | -------------------------------------------------------------- |
+| `for_task`  | `{ "items": [..] }`               | everything the plugin holds for one task, given all its items  |
+| `detail`    | `{ "items": [..] }`               | the same items, with what costs more to read filled in         |
+| `heard`     | `{ "items": [..] }`               | what other people said on those items                          |
+| `act`       | `{ "do": "merge", "ref": "..." }` | what the action came to                                        |
+| `spent`     | `{}`                              | what the plugin's calls cost since the board last asked        |
+| `allowance` | `{}`                              | the system's own count of what is left, by counter             |
+| `usage`     | `{}`                              | what is left of the plans the system sells, as a list of plans |
+
+- `for_task` is how `skbd scan --task` finds an item that links to one of the task's, such as a ticket a pull request is attached to. Without it the board fetches the plugin's own items.
+- `detail` gets every item the sweep gathered, and a plugin changes only its own.
+- `heard` gets only items that moved since the board last read them.
+- `act` needs `change-actions` for `merge`, `ready` and `approve-ci`, and `issue-actions` for `close`. The board picks the first plugin that answers for the item's ids and declares the capability.
+- `spent` and `allowance` are for a system that meters its API. The board logs the cost and shows what is left. `allowance` answers with `{ "resources": { "graphql": { "limit": 5000, "remaining": 4000, "reset": 1796239500 } } }`, and the board keeps the first reading a plugin gives.
+
+`skbd scan --no-<name>` leaves a plugin out of one run.
 
 Both answer with the same shape.
 
@@ -123,11 +144,47 @@ Both answer with the same shape.
 
 The board drops an item whose `ref` does not start with the plugin's own prefix, so a plugin cannot change what GitHub or Linear said.
 
+## An agent plugin
+
+A plugin with the `agent` capability answers for one coding agent. The board starts the agent's program itself, in a terminal, with the arguments the plugin gives. The plugin reads the agent's saved sessions, so its manifest lists the directory they are kept in under `read`.
+
+| Function       | Request                                 | Answer                                                                                                               |
+| -------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `about`        | `{}`                                    | `{ "title", "bin", "takesSettings" }`                                                                                |
+| `prompt_args`  | `{ "first": prompt, "settings" }`       | the arguments that start the agent on a prompt                                                                       |
+| `resume_args`  | `{ "first": id, "settings", "prompt" }` | the arguments that pick a session back up                                                                            |
+| `transcripts`  | `{}`                                    | every saved session as `{ "id", "file", "born" }`                                                                    |
+| `opening`      | `{ "file" }`                            | `{ "prompts", "cwd" }`, as the session began                                                                         |
+| `session_here` | `{}`                                    | the session this process runs inside, or `null`                                                                      |
+| `said`         | `{ "file" }`                            | what the person typed and what ended each turn                                                                       |
+| `activity`     | `{ "file" }`                            | what the agent is doing now, or `null`                                                                               |
+| `session_name` | `{ "file" }`                            | the name the person gave the session, or `null`                                                                      |
+| `state`        | `{ "file" }`                            | `working`, `blocked`, `idle` or `null`                                                                               |
+| `hosted_args`  | `{}`                                    | arguments for an agent the daemon's terminal hosts                                                                   |
+| `usage`        | `{}`                                    | what is left of the plan the agent runs on, as a list of plans                                                       |
+| `settings`     | `{ "command" }`                         | the settings that have the agent run that command on each hook event, for an agent that takes its hooks as it starts |
+| `hook_state`   | `{ "event" }`                           | what one of the agent's hook events says it is doing                                                                 |
+| `asking`       | `{ "event" }`                           | `{ "tool", "questions" }` when the event says the agent is about to ask with its own question tool                   |
+| `turn_away`    | `{ "reason" }`                          | what the hook prints to refuse that tool with that reason                                                            |
+| `set_hooks`    | `{ "command" }`                         | `{ "file", "changed", "problem" }`, after the board's hook went in or came out                                       |
+
+The first four are required, and a plugin without one of the rest is taken to have nothing to say. `bin` is the program's bare name. `takesSettings` says the program takes hooks as `--settings`, the way Claude Code does. The board finds an agent's session by the task id its opening prompt names, so `opening` must give the prompts as they were typed.
+
+`activity` is asked every few seconds for each agent on screen, so read the end of the file for it. `skbd_list` gives every `.jsonl` file under a listed directory. `skbd_read` takes `"lines": true` to end a read on a whole line, and `"holding": [..]` to keep only the lines that hold one of the given texts.
+
+A whole sweep asks every plugin for `usage` and keeps the answers, and the board's footer shows a chip for each plan. A plan is `{ "id", "title", "plan", "unlimited", "limits", "at" }`, and each limit is `{ "name", "used", "resetsAt", "resets", "remaining", "entitlement" }`. `used` is a percentage. `resetsAt` is a timestamp, and `resets` is for a system that says when in words. `at` says when the numbers were true, for a plugin that reads them from a file.
+
+A plugin that has to run its agent's program to learn the plan passes `"within"` to `skbd_exec`, as a number of milliseconds. The program then runs in an empty directory and is ended after that long.
+
+An agent that reports its state through a hooks file of its own lists that file under `write`. `skbd hooks <agent>` calls `set_hooks` with the command the agent should run, which ends in `hook <agent>-state`, and `--remove` calls it with no command. The agent then runs that command on each event, and the board passes the event to `hook_state`. `hook_state` answers `working`, `blocked`, `idle`, or `gone` when the session ended. `skbd_write` takes `{ "path", "text" }`.
+
+In Rust, implement `skbd_plugin_sdk::api::agent::Adapter` and export it with `skbd_plugin_sdk::export_agent!(MyAgent::new(skbd_plugin_sdk::Board));`. The helpers in `api::sessions` read the start, the end or every line of a session.
+
 ## Links to other providers
 
 A pull request that names `TR-7` in its description is work on that issue. Neither GitHub nor the tracker records that link, so the board finds it. It reads the description of each change in the sweep for the patterns under `ids.written`, and it puts the change and the item on one task when the sweep holds both.
 
-Each `written` entry has a regular expression in `find`. The id is the whole match unless `id` builds it from the groups, as `$1` does above. A pattern can match text that is not an id, such as `UTF-8`. That links nothing, because no item in the sweep has that id.
+Each `written` entry has a regular expression in `find`. The id is the whole match unless `id` builds it from the groups, as `$1` does above. A pattern for a link also lets `skbd new <url>` and `skbd attach <id> <url>` take that link, and `"kind": "pr"` on the entry says the link is to a change. A pattern can match text that is not an id, such as `UTF-8`. That links nothing, because no item in the sweep has that id.
 
 `skbd split` separates two refs the board linked, and the next sweep leaves them apart.
 
@@ -169,8 +226,12 @@ pub fn sweep(Json(scope): Json<Scope>) -> FnResult<Json<Scanned>> {
 | `env(name)`                 | `env`   | gives an environment variable, when it is set                  |
 | `extism_pdk::http::request` | `hosts` | makes an HTTP request                                          |
 
-Any language with an Extism plugin kit works. The module imports `skbd_exec`, `skbd_read`, `skbd_env` and `skbd_wait` from the `extism:host/user` namespace. `skbd_wait` takes a number of milliseconds as text and returns after that long, up to thirty seconds, because a plugin cannot sleep on its own. `skbd_exec` and `skbd_read` take a JSON request and return JSON, and a refusal comes back as `{ "refused": "why" }`.
+Any language with an Extism plugin kit works. The module imports `skbd_exec`, `skbd_read`, `skbd_list`, `skbd_write`, `skbd_env` and `skbd_wait` from the `extism:host/user` namespace. `skbd_wait` takes a number of milliseconds as text and returns after that long, up to thirty seconds, because a plugin cannot sleep on its own. `skbd_exec` and `skbd_read` take a JSON request and return JSON, and a refusal comes back as `{ "refused": "why" }`.
+
+A program a plugin runs gets the board's environment, without the variables other plugins list under `env`. A setting can choose the file a listed name runs, as `github.bin` does for `gh`, and the plugin never sees the path.
 
 ## When a plugin fails
 
-A plugin that fails costs its own items and nothing else. The sweep prints a note that names the plugin and the first line of the error, and it still folds in GitHub and Linear. A plugin that cannot load is named in every sweep until you fix or remove it, and `skbd plugins` lists it as `BROKEN` with the reason.
+A plugin that fails costs its own items and nothing else. The sweep prints a note that names the plugin and the first line of the error, and it still folds in what the other plugins said.
+
+A plugin can stop the sweep instead, when going on would hide a broken setup. It raises an error whose text is `skbd-failure:` followed by `{ "step": "..", "message": "..", "detail": [".."] }`. The scan exits with the message and prints each `detail` line under it. `skbd_plugin_api::raised` builds that text from a `Failure` in Rust. GitHub does this when `gh` fails, and Linear does it for a token that is still a `secret://` ref. A plugin that cannot load is named in every sweep until you fix or remove it, and `skbd plugins` lists it as `BROKEN` with the reason.

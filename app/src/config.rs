@@ -72,7 +72,7 @@ const EVERY: &str = "*";
 /// A section's title and what it holds.
 fn section(name: &str) -> (&'static str, &'static str) {
     match name {
-        "sweeps" => ("Sweeps", "What a sweep of GitHub and Linear covers, and how often it runs."),
+        "sweeps" => ("Sweeps", "What a sweep of your providers covers, and how often it runs."),
         "repos" => ("Repos", "Where repos are checked out and where worktrees are made."),
         "agents" => ("Agents", "Which agent does the work, where its tab opens and how far it goes alone."),
         "board" => ("Board", "Where the board keeps its own files."),
