@@ -1985,3 +1985,51 @@ fn an_agent_tells_the_agent_on_another_task() {
     assert!(run(IN_PANE_3, &["tell", "41002", "hello", "--from", "41001"]).out.contains("told"));
     assert!(run(IN_PANE_1, &["tell", "41002"]).err.contains("tell needs"));
 }
+
+#[test]
+fn a_plugin_is_added_listed_with_what_it_may_reach_and_removed() {
+    let s = Sandbox::new();
+    let from = s.path("my-plugin");
+    std::fs::create_dir_all(&from).unwrap();
+    // The smallest WebAssembly module: the magic number and the version.
+    std::fs::write(from.join("plugin.wasm"), b"\0asm\x01\0\0\0").unwrap();
+    let manifest = json!({
+        "name": "tracker",
+        "version": "0.2.0",
+        "api": 1,
+        "capabilities": ["issues"],
+        "permissions": { "exec": ["jira"], "hosts": ["tracker.example"] },
+        "ids": { "prefix": "tracker", "written": [{ "find": "TR-\\d+" }] },
+    });
+    std::fs::write(from.join("plugin.json"), manifest.to_string()).unwrap();
+    let from = from.to_string_lossy().into_owned();
+
+    assert_eq!(s.work(&["plugins"]).out.lines().next(), Some("no plugin is installed"));
+    let added = s.work(&["plugin", "add", &from]);
+    assert_eq!(added.err, "");
+    let installed = s.store().join("plugins/tracker");
+    assert_eq!(
+        added.out,
+        format!(
+            "tracker 0.2.0 installed -> {}\nprovides: issues\nruns: jira\nnetwork: tracker.example",
+            installed.display()
+        )
+    );
+    assert!(installed.join("plugin.wasm").is_file());
+    assert!(s.work(&["plugin", "add", &from]).err.contains("already installed; --force replaces it"));
+    assert_eq!(s.work(&["plugin", "add", &from, "--force"]).err, "");
+
+    let listed = s.work(&["plugins"]).out;
+    assert!(listed.starts_with("tracker        0.2.0    issues\n               runs: jira\n"), "{listed}");
+    assert_eq!(s.json(&["plugins"])["plugins"][0]["permissions"]["exec"], json!(["jira"]));
+
+    std::fs::write(Path::new(&from).join("plugin.json"), manifest.to_string().replace("\"api\":1", "\"api\":7"))
+        .unwrap();
+    let old = s.work(&["plugin", "add", &from, "--force"]).err;
+    assert!(old.contains("it speaks version 7 of the plugin contract"), "{old}");
+
+    assert_eq!(s.work(&["plugin", "remove", "tracker"]).out, "tracker removed");
+    assert!(!installed.exists());
+    assert_eq!(s.work(&["plugin", "remove", "../store"]).err, "skbd: no plugin named ../store is installed");
+    assert_eq!(s.work(&["plugin"]).err, "skbd: plugin needs: add <dir> [--force] | remove <name>");
+}

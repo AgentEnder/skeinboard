@@ -52,6 +52,7 @@ export const DOCS_NAV: NavSection[] = [
       { slug: 'cli-reference', label: 'All commands' },
       { slug: 'settings', label: 'Settings' },
       { slug: 'themes', label: 'Themes' },
+      { slug: 'plugins', label: 'Plugins' },
       { slug: 'troubleshooting', label: 'Troubleshooting' },
     ],
   },

@@ -395,6 +395,25 @@ skbd theme install <dir>
 
 Validate a pack and copy it in.
 
+## `skbd plugins`
+
+```text
+skbd plugins [--json]
+```
+
+The plugins installed, with what each provides and may reach.
+
+## `skbd plugin`
+
+```text
+skbd plugin add <dir> [--force]
+skbd plugin remove <name>
+```
+
+Install the plugin in a directory holding plugin.json and plugin.wasm, and print what it may reach; --force replaces one of the same name.
+
+Take an installed plugin out.
+
 ## `skbd scan`
 
 ```text

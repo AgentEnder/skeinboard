@@ -7,6 +7,7 @@
 mod agents;
 mod edit;
 mod github;
+mod plugins;
 mod ui;
 mod view;
 
@@ -149,6 +150,11 @@ fn usage(store: &Store) {
                                         open the board, a native app
   themes [--json]                       theme packs found on disk
   theme install <dir>                   validate a pack and copy it in
+
+  plugins [--json]                      the plugins installed, with what each provides and may reach
+  plugin add <dir> [--force]            install the plugin in a directory holding plugin.json and plugin.wasm,
+                                        and print what it may reach; --force replaces one of the same name
+  plugin remove <name>                  take an installed plugin out
 
   scan [--dry-run] [--task <id>]        refresh the store from GitHub and Linear; `skbd scan --help` for its flags
   daemon [--json]                       the daemon's pid, and each agent in a built-in terminal with its state:
@@ -350,6 +356,8 @@ fn dispatch(ctx: &Ops, cmd: &str, rest: &[String]) -> Option<Result<i32>> {
         "feedback" => done(view::feedback(ctx, rest)),
         "themes" => done(view::themes(rest)),
         "theme" => done(view::theme(rest)),
+        "plugins" => done(plugins::plugins(rest)),
+        "plugin" => done(plugins::plugin(rest)),
         "config" => done(view::config(rest)),
         "watch" => done(view::watch(ctx, rest)),
         "monitor" => done(view::monitor(ctx, rest)),
