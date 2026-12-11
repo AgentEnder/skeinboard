@@ -1247,6 +1247,80 @@ fn the_filter_is_edited_like_any_text_box(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn plugins_are_switched_installed_and_removed_in_the_window(cx: &mut TestAppContext) {
+    let store = Fixture::new("plugins");
+    let (view, cx) = open(cx);
+    let off = || {
+        let text = std::fs::read_to_string(store.dir.join("config.json")).unwrap_or_else(|_| "{}".into());
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()["plugins"]["off"].clone()
+    };
+    let from = store.dir.join("found/tracker");
+    std::fs::create_dir_all(&from).unwrap();
+    let manifest = serde_json::json!({
+        "name": "tracker", "version": "0.2.0", "api": 1, "capabilities": ["agent"],
+        "permissions": { "exec": ["jira"] },
+        "settings": [{ "key": "site", "about": "the tracker's address", "default": "tracker.example" }],
+    });
+    std::fs::write(from.join("plugin.json"), manifest.to_string()).unwrap();
+    std::fs::write(from.join("plugin.wasm"), b"\0asm\x01\0\0\0").unwrap();
+
+    view.update(cx, |v, cx| v.run(Command::Settings, cx));
+    cx.run_until_parked();
+    click(cx, "config-tab-plugins");
+    view.read_with(cx, |v, _| {
+        let config = v.configuring.as_ref().unwrap();
+        let names: Vec<&str> = config.plugins.iter().map(|plugin| plugin.name.as_str()).collect();
+        assert_eq!(names, ["github", "linear", "claude", "codex"]);
+        assert_eq!(config.plugin, "github", "the first plugin is on show");
+    });
+    assert!(cx.debug_bounds("btn-plugin-remove-github").is_none(), "a built-in plugin cannot be removed");
+
+    // A plugin's switch turns it off and on.
+    click(cx, "btn-plugin-turn-linear");
+    assert_eq!(off(), serde_json::json!(["linear"]));
+    view.read_with(cx, |v, _| assert!(!v.configuring.as_ref().unwrap().plugins[1].on));
+    click(cx, "btn-plugin-turn-linear");
+    assert_eq!(off(), serde_json::Value::Null);
+
+    // A folder is looked at first, and what it holds is installed on a second press.
+    click(cx, "btn-plugin-add");
+    cx.simulate_input(&store.dir.join("found").to_string_lossy());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    bounds(cx, "plugin-offer");
+    let installed = store.dir.join("plugins/tracker/plugin.wasm");
+    assert!(!installed.exists(), "looking installs nothing");
+    click(cx, "btn-plugin-install");
+    assert!(installed.is_file());
+    view.read_with(cx, |v, _| {
+        let config = v.configuring.as_ref().unwrap();
+        assert!(config.offer.is_none() && config.error.is_none(), "{:?}", config.error);
+        assert_eq!(
+            config.plugins.last().map(|plugin| (plugin.name.as_str(), plugin.built_in)),
+            Some(("tracker", false))
+        );
+    });
+
+    // Its settings are listed under it, and removing it asks first.
+    click(cx, "plugin-row-tracker");
+    bounds(cx, "config-row-tracker.site");
+    click(cx, "btn-plugin-remove-tracker");
+    assert!(installed.is_file(), "the first press only asks");
+    click(cx, "btn-plugin-remove-tracker");
+    assert!(!installed.exists());
+
+    // A folder that holds no plugin says so.
+    click(cx, "btn-plugin-add");
+    cx.simulate_input(&store.dir.join("plugins").to_string_lossy());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let error = v.configuring.as_ref().unwrap().error.clone().unwrap_or_default();
+        assert!(error.ends_with("holds no plugin: no folder in it has a plugin.json"), "{error}");
+    });
+}
+
+#[gpui::test]
 fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContext) {
     let store = Fixture::new("config");
     let (view, cx) = open(cx);
@@ -1261,7 +1335,9 @@ fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContex
     cx.run_until_parked();
     view.read_with(cx, |v, _| assert!(v.configuring.as_ref().is_some_and(|c| c.rows.iter().any(|r| r.key == "mux"))));
 
-    // Typing a value and pressing enter writes it.
+    // A plugin's settings are listed under it. Typing a value and pressing enter writes it.
+    assert!(cx.debug_bounds("config-row-github.org").is_none(), "a plugin's settings are in the plugins section");
+    click(cx, "config-tab-plugins");
     click(cx, "config-row-github.org");
     cx.simulate_input("acme");
     cx.simulate_keystrokes("enter");
@@ -1286,13 +1362,14 @@ fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContex
     });
     cx.simulate_keystrokes("escape");
 
-    // A switch flips on a press, and reset takes a setting back out of the file.
-    click(cx, "config-row-ui.scan");
-    cx.run_until_parked();
-    assert_eq!(stored("ui.scan"), Some(false.into()));
+    // Reset takes a setting back out of the file, and a switch flips on a press.
     click(cx, "btn-config-reset-github.org");
     cx.run_until_parked();
     assert_eq!(stored("github.org"), None);
+    click(cx, "config-tab-sweeps");
+    click(cx, "config-row-ui.scan");
+    cx.run_until_parked();
+    assert_eq!(stored("ui.scan"), Some(false.into()));
 
     // Each section lists its own settings, and the sidebar moves between them.
     assert!(cx.debug_bounds("config-row-reposDir").is_none(), "repos are another section");
@@ -1855,6 +1932,49 @@ fn work_it_asks_which_repos_the_work_needs(cx: &mut TestAppContext) {
 
     // A task with an open PR is past its first start, so its work asks nothing.
     view.read_with(cx, |v, _| assert!(!v.asks_repos("t-o-r-4")));
+}
+
+#[gpui::test]
+fn a_draft_of_the_task_that_is_open_shows_beside_it(cx: &mut TestAppContext) {
+    use skbd_ops::preview;
+    let store = Fixture::new("draft-beside");
+    store.new_task("https://github.com/o/r/issues/7", "Write the body");
+    let (view, cx) = open(cx);
+    let task = view.read_with(cx, |v, _| v.board.groups.values().flatten().next().unwrap().id.clone());
+    let source = store.dir.join("body.md");
+    std::fs::write(&source, "first line\n").unwrap();
+    let asked = store.run(|ops| preview::ask(ops, &source, Some("PR body"), None));
+    view.update(cx, |v, cx| v.reload(cx));
+    cx.run_until_parked();
+    view.update(cx, |v, _| v.drafts[0].preview.task = Some(task.clone()));
+
+    // Opening the task's details opens its draft in the right half, and the details keep the left.
+    view.update(cx, |v, cx| v.open_detail(&task, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert_eq!(v.reading.as_deref(), Some(asked.id.as_str())));
+    let shade = bounds(cx, "draft-shade");
+    assert!(shade.origin.x > px(200.) && (shade.origin.x - shade.size.width).abs() < px(2.), "{shade:?}");
+    let draft = bounds(cx, "draft-box");
+    assert!(draft.origin.x >= shade.origin.x, "{draft:?}");
+
+    // Escape puts the draft away and leaves the details, and it does not open again by itself.
+    cx.simulate_keystrokes("escape");
+    view.update(cx, |v, cx| v.reload(cx));
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(v.reading.is_none() && v.detail.as_deref() == Some(task.as_str())));
+
+    // Asked for from the header, it comes back beside the details. With no task open it has the window.
+    view.update(cx, |v, cx| v.open_draft(&asked.id, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(v.detail.is_some()));
+    assert!(bounds(cx, "draft-shade").origin.x > px(200.));
+    view.update(cx, |v, cx| {
+        v.reading = None;
+        v.close_detail();
+        v.open_draft(&asked.id, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(bounds(cx, "draft-shade").origin.x, px(0.));
 }
 
 #[gpui::test]

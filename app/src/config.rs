@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result};
 use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
 use serde::Deserialize;
 use skbd_ops::edit::{self, PromptChange};
+use skbd_ops::plugins;
 use skbd_ops::view;
 
 use crate::card::MONO;
@@ -29,6 +30,9 @@ pub struct Row {
     /// The section of the window it is listed in.
     #[serde(default)]
     pub group: String,
+    /// The plugin that declares it, when one does.
+    #[serde(default)]
+    pub plugin: Option<String>,
 }
 
 /// A brief an agent is sent, which a repo can add its own instructions to.
@@ -66,6 +70,31 @@ const CHECKOUTS: &str = "checkouts";
 /// The section that edits the `prompts` setting, which has an editor of its own.
 pub const PROMPTS: &str = "prompts";
 
+/// The section that lists the plugins, which has a pane of its own.
+pub const PLUGINS: &str = "plugins";
+
+/// The setting that says which plugins are off, which each plugin's switch edits.
+const OFF: &str = "plugins.off";
+
+/// What is being typed when it is where to install a plugin from.
+const FROM: &str = "plugin:from";
+
+/// What a folder or a repository offers to install. A repository the board
+/// fetched to look at is deleted when this is dropped.
+pub struct Pending(pub plugins::Offer);
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        plugins::discard(&self.0);
+    }
+}
+
+/// What a job on the plugins did.
+enum Did {
+    Looked(Pending),
+    Changed { log: String, note: Option<String> },
+}
+
 /// The repo name that stands for every repo.
 const EVERY: &str = "*";
 
@@ -76,6 +105,7 @@ fn section(name: &str) -> (&'static str, &'static str) {
         "repos" => ("Repos", "Where repos are checked out and where worktrees are made."),
         "agents" => ("Agents", "Which agent does the work, where its tab opens and how far it goes alone."),
         "board" => ("Board", "Where the board keeps its own files."),
+        PLUGINS => ("Plugins", "What adds providers and agents to the board, what each may reach, and its settings."),
         PROMPTS => {
             ("Prompts", "Your own instructions, added to the briefs agents are sent. They never replace a brief.")
         }
@@ -102,6 +132,11 @@ struct Listing {
     #[serde(default)]
     briefs: Vec<Brief>,
     settings: Vec<Row>,
+    #[serde(skip)]
+    plugins: Vec<plugins::Row>,
+    /// Why each plugin that cannot be read cannot be.
+    #[serde(skip)]
+    broken: Vec<String>,
 }
 
 /// The open settings window.
@@ -124,6 +159,16 @@ pub struct Config {
     pub error: Option<String>,
     /// Each repo's checkout. `None` until the machine has been looked over.
     pub checkouts: Option<Vec<Repo>>,
+    pub plugins: Vec<plugins::Row>,
+    pub broken: Vec<String>,
+    /// The plugin whose reach and settings are on show.
+    pub plugin: String,
+    /// What a folder or a repository offers, until it is installed or let go.
+    pub offer: Option<Pending>,
+    /// What is being done to the plugins, while it is.
+    pub busy: Option<String>,
+    /// The plugin a first press on remove named, which a second press removes.
+    pub removing: Option<String>,
 }
 
 impl Config {
@@ -131,6 +176,11 @@ impl Config {
         self.file = listing.file;
         self.rows = listing.settings;
         self.briefs = listing.briefs;
+        self.plugins = listing.plugins;
+        self.broken = listing.broken;
+        if !self.plugins.iter().any(|plugin| plugin.name == self.plugin) {
+            self.plugin = self.plugins.first().map(|plugin| plugin.name.clone()).unwrap_or_default();
+        }
         self.sections = listing.groups.into_iter().chain([PROMPTS.to_string()]).collect();
         if !self.sections.contains(&self.section) {
             self.section = self.sections[0].clone();
@@ -158,7 +208,10 @@ impl Config {
 
 fn listing() -> Result<Listing> {
     let settings = serde_json::to_value(cli::guarded(|| Ok(view::settings()?))?)?;
-    serde_json::from_value(settings).context("the settings are not what the app reads")
+    let mut listing: Listing = serde_json::from_value(settings).context("the settings are not what the app reads")?;
+    let all = plugins::listing();
+    (listing.plugins, listing.broken) = (all.plugins, all.failed);
+    Ok(listing)
 }
 
 /// Each repo's checkout: the ones named, the ones `also` asks about, and the ones found here.
@@ -216,6 +269,12 @@ impl BoardView {
                     editing: None,
                     error: None,
                     checkouts: None,
+                    plugins: Vec::new(),
+                    broken: Vec::new(),
+                    plugin: String::new(),
+                    offer: None,
+                    busy: None,
+                    removing: None,
                 };
                 config.take(listing);
                 // The repo a bare number means is the one most likely to be customised.
@@ -313,6 +372,12 @@ impl BoardView {
         let Some((key, draft)) = config.editing.as_ref() else { return };
         let text = draft.text().trim().to_string();
         let text = Some(text).filter(|text| !text.is_empty());
+        if key == FROM {
+            return match text {
+                Some(from) => self.look_at_plugins(from, cx),
+                None => self.stop_typing(cx),
+            };
+        }
         if let Some(slug) = key.strip_prefix("base:") {
             let (slug, what) = (slug.to_string(), format!("the ref {slug} is cut from"));
             return self.write_settings(what, Write::Base { slug, base: text }, cx);
@@ -421,6 +486,138 @@ impl BoardView {
         .detach();
     }
 
+    fn stop_typing(&mut self, cx: &mut Context<Self>) {
+        let Some(config) = self.configuring.as_mut() else { return };
+        config.editing = None;
+        cx.notify();
+    }
+
+    /// Show one plugin's reach and settings.
+    fn show_plugin(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(config) = self.configuring.as_mut() else { return };
+        config.plugin = name.to_string();
+        (config.editing, config.error, config.removing) = (None, None, None);
+        self.audio.play("press");
+        cx.notify();
+    }
+
+    /// Open the line a folder or the address of a repository is typed into.
+    fn ask_where_plugins_are(&mut self, cx: &mut Context<Self>) {
+        let Some(config) = self.configuring.as_mut() else { return };
+        config.editing = Some((FROM.to_string(), Draft::plain("")));
+        (config.error, config.removing) = (None, None);
+        self.audio.play("press");
+        cx.notify();
+    }
+
+    /// Pick a folder of plugins with the system's own panel.
+    fn choose_plugin_folder(&mut self, cx: &mut Context<Self>) {
+        let options = gpui::PathPromptOptions { files: false, directories: true, multiple: false, prompt: None };
+        let picked = cx.prompt_for_paths(options);
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else { return };
+            let Some(dir) = paths.into_iter().next() else { return };
+            this.update(cx, |view, cx| view.look_at_plugins(dir.to_string_lossy().into_owned(), cx)).ok();
+        })
+        .detach();
+    }
+
+    /// Run one job on the plugins off the main thread, then read everything back.
+    fn plugin_job(
+        &mut self,
+        doing: String,
+        job: impl FnOnce() -> cli::Done<Did> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(config) = self.configuring.as_mut().filter(|config| config.busy.is_none()) else { return };
+        config.busy = Some(doing);
+        (config.editing, config.error, config.removing) = (None, None, None);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let did = cli::guarded(job)?;
+                    Ok::<_, anyhow::Error>((did, listing()?))
+                })
+                .await;
+            this.update(cx, |view, cx| {
+                let Some(config) = view.configuring.as_mut() else { return };
+                config.busy = None;
+                match outcome {
+                    Ok((Did::Looked(offer), listing)) => {
+                        config.take(listing);
+                        config.offer = Some(offer);
+                    }
+                    Ok((Did::Changed { log, note }, listing)) => {
+                        config.take(listing);
+                        config.error = note;
+                        cli::log("action", &log);
+                        view.audio.play("act");
+                        // What a sweep covers and which agents are offered may have changed with it.
+                        view.reload(cx);
+                    }
+                    Err(err) => {
+                        config.error = Some(format!("{err:#}"));
+                        view.audio.play("error");
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// See what a folder or a git repository holds. Nothing in it is installed or run.
+    fn look_at_plugins(&mut self, from: String, cx: &mut Context<Self>) {
+        if let Some(config) = self.configuring.as_mut() {
+            config.offer = None;
+        }
+        let doing = format!("Looking at {from}\u{2026}");
+        self.plugin_job(doing, move || Ok(Did::Looked(Pending(plugins::offer(&from)?))), cx);
+    }
+
+    /// Install what was offered, building what is not compiled and replacing what is installed.
+    fn install_plugins(&mut self, cx: &mut Context<Self>) {
+        let Some(config) = self.configuring.as_mut().filter(|config| config.busy.is_none()) else { return };
+        let Some(pending) = config.offer.take() else { return };
+        let job = move || {
+            let how = plugins::How { build: pending.0.needs_build(), replace: true, only: None };
+            let did = plugins::install(&pending.0, &how)?;
+            let names: Vec<&str> = did.done.iter().map(|manifest| manifest.name.as_str()).collect();
+            let skipped: Vec<String> =
+                did.skipped.iter().map(|(name, why)| format!("{name} was left out: {why}")).collect();
+            let log = format!("installed {} from {}", names.join(", "), pending.0.from);
+            Ok(Did::Changed { log, note: (!skipped.is_empty()).then(|| skipped.join("\n")) })
+        };
+        self.plugin_job("Installing\u{2026}".to_string(), job, cx);
+    }
+
+    fn turn_plugin(&mut self, name: String, on: bool, cx: &mut Context<Self>) {
+        let (doing, turned) =
+            (format!("Turning {name} {}\u{2026}", if on { "on" } else { "off" }), if on { "on" } else { "off" });
+        let job = move || {
+            plugins::turn(&name, on)?;
+            Ok(Did::Changed { log: format!("turned the {name} plugin {turned}"), note: None })
+        };
+        self.plugin_job(doing, job, cx);
+    }
+
+    /// The first press asks, and the second removes.
+    fn remove_plugin(&mut self, name: String, cx: &mut Context<Self>) {
+        let Some(config) = self.configuring.as_mut() else { return };
+        if config.removing.as_deref() != Some(name.as_str()) {
+            config.removing = Some(name);
+            return cx.notify();
+        }
+        let job = move || {
+            plugins::remove(&name)?;
+            Ok(Did::Changed { log: format!("removed the {name} plugin"), note: None })
+        };
+        self.plugin_job("Removing\u{2026}".to_string(), job, cx);
+    }
+
     pub fn config_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let config = self.configuring.as_ref()?;
         let p = self.palette;
@@ -431,6 +628,8 @@ impl BoardView {
         let (title, about) = section(&config.section);
         let pane: Vec<AnyElement> = if config.section == PROMPTS {
             self.prompt_pane(config, cx)
+        } else if config.section == PLUGINS {
+            self.plugins_pane(config, cx)
         } else {
             let listed = |row: &&Row| row.group == config.section && ![PROMPTS, CHECKOUTS].contains(&row.key.as_str());
             let mut pane: Vec<AnyElement> =
@@ -443,6 +642,9 @@ impl BoardView {
         let tabs: Vec<AnyElement> = config.sections.iter().map(|name| self.config_tab(config, name, cx)).collect();
         let hint = if config.section == PROMPTS {
             "Press a brief to write its instructions. \u{2318}\u{21a9} saves, and saving nothing clears it."
+        } else if config.section == PLUGINS {
+            "Press a plugin to see what it may reach and its settings. A plugin that is off is not loaded: \
+             a sweep skips it and its agent is not offered."
         } else {
             "Press a setting to change it. Enter saves, and an empty value takes it out of the file. \
              The store and the sweep timer are read when the board opens."
@@ -560,6 +762,251 @@ impl BoardView {
                 )
                 .into_any_element(),
         )
+    }
+
+    /// Where to install from, what was offered, and each plugin with its switch.
+    fn plugins_pane(&self, config: &Config, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let p = self.palette;
+        let small = |view: &Self, id: String, label: &'static str| {
+            view.button(SharedString::from(id), label).px(px(6.)).py(px(2.))
+        };
+        let faint = |text: String| div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(text));
+        let reach = |reach: &[plugins::Reach]| -> Vec<AnyElement> {
+            let line = |text: String| {
+                div().font_family(MONO).text_size(px(11.)).text_color(p.ink_dim).child(SharedString::from(text))
+            };
+            if reach.is_empty() {
+                return vec![line("reaches nothing on this machine".to_string()).into_any_element()];
+            }
+            reach.iter().map(|r| line(format!("{}: {}", r.kind, r.named.join(", "))).into_any_element()).collect()
+        };
+
+        let typing = config.editing.as_ref().filter(|(key, _)| key == FROM);
+        let from = match typing {
+            Some((_, draft)) => div()
+                .debug_selector(|| "plugin-from-input".to_string())
+                .px(px(6.))
+                .py(px(3.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(p.accent)
+                .bg(gpui::Rgba { a: 0.35, ..BLACK })
+                .flex()
+                .flex_col()
+                .font_family(MONO)
+                .text_size(px(12.))
+                .children(self.textbox(
+                    "plugin-from",
+                    draft,
+                    |view| view.configuring.as_mut().and_then(|c| c.editing.as_mut()).map(|(_, draft)| draft),
+                    cx,
+                )),
+            None => div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(small(self, "plugin-add".to_string(), "install\u{2026}").on_click(cx.listener(
+                    |view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.ask_where_plugins_are(cx);
+                    },
+                )))
+                .child(small(self, "plugin-folder".to_string(), "choose a folder\u{2026}").on_click(cx.listener(
+                    |view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.choose_plugin_folder(cx);
+                    },
+                )))
+                .child(faint(
+                    "from a folder, or the address of a git repository that holds one plugin or several".to_string(),
+                )),
+        };
+        let mut pane = vec![from.into_any_element()];
+        if let Some(doing) = &config.busy {
+            pane.push(
+                div()
+                    .px(px(8.))
+                    .text_size(px(12.))
+                    .text_color(p.ink_dim)
+                    .child(SharedString::from(doing.clone()))
+                    .into_any_element(),
+            );
+        }
+
+        if let Some(Pending(offer)) = &config.offer {
+            let each = offer.plugins.iter().map(|plugin| {
+                let state = match (&plugin.problem, plugin.built, plugin.installed) {
+                    (Some(why), ..) => div().text_color(p.bad).child(SharedString::from(format!("left out: {why}"))),
+                    (None, false, _) => div().text_color(p.accent_lt).child("not compiled, so it is built here"),
+                    (None, true, true) => div().text_color(p.accent_lt).child("replaces the one installed"),
+                    (None, true, false) => div(),
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .font_family(MONO)
+                            .text_size(px(12.))
+                            .child(div().text_color(p.ink).child(SharedString::from(plugin.name.clone())))
+                            .child(div().text_color(p.ink_faint).child(SharedString::from(plugin.version.clone())))
+                            .child(div().text_color(p.ink_dim).child(SharedString::from(plugin.provides.join(", "))))
+                            .child(state.text_size(px(11.))),
+                    )
+                    .children(reach(&plugin.reach))
+                    .into_any_element()
+            });
+            let takes = offer.plugins.iter().any(|plugin| plugin.problem.is_none());
+            let commit = offer.commit.get(..7).map(|short| format!("  at {short}")).unwrap_or_default();
+            let install = takes.then(|| {
+                let label = if offer.needs_build() { "build and install" } else { "install" };
+                small(self, "plugin-install".to_string(), label).on_click(cx.listener(|view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.install_plugins(cx);
+                }))
+            });
+            let cancel = small(self, "plugin-cancel".to_string(), "cancel").on_click(cx.listener(|view, _, _, cx| {
+                cx.stop_propagation();
+                if let Some(config) = view.configuring.as_mut() {
+                    config.offer = None;
+                }
+                cx.notify();
+            }));
+            let warned = offer.needs_build().then(|| {
+                div().text_size(px(11.)).text_color(p.bad).child(
+                    "Building runs this source's build scripts on this machine, outside the limits a plugin runs in. \
+                     Build only what you trust.",
+                )
+            });
+            pane.push(
+                div()
+                    .debug_selector(|| "plugin-offer".to_string())
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(mix(p.accent, CLEAR, 0.55))
+                    .child(faint(format!("{}{commit}", offer.from)).font_family(MONO))
+                    .children(each)
+                    .child(faint(
+                        "A plugin reaches only what is listed under it. Read the list before you install.".to_string(),
+                    ))
+                    .children(warned)
+                    .child(div().flex().gap(px(8.)).children(install).child(cancel))
+                    .into_any_element(),
+            );
+        }
+
+        for plugin in &config.plugins {
+            let shown = plugin.name == config.plugin;
+            let (name, id) = (plugin.name.clone(), format!("plugin-row-{}", plugin.name));
+            let turn = {
+                let (name, to) = (plugin.name.clone(), !plugin.on);
+                let label = if plugin.on { "turn off" } else { "turn on" };
+                small(self, format!("plugin-turn-{name}"), label).on_click(cx.listener(move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.turn_plugin(name.clone(), to, cx);
+                }))
+            };
+            let remove = (!plugin.built_in).then(|| {
+                let name = plugin.name.clone();
+                let asked = config.removing.as_deref() == Some(name.as_str());
+                small(self, format!("plugin-remove-{name}"), if asked { "really remove" } else { "remove" }).on_click(
+                    cx.listener(move |view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.remove_plugin(name.clone(), cx);
+                    }),
+                )
+            });
+            let kind = if plugin.built_in { "built in" } else { "installed" };
+            let head = div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .font_family(MONO)
+                .text_size(px(12.))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(110.))
+                        .text_color(if plugin.on { p.ink } else { p.ink_faint })
+                        .child(SharedString::from(plugin.name.clone())),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(50.))
+                        .text_color(p.ink_faint)
+                        .child(SharedString::from(plugin.version.clone())),
+                )
+                .child(div().flex_none().w(px(64.)).text_color(p.ink_faint).child(kind))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .text_color(p.ink_dim)
+                        .child(SharedString::from(plugin.provides.join(", "))),
+                )
+                .children((!plugin.on).then(|| div().flex_none().text_color(p.bad).child("off")))
+                .child(turn)
+                .children(remove);
+            let mut more: Vec<AnyElement> = Vec::new();
+            if shown {
+                more.extend(reach(&plugin.reach));
+                if let Some(source) = &plugin.source {
+                    let commit = source.commit.get(..7).map(|short| format!("  at {short}")).unwrap_or_default();
+                    more.push(faint(format!("from {}{commit}", source.from)).font_family(MONO).into_any_element());
+                }
+                let own = |row: &&Row| row.plugin.as_deref() == Some(plugin.name.as_str());
+                let rows: Vec<AnyElement> =
+                    config.rows.iter().filter(own).map(|row| self.config_row(config, row, cx)).collect();
+                if rows.is_empty() {
+                    more.push(faint("It has no settings.".to_string()).into_any_element());
+                }
+                more.extend(rows);
+            }
+            pane.push(
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .debug_selector(move || id)
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .px(px(8.))
+                    .py(px(6.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(if shown { mix(p.accent, CLEAR, 0.35) } else { CLEAR })
+                    .cursor_pointer()
+                    .hover(|row| row.bg(mix(p.accent, CLEAR, 0.06)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.show_plugin(&name, cx);
+                    }))
+                    .child(head)
+                    .children(more)
+                    .into_any_element(),
+            );
+        }
+        let broken = config.broken.iter().map(|why| {
+            div()
+                .px(px(8.))
+                .text_size(px(11.))
+                .text_color(p.bad)
+                .child(SharedString::from(why.clone()))
+                .into_any_element()
+        });
+        pane.extend(broken);
+        pane
     }
 
     /// Each repo with its checkout, the ref it is cut from and the other checkouts found for it.
@@ -726,7 +1173,9 @@ impl BoardView {
             let all = config.rows.iter().find(|row| row.key == PROMPTS).and_then(|row| row.value.as_ref()?.as_object());
             all.map_or(0, |all| all.values().filter_map(|entry| entry.as_object()).map(|entry| entry.len()).sum())
         } else {
-            config.rows.iter().filter(|row| row.group == name && row.from == "config" && row.key != CHECKOUTS).count()
+            let own =
+                |row: &&Row| row.group == name && row.from == "config" && ![CHECKOUTS, OFF].contains(&row.key.as_str());
+            config.rows.iter().filter(own).count()
         };
         let (id, to) = (format!("config-tab-{name}"), name.to_string());
         div()
