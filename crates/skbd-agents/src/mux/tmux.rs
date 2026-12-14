@@ -98,11 +98,20 @@ impl Tmux {
     }
 
     fn where_is(&self, block: &MuxBlock) -> String {
-        let server = match block.field("socket").filter(|s| !s.is_empty()) {
-            Some(socket) => format!("-S {socket}"),
-            None => format!("-L {}", self.socket),
+        // The line is run by a shell, and an adopted session has whatever name it was given.
+        let quoted = |word: &str| {
+            let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:@%+=,".contains(c);
+            if !word.is_empty() && word.chars().all(plain) {
+                word.to_string()
+            } else {
+                format!("'{}'", word.replace('\'', "'\\''"))
+            }
         };
-        format!("tmux {server} attach -t {}", shown(block.field("session")))
+        let server = match block.field("socket").filter(|s| !s.is_empty()) {
+            Some(socket) => format!("-S {}", quoted(socket)),
+            None => format!("-L {}", quoted(&self.socket)),
+        };
+        format!("tmux {server} attach -t {}", quoted(shown(block.field("session"))))
     }
 
     /// The session this process is running in, given what tmux put in `TMUX`.

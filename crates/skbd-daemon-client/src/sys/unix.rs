@@ -1,9 +1,10 @@
-//! A Unix socket in the store.
+//! A Unix socket in the store, which only its own user may reach.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -15,8 +16,8 @@ use anyhow::{Context, Result, bail};
 const SOCKET_PATH_MAX: usize = 103;
 
 /// Where a store's daemon listens. A store deep in a temporary directory has
-/// a path too long for a socket, so that one listens in `/tmp` under a name
-/// made from the store's path.
+/// a path too long for a socket, so that one listens in this user's own
+/// directory under `/tmp`, under a name made from the store's path.
 pub fn socket_path(store: &Path) -> PathBuf {
     let plain = store.join("daemon.sock");
     if plain.as_os_str().len() <= SOCKET_PATH_MAX {
@@ -24,7 +25,52 @@ pub fn socket_path(store: &Path) -> PathBuf {
     }
     let mut hasher = DefaultHasher::new();
     store.hash(&mut hasher);
-    PathBuf::from(format!("/tmp/skbd-{:016x}.sock", hasher.finish()))
+    own_dir().join(format!("{:016x}.sock", hasher.finish()))
+}
+
+fn uid() -> u32 {
+    // SAFETY: `getuid` takes nothing and cannot fail.
+    unsafe { libc::getuid() }
+}
+
+/// The directory that holds the sockets of stores with long paths.
+fn own_dir() -> PathBuf {
+    PathBuf::from(format!("/tmp/skbd-{}", uid()))
+}
+
+/// Refuse a socket in `/tmp` whose directory someone else made or can write to.
+/// Anyone can make a directory there under this user's name before this user does.
+fn trusted(socket: &Path) -> io::Result<()> {
+    let dir = own_dir();
+    if socket.parent() != Some(&dir) {
+        return Ok(());
+    }
+    let meta = std::fs::symlink_metadata(&dir)?;
+    if meta.is_dir() && meta.uid() == uid() && meta.mode() & 0o077 == 0 {
+        return Ok(());
+    }
+    Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{} is not this user's alone", dir.display())))
+}
+
+/// Whether the other end of a connection is this user.
+fn same_user(stream: &UnixStream) -> bool {
+    #[cfg(target_os = "linux")]
+    let peer = {
+        let mut cred = libc::ucred { pid: 0, uid: u32::MAX, gid: 0 };
+        let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        // SAFETY: `cred` and `len` describe one `ucred`, which is what `SO_PEERCRED` writes.
+        let got = unsafe {
+            libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &mut len)
+        };
+        (got == 0).then_some(cred.uid)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let peer = {
+        let (mut user, mut group) = (u32::MAX, 0);
+        // SAFETY: both pointers are to live integers of the types `getpeereid` writes.
+        (unsafe { libc::getpeereid(stream.as_raw_fd(), &mut user, &mut group) } == 0).then_some(user)
+    };
+    peer == Some(uid())
 }
 
 /// One connection between a client and the daemon.
@@ -61,9 +107,9 @@ impl Write for Stream {
 pub struct Listener(UnixListener);
 
 impl Listener {
-    /// Each connection as it is made.
+    /// Each connection as it is made. One from another user is dropped unanswered.
     pub fn incoming(&self) -> impl Iterator<Item = io::Result<Stream>> + '_ {
-        self.0.incoming().map(|stream| stream.map(Stream))
+        self.0.incoming().filter(|stream| stream.as_ref().map_or(true, same_user)).map(|stream| stream.map(Stream))
     }
 }
 
@@ -82,12 +128,20 @@ impl FromRawFd for Listener {
 
 /// Connect to a store's daemon.
 pub fn connect(store: &Path) -> io::Result<Stream> {
-    UnixStream::connect(socket_path(store)).map(Stream)
+    let socket = socket_path(store);
+    trusted(&socket)?;
+    UnixStream::connect(socket).map(Stream)
 }
 
 /// Listen for a store. `answering` says whether a daemon already does.
 pub fn bind(store: &Path, answering: impl FnOnce() -> bool) -> Result<Listener> {
     let socket = socket_path(store);
+    if socket.parent() == Some(&own_dir()) {
+        match std::fs::DirBuilder::new().mode(0o700).create(own_dir()) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error.into()),
+            _ => trusted(&socket)?,
+        }
+    }
     if socket.exists() {
         if answering() {
             bail!("a daemon is already running for {}", store.display());
@@ -95,7 +149,10 @@ pub fn bind(store: &Path, answering: impl FnOnce() -> bool) -> Result<Listener> 
         // Left by a daemon that did not get to clean up.
         std::fs::remove_file(&socket)?;
     }
-    UnixListener::bind(&socket).map(Listener).with_context(|| format!("could not listen on {}", socket.display()))
+    let listener = UnixListener::bind(&socket).with_context(|| format!("could not listen on {}", socket.display()))?;
+    // The socket runs programs as its user, so no other user may open it.
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+    Ok(Listener(listener))
 }
 
 /// Leave nothing behind for the next daemon to find where this one listened.
@@ -119,11 +176,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_deep_store_listens_in_tmp() {
+    fn a_deep_store_listens_in_this_users_own_directory() {
         assert_eq!(socket_path(Path::new("/s")), PathBuf::from("/s/daemon.sock"));
         let deep = PathBuf::from(format!("/{}", "x".repeat(120)));
         let path = socket_path(&deep);
-        assert!(path.starts_with("/tmp") && path.as_os_str().len() <= SOCKET_PATH_MAX);
+        assert!(path.starts_with(own_dir()) && path.as_os_str().len() <= SOCKET_PATH_MAX);
         assert_eq!(path, socket_path(&deep));
+    }
+
+    #[test]
+    fn the_socket_is_its_users_alone() {
+        let short = tempfile::Builder::new().prefix("sk").tempdir_in("/tmp").unwrap();
+        let listener = bind(short.path(), || false).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().mode() & 0o777;
+        assert_eq!(mode(&socket_path(short.path())), 0o600);
+
+        // This user's own connection is served.
+        let _client = connect(short.path()).unwrap();
+        assert!(listener.incoming().next().unwrap().is_ok());
+
+        // A store with a long path listens in a directory nobody else can enter.
+        let deep = short.path().join("d".repeat(110));
+        std::fs::create_dir(&deep).unwrap();
+        let _deep = bind(&deep, || false).unwrap();
+        assert_eq!((mode(&own_dir()), mode(&socket_path(&deep))), (0o700, 0o600));
+        unlisten(&deep);
     }
 }

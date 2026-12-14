@@ -443,7 +443,12 @@ fn wait_until(limit: Duration, done: impl Fn() -> bool) -> bool {
 /// Start a daemon for a store, detached from this process, and wait for it to answer.
 pub fn start(store: &Path) -> Result<()> {
     std::fs::create_dir_all(store)?;
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(log_path(store))?;
+    let mut private = std::fs::OpenOptions::new();
+    private.create(true).append(true);
+    // The log names what the daemon runs, so a new one is its user's alone.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut private, 0o600);
+    let log = private.open(log_path(store))?;
     let bin = skbd_bin();
     let mut command =
         sys::daemon_command(store, &bin).with_context(|| format!("could not start {} daemon", bin.display()))?;
