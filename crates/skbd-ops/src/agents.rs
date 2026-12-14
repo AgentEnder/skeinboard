@@ -519,7 +519,11 @@ When you need a decision from the person you work for, ask with `skbd ask-user`.
 - One question: `skbd ask-user "Which base should this go on?" --option "master: the default" --option "release: ships sooner"`. Add `--multi` when more than one choice may be picked. With no `--option` they type the answer.
 - Several questions: write `{"questions": [{"question": "...", "header": "...", "multiSelect": false, "options": [{"label": "...", "description": "..."}]}]}` to a file and run `skbd ask-user --json <file>`.
 
-The command waits for the answer, up to `--wait` (4h), so run it in the background and end your turn. Its first line is `skbd ask-user: status=answered`, `status=cancelled` or `status=timeout`, and each question follows with its answer. They can always type an answer in place of a choice. Use this in place of any question tool of your own and in place of asking in plain text. Ask only what you cannot settle from the task, the code or a sensible default."#;
+The command waits for the answer, up to `--wait` (4h), so run it in the background and end your turn. Its first line is `skbd ask-user: status=answered`, `status=cancelled` or `status=timeout`, and each question follows with its answer. After a timeout the question stays up, and a later answer reaches you as a message. They can always type an answer in place of a choice. Use this in place of any question tool of your own and in place of asking in plain text. Ask only what you cannot settle from the task, the code or a sensible default.
+
+When you have written something another person will read, such as a PR body, a reply to a review, a comment on a ticket or a message, show it to the person you work for before it goes anywhere. Write it to a file and run `skbd preview <file> --title "Reply to the review on owner/repo#12" --on-accept "post it"`. The board opens the draft in a window where they note on lines and edit the text in place.
+
+The command waits for their decision, up to `--wait` (4h), so run it in the background and end your turn. Its first line is the outcome. `skbd preview: status=approved` lets you do what `--on-accept` named, after you read their notes and take their edits. `status=changes` means revise and show it again. `status=rejected`, `status=cancelled` and `status=timeout` are not approval, so send nothing. Do not paste a draft into your final message in place of this."#;
 
 fn session_parts(session: &AgentSession) -> (&str, &str, &str) {
     (
@@ -802,6 +806,9 @@ pub struct Spawn {
     pub focus: bool,
     /// Start a fresh agent beside a live one.
     pub force: bool,
+    /// What a fresh agent beside a live one is there for, such as `review`. Its tab and its
+    /// name on the record are the task's id with this after it.
+    pub role: Option<String>,
     pub dry_run: bool,
     /// An agent that comes back in its session is told `say` as it stands, with no brief
     /// around it, because the session already holds the task.
@@ -1116,6 +1123,16 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
         });
     }
 
+    // An agent started beside a live one for a role is named for it, so two tabs of a task tell apart.
+    let beside = args.force && statuses.iter().any(Option::is_some);
+    let role: String = filled(&args.role)
+        .filter(|_| beside)
+        .map(|role| role.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect())
+        .unwrap_or_default();
+    let role = role.trim_matches('-');
+    let named = if role.is_empty() { id.clone() } else { format!("{id}-{role}") };
+    let label = named.as_str();
+
     // With every agent gone, the lead comes back in its own session and is told the job there.
     let session = session_to_resume(&task, action, args.force)?;
     if session.is_some() && prompt.contains('\n') {
@@ -1141,7 +1158,7 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
                 label,
                 cwd: &cwd,
                 prompt: Some(&prompt),
-                name: &id,
+                name: label,
                 agent: Some(&agent),
                 resume: None,
             })?
@@ -1161,9 +1178,9 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
     } else {
         let lead = task.front.lead_mut();
         lead.mux = Some(block);
-        if let Some(session) = &session {
-            lead.session = Some(session.clone());
-        }
+        // A fresh agent has a session of its own, which is found once it is born.
+        // Keeping the last agent's would have the record name a session nobody is in.
+        lead.session = session.clone();
         name_after(lead, spawned.agent.as_deref());
     }
     claim(&mut task.front, &[], action == "ask");
@@ -1356,6 +1373,12 @@ pub enum Adopted {
     LetGo {
         id: String,
     },
+    /// The task holds the session this ran in, which has no terminal the board can reach.
+    Linked {
+        id: String,
+        status: String,
+        kind: String,
+    },
     /// The task follows the agent in this terminal. `live` is the agent's status, or `None` when it is gone.
     Followed {
         id: String,
@@ -1393,7 +1416,11 @@ pub fn adopt(ops: &Ops, args: &Adopt) -> Result<Adopted> {
         ops.save(&mut task)?;
         return Ok(Adopted::LetGo { id });
     }
-    let block = ops.mux.here(args.driver.as_deref())?;
+    let block = match ops.mux.here(args.driver.as_deref()) {
+        // An agent in no terminal the board knows is still an agent on the task.
+        Err(mux::Error::NotInTerminal) if agents::here().is_some() => return link_session(ops, task),
+        found => found?,
+    };
     // A terminal the task already lists keeps its place. Any other becomes the lead's.
     let tied = |agent: &Agent| agent.mux.as_ref().is_some_and(|had| mux::same_agent(had, &block));
     let at = task.front.agents.iter().position(tied).unwrap_or(0);
@@ -1440,6 +1467,36 @@ pub fn adopt(ops: &Ops, args: &Adopt) -> Result<Adopted> {
         ops.did(format!("{} let go of this agent", other.id));
     }
     Ok(Adopted::Followed { id, status: task.front.status, at: where_of(ops, &next)?, live: ops.status_of(Some(&next)) })
+}
+
+/// Tie the session this runs in to a task, with no terminal. The board shows
+/// the agent as gone and can resume it. A session the task already lists keeps
+/// its place, a lead with no terminal gives its place up, and beside a lead
+/// that has a terminal the session is one more agent.
+fn link_session(ops: &Ops, mut task: Task) -> Result<Adopted> {
+    let Some(session) = agents::here() else { bail!("no agent session runs here") };
+    let kind = session.kind.clone().unwrap_or_default();
+    let agents = &mut task.front.agents;
+    let listed = agents.iter().position(|agent| agent.session.as_ref().is_some_and(|had| had.id == session.id));
+    let at = match listed {
+        Some(at) => at,
+        None if agents.first().is_some_and(|lead| lead.mux.is_some()) => {
+            agents.push(Agent { name: Some(kind.clone()), ..Agent::default() });
+            agents.len() - 1
+        }
+        None => {
+            if agents.is_empty() {
+                agents.push(Agent::default());
+            }
+            0
+        }
+    };
+    agents[at].session = Some(session);
+    if !store::is_terminal(&task.front.status) {
+        claim(&mut task.front, &[], false);
+    }
+    ops.save(&mut task)?;
+    Ok(Adopted::Linked { id: task.id, status: task.front.status, kind })
 }
 
 /// One multiplexer the board can host agents in.
@@ -1617,6 +1674,11 @@ const TELL_MAX: usize = 4000;
 
 /// The task whose agent runs in the terminal this was called from.
 pub fn task_here(ops: &Ops) -> Option<String> {
+    // A built-in terminal is known by its id alone, whatever else its block on the record holds.
+    let term = std::env::var(mux::builtin::TERM_VAR).ok().filter(|term| !term.is_empty());
+    if let Some(task) = term.and_then(|term| crate::asks::task_of_term(&ops.store, &term)) {
+        return Some(task);
+    }
     let here = ops.mux.here(None).ok()?;
     let holds = |front: &Front| front.blocks().any(|block| mux::same_agent(block, &here));
     ops.store.list(false).into_iter().find(|rec| rec.front.as_ref().is_some_and(holds)).map(|rec| rec.id)
@@ -1776,7 +1838,7 @@ pub fn let_go(ops: &Ops, id: &str, agent: Option<&str>) -> Result<Changed> {
     let args =
         Adopt { target: Some(id.to_string()), clear: true, agent: agent.map(str::to_string), ..Adopt::default() };
     match adopt(ops, &args)? {
-        Adopted::LetGo { id } | Adopted::Followed { id, .. } => Ok(Changed { id }),
+        Adopted::LetGo { id } | Adopted::Linked { id, .. } | Adopted::Followed { id, .. } => Ok(Changed { id }),
     }
 }
 

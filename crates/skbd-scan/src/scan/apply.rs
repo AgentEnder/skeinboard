@@ -263,7 +263,7 @@ fn for_task(env: &Env, refs: &[Ref], skip: &dyn Fn(&str) -> bool, notes: &mut Ve
         }
         match super::asking(env, plugin.as_mut(), "refetch", |p| p.for_task(refs)) {
             Ok(mut found) => {
-                let said: Vec<String> = found.notes.drain(..).collect();
+                let said: Vec<String> = std::mem::take(&mut found.notes);
                 if !said.is_empty() {
                     notes.push(format!("{name} {}", said.join(", ")));
                 }

@@ -21,8 +21,19 @@ pub enum From {
     /// The agent on another task.
     Peer(String),
     You,
-    /// What the task's agent ended a turn with, read from its session.
-    Reply,
+    /// What an agent ended a turn with, read from its session: the agent as a
+    /// record names it and as a person does, and the session's name when it has one.
+    Reply {
+        kind: String,
+        title: String,
+        session: Option<String>,
+    },
+    /// A review or a comment somebody left on the task's PR, issue or ticket, and its page.
+    Feedback {
+        author: String,
+        kind: String,
+        url: Option<String>,
+    },
     /// A question the agent asked and what you answered.
     Asked,
     /// A draft the agent showed and what you decided.
@@ -102,20 +113,31 @@ pub fn last_at(entries: &[Entry]) -> Option<&str> {
     entries.iter().filter_map(|entry| entry.at.as_deref()).max()
 }
 
+/// How the store ends the reason it gives for a draft whose checks passed.
+const MARK_READY: &str = "mark it ready for review";
+
+/// Whether everything a task waits on you for is a reminder that can keep:
+/// a draft with green checks is yours to mark ready, and nothing is stuck until you do.
+pub fn nudge(reasons: &[String]) -> bool {
+    !reasons.is_empty() && reasons.iter().all(|reason| reason.ends_with(MARK_READY))
+}
+
 /// Where a thread sits in the inbox, lowest first: what waits on an answer
-/// from you, then your move, then what you have not read, then the rest by lane.
-pub fn rank(lane: &str, asking: bool, showing: bool, unread: bool) -> u8 {
+/// from you, then your move, then what you have not read, then your move that
+/// is only a reminder, then the rest by lane.
+pub fn rank(lane: &str, asking: bool, showing: bool, unread: bool, nudge: bool) -> u8 {
     match (asking, showing, lane, unread) {
         (true, ..) => 0,
         (_, true, ..) => 1,
-        (_, _, "mine", _) => 2,
-        (_, _, "done", true) => 8,
-        (_, _, "done", false) => 9,
+        (_, _, "mine", _) if !nudge => 2,
+        (_, _, "done", true) => 9,
+        (_, _, "done", false) => 10,
         (.., true) => 3,
-        (_, _, "ready", _) => 4,
-        (_, _, "active", _) => 5,
-        (_, _, "review", _) => 6,
-        _ => 7,
+        (_, _, "mine", _) => 4,
+        (_, _, "ready", _) => 5,
+        (_, _, "active", _) => 6,
+        (_, _, "review", _) => 7,
+        _ => 8,
     }
 }
 
@@ -151,17 +173,26 @@ mod tests {
     #[test]
     fn what_waits_on_you_comes_first() {
         let order = [
-            rank("active", true, false, false),
-            rank("review", false, true, false),
-            rank("mine", false, false, false),
-            rank("active", false, false, true),
-            rank("ready", false, false, false),
-            rank("active", false, false, false),
-            rank("review", false, false, false),
-            rank("todo", false, false, false),
-            rank("done", false, false, true),
-            rank("done", false, false, false),
+            rank("active", true, false, false, false),
+            rank("review", false, true, false, false),
+            rank("mine", false, false, false, false),
+            rank("active", false, false, true, false),
+            rank("mine", false, false, false, true),
+            rank("ready", false, false, false, false),
+            rank("active", false, false, false, false),
+            rank("review", false, false, false, false),
+            rank("todo", false, false, false, false),
+            rank("done", false, false, true, false),
+            rank("done", false, false, false, false),
         ];
         assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+    }
+
+    #[test]
+    fn a_green_draft_alone_is_a_reminder() {
+        let draft = "o/r#7 is a draft with green CI: mark it ready for review".to_string();
+        assert!(nudge(std::slice::from_ref(&draft)));
+        assert!(!nudge(&[draft, "o/r#7 review found changes needed".to_string()]));
+        assert!(!nudge(&[]));
     }
 }

@@ -50,6 +50,10 @@ fn pr_changes(was: &Ref, now: &Ref, out: &mut Vec<(String, Option<String>)>) {
         say(format!("new commits on {who}"));
     }
     if was.ci != now.ci {
+        // Leaving the wait is said too, or the wait would read as the latest word on the PR.
+        if was.ci.as_deref() == Some("approval") && now.ci.as_deref() == Some("pending") {
+            say(format!("CI on {who} was approved and is running"));
+        }
         match now.ci.as_deref() {
             Some("failing") => say(format!("CI failed on {who}")),
             Some("passing") => say(format!("CI passed on {who}")),
@@ -163,6 +167,12 @@ mod tests {
         let red = front(json!({ "state": "draft", "ci": "failing", "lastCommitAt": "a" }), json!({}));
         assert_eq!(said(&draft, &red), ["CI failed on o/r#7"]);
         assert_eq!(changes(Some(&draft), &red)[0].1.as_deref(), Some("https://github.com/o/r/pull/7"));
+
+        // CI that leaves its wait for an approval says so, and one that goes on to an end says the end.
+        let held = front(json!({ "state": "draft", "ci": "approval", "lastCommitAt": "a" }), json!({}));
+        assert_eq!(said(&draft, &held), ["CI on o/r#7 waits for a maintainer's approval"]);
+        assert_eq!(said(&held, &draft), ["CI on o/r#7 was approved and is running"]);
+        assert_eq!(said(&held, &red), ["CI failed on o/r#7"]);
 
         let pushed =
             front(json!({ "state": "open", "ci": "passing", "lastCommitAt": "b", "openThreads": 2 }), json!({}));

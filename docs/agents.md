@@ -48,12 +48,13 @@ The agent gets what you typed, then the task's tickets, issues, PRs and notes. W
 
 The menu item changes with the state of the task's agent.
 
-| Item                       | Shown when                      | What happens                                                             |
-| -------------------------- | ------------------------------- | ------------------------------------------------------------------------ |
-| **launch an agent…**       | the task has no agent           | a new agent starts on what you typed                                     |
-| **tell its agent…**        | the task's agent is alive       | the live agent is told what you typed, and no second one starts          |
-| **tell its agent…**        | the task's agent has stopped    | the agent is resumed in its own session and told what you typed          |
-| **hand to a fresh agent…** | the task has an agent on record | a new agent starts on what you typed, and the old one keeps its terminal |
+| Item                       | Shown when                      | What happens                                                                                   |
+| -------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **launch an agent…**       | the task has no agent           | a new agent starts on what you typed                                                           |
+| **tell its agent…**        | the task's agent is alive       | the live agent is told what you typed, and no second one starts                                |
+| **tell its agent…**        | the task's agent has stopped    | the agent is resumed in its own session and told what you typed                                |
+| **hand to a fresh agent…** | the task has an agent on record | a new agent starts on what you typed, and the old one keeps its terminal                       |
+| **add another agent…**     | the task has a live agent       | a second agent of the kind you pick starts beside the live one, named for the role you give it |
 
 The details have **launch…** or **tell it…** beside **agents**.
 
@@ -115,6 +116,8 @@ An agent's state is read live from the multiplexer each time it is shown. It is 
 | `blocked` | the agent stopped to ask you something |
 | `idle`    | the agent is quiet                     |
 | `gone`    | the tab or session no longer exists    |
+
+An agent that says it is working in a built-in terminal that has shown nothing new for five minutes is marked `idle`. A working agent redraws its terminal every second, so a still one has stopped without saying so. An agent that is `blocked` stays blocked.
 
 A task with several agents reads as one. It is working while any agent is working. With none working, it is blocked while any agent is blocked. Otherwise every agent has stopped.
 
@@ -410,7 +413,11 @@ A: release
 A (typed): but rebase onto master before merging
 ```
 
-The first line is `status=cancelled` when you dismissed the question and `status=timeout` when nobody answered within `--wait`. The question is one JSON file in `<store>/asks` until it is answered. Only an agent on a task can ask this way.
+The first line is `status=cancelled` when you dismissed the question and `status=timeout` when nobody answered within `--wait`. The question is one JSON file in `<store>/asks` until it is answered.
+
+A question outlives its command. When the wait runs out, or the agent stops the command, the question stays on the board. Answer it then and the board sends the answers to that agent as a message, or to the task's lead when that agent's terminal is gone. With no agent left to reach, the answers stay in the task's notes.
+
+A draft shown with `skbd preview` outlives its command the same way, and a later decision reaches the agent as a message. Only an agent on a task can ask this way.
 
 ### Claude's own question tool is turned away
 
@@ -424,9 +431,9 @@ An agent that has written something for another person to read can put it in fro
 skbd preview /tmp/pr-body.md --title "PR body for owner/repo#12" --on-accept "post it as you"
 ```
 
-The board plays its alert, sends a notification and shows **✎ 1 draft to read** in the header. Press it to open the draft. The text is shown with the draft's line numbers.
+The board plays its alert, sends a notification and shows **✎ 1 draft to read** in the header. Press it to open the draft. The text opens in an editor with line numbers.
 
-You can edit the text in place. An edit is a suggestion and does not change the agent's file. What you delete stays, struck through in red, and what you type is underlined in green. Each edited line shows **× put back** beneath it, which returns the line to what the agent wrote.
+You can edit the text in place. An edit is a suggestion and does not change the agent's file. A line you changed is tinted green, and a line a note points at is tinted too. Each edit is listed under the text with **× put back**, which returns its lines to what the agent wrote.
 
 | To                            | Do this                                                                              |
 | ----------------------------- | ------------------------------------------------------------------------------------ |
@@ -522,10 +529,11 @@ skbd spawn t-owner-repo-123 --dry-run
 | `--say=<text>`          | what to tell the agent. `ask` and `start` are only these words, and `work` adds them to its brief |
 | `--focus`               | bring the agent to the front once it has the job                                                  |
 | `--force`               | open a new agent even when the task has a live one                                                |
+| `--role <name>`         | with `--force` beside a live agent, name the new agent and its tab `<id>-<name>`                  |
 | `--resume`              | reopen the task's lead agent in the session it had                                                |
 | `--dry-run`             | say what would happen and do nothing                                                              |
 
-`--force` is what **hand to a fresh agent…** does. `--resume` on a task whose lead agent is still live is refused. `skbd config set agent codex` changes the `agent` setting.
+`--force` is what **hand to a fresh agent…** does. **add another agent…** passes `--force`, `--agent` and `--role` together. `--resume` on a task whose lead agent is still live is refused. `skbd config set agent codex` changes the `agent` setting.
 
 ### Find and focus
 
@@ -550,6 +558,8 @@ The board has no way to tie a terminal you opened yourself to a task. Run `adopt
 skbd adopt 123
 skbd adopt https://github.com/owner/repo/pull/130
 ```
+
+Run by an agent in a terminal the board does not know, such as a plain terminal window, `adopt` links the agent's session to the task with no terminal. The board shows that agent as gone, and **resume** brings it back in one of the board's terminals. Beside a lead that has a terminal, the session is listed as one more agent.
 
 `adopt` reads which pane it is in from the environment the multiplexer sets and writes that to the task. It starts nothing. The task is marked `running`, unless its status is terminal. Run by an agent, it also records the agent's session, so the agent can be resumed later.
 

@@ -73,7 +73,7 @@ pub enum Outcome {
     Answered(Box<Ask>),
     /// The board dismissed the question without an answer.
     Cancelled,
-    /// Nobody answered in time. The question is taken down.
+    /// Nobody answered in time. The question stays up, and a later answer goes to the agent as a message.
     TimedOut,
 }
 
@@ -177,18 +177,20 @@ pub fn wait(store_dir: &Path, id: &str, limit: Duration) -> Outcome {
             _ => {}
         }
         if began.elapsed() >= limit {
-            discard(store_dir, id);
             return Outcome::TimedOut;
         }
         std::thread::sleep(Duration::from_millis(400));
     }
 }
 
+/// What an agent whose wait ran out is told about the question it left behind.
+const LATER: &str = "The question stays on the board. An answer given later is sent to you as a message.";
+
 /// What the agent is told. The first line is the outcome, and each question follows with its answer.
 pub fn report(outcome: &Outcome) -> String {
     let ask = match outcome {
         Outcome::Cancelled => return "skbd ask-user: status=cancelled".to_string(),
-        Outcome::TimedOut => return "skbd ask-user: status=timeout".to_string(),
+        Outcome::TimedOut => return format!("skbd ask-user: status=timeout\n{LATER}"),
         Outcome::Answered(ask) => ask,
     };
     let mut out = vec!["skbd ask-user: status=answered".to_string()];
@@ -305,7 +307,10 @@ mod tests {
     fn a_question_nobody_answers_times_out_or_is_cancelled() {
         let tmp = tempfile::tempdir().unwrap();
         let ask = put(tmp.path(), "t-1", None, questions()).unwrap();
-        assert_eq!(report(&wait(tmp.path(), &ask.id, Duration::ZERO)), "skbd ask-user: status=timeout");
+        let late = report(&wait(tmp.path(), &ask.id, Duration::ZERO));
+        assert_eq!(late.lines().next(), Some("skbd ask-user: status=timeout"));
+        assert_eq!(waiting(tmp.path()).len(), 1, "the question outlives the wait, so it can still be answered");
+        discard(tmp.path(), &ask.id);
         assert_eq!(report(&wait(tmp.path(), &ask.id, Duration::from_secs(5))), "skbd ask-user: status=cancelled");
         assert!(put(tmp.path(), "t-1", None, vec![Question::default()]).is_err());
     }

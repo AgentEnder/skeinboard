@@ -48,9 +48,15 @@ pub struct Preview {
     /// The task of the agent that asked, when it runs in one of the board's agents.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
+    /// The built-in terminal that agent runs in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub term: Option<String>,
     pub title: String,
     /// The draft's file name, which the notes are reported against.
     pub file: String,
+    /// Where the draft is on disk.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     /// What approving lets the agent do, in the agent's words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on_accept: Option<String>,
@@ -131,6 +137,8 @@ pub fn ask(ops: &Ops, source: &Path, title: Option<&str>, on_accept: Option<&str
     let preview = Preview {
         id: format!("p-{stamp}-{}", std::process::id()),
         task: crate::agents::task_here(ops),
+        term: std::env::var(skbd_agents::mux::builtin::TERM_VAR).ok().filter(|term| !term.is_empty()),
+        from: std::fs::canonicalize(source).ok().map(|path| path.to_string_lossy().into_owned()),
         title: title.map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&file).to_string(),
         file,
         on_accept: on_accept.map(str::trim).filter(|t| !t.is_empty()).map(str::to_string),
@@ -165,6 +173,7 @@ pub fn discard(store_dir: &Path, id: &str) {
 }
 
 /// Wait for the verdict on a preview, and take the preview down once it is known.
+/// A preview nobody decided on in time stays up, and a later verdict goes to the agent as a message.
 pub fn wait(store_dir: &Path, id: &str, limit: Duration) -> Outcome {
     let began = Instant::now();
     loop {
@@ -177,11 +186,20 @@ pub fn wait(store_dir: &Path, id: &str, limit: Duration) -> Outcome {
             _ => {}
         }
         if began.elapsed() >= limit {
-            discard(store_dir, id);
             return Outcome::TimedOut;
         }
         std::thread::sleep(Duration::from_millis(250));
     }
+}
+
+/// What an agent whose wait ran out is told about the draft it left behind.
+const LATER: &str = "The draft stays on the board. A decision made later is sent to you as a message.";
+
+/// Leave the draft with every edit made beside the draft, which is not touched.
+pub fn leave_suggested(told: &Preview, draft: &str) -> Option<PathBuf> {
+    let text = told.suggested.as_ref()?;
+    let beside = PathBuf::from(format!("{draft}.suggested"));
+    std::fs::write(&beside, text).ok().map(|()| beside)
 }
 
 /// What the agent is told. The first line is the outcome. Each note follows
@@ -190,7 +208,7 @@ pub fn wait(store_dir: &Path, id: &str, limit: Duration) -> Outcome {
 pub fn report(outcome: &Outcome, applied: Option<&Path>) -> String {
     let preview = match outcome {
         Outcome::Cancelled => return "skbd preview: status=cancelled".to_string(),
-        Outcome::TimedOut => return "skbd preview: status=timeout".to_string(),
+        Outcome::TimedOut => return format!("skbd preview: status=timeout\n{LATER}"),
         Outcome::Answered(preview) => preview,
     };
     let verdict = preview.verdict.as_deref().unwrap_or_default();
@@ -284,7 +302,10 @@ mod tests {
     fn a_preview_that_is_discarded_or_left_too_long_says_so() {
         let tmp = tempfile::tempdir().unwrap();
         asked(tmp.path());
-        assert_eq!(report(&wait(tmp.path(), "p-1", Duration::ZERO), None), "skbd preview: status=timeout");
+        let late = report(&wait(tmp.path(), "p-1", Duration::ZERO), None);
+        assert_eq!(late.lines().next(), Some("skbd preview: status=timeout"));
+        assert_eq!(waiting(tmp.path()).len(), 1, "the draft outlives the wait, so it can still be decided on");
+        discard(tmp.path(), "p-1");
         assert_eq!(report(&wait(tmp.path(), "p-1", Duration::from_secs(5)), None), "skbd preview: status=cancelled");
         assert!(answer(tmp.path(), "p-1", "approved", Answer::default()).is_err());
     }

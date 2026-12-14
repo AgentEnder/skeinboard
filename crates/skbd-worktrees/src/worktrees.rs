@@ -424,6 +424,17 @@ impl Plan {
     }
 }
 
+/// Give a branch with no upstream the branch of its own name on `origin`. That
+/// branch need not exist yet: the first `git push` makes it, and until then
+/// git reports the upstream as gone.
+fn track_own(checkout: &Path, branch: &str) {
+    if try_git(checkout, &["config", "--get", &format!("branch.{branch}.merge")]).is_ok() {
+        return;
+    }
+    let _ = try_git(checkout, &["config", &format!("branch.{branch}.remote"), "origin"]);
+    let _ = try_git(checkout, &["config", &format!("branch.{branch}.merge"), &format!("refs/heads/{branch}")]);
+}
+
 /// Fetch what a new worktree needs and return the arguments of the
 /// `git worktree add` that makes it, or the problem.
 ///
@@ -443,7 +454,10 @@ fn add_args(plan: &Plan, pinned: Option<&str>) -> Result<Vec<String>> {
         Target::Cut { branch } => {
             let base = base_of_pinned(checkout, pinned);
             fetch(base.strip_prefix("origin/").unwrap_or(&base))?;
-            words(&["-b", branch, &at, &base])
+            // A branch cut from the default branch is not that branch's. Tracking it would
+            // read every commit as unpushed, and send a bare `git push` to the default branch.
+            // [`track_own`] names its upstream once it is made.
+            words(&["--no-track", "-b", branch, &at, &base])
         }
         Target::Track { branch } => {
             let remote = fetch_branch(checkout, branch)?;
@@ -503,6 +517,9 @@ pub fn ensure_pinned(plan: &Plan, pinned: Option<&str>) -> Result<Provision> {
     let mut add = vec!["worktree", "add"];
     add.extend(args.iter().map(String::as_str));
     try_git(checkout, &add).map_err(Error::WorktreeAdd)?;
+    if let Target::Cut { branch } = &plan.target {
+        track_own(checkout, branch);
+    }
 
     // A fresh worktree has no node_modules, so nothing in it can run. The
     // checkout's are linked in, which saves installing a second copy. A
@@ -717,7 +734,7 @@ pub fn cleanup_in(repos: &Repos, rec: &Record, dry_run: bool, tree: Option<&Tree
     // `-d` only deletes a branch git can see is merged. A squash merge is not
     // visible that way, so a branch whose PR GitHub reports merged is deleted
     // outright. Anything else that `-d` refuses is kept.
-    let branch = front.branch.as_deref().filter(|b| !b.is_empty()).map(|branch| {
+    let branch = front.branch.as_deref().filter(|b| is_branch(b)).map(|branch| {
         let merged = front.prs().any(|r| r.state_is("merged"));
         let deleted = try_git(&checkout, &["branch", "-d", branch]).is_ok()
             || (merged && try_git(&checkout, &["branch", "-D", branch]).is_ok());
@@ -813,16 +830,14 @@ pub fn local_work(dir: &Path, pushes: bool, on_pr: &[String]) -> Option<String> 
         return None;
     }
     let ahead = status.split('\n').find(|l| l.starts_with("# branch.ab ")).map(ahead_of);
-    match ahead {
-        Some(0) => return None,
-        Some(_) => {}
-        None => {
-            // No upstream, so it is unpushed when no remote branch holds the commit.
-            let held = try_git(dir, &["branch", "-r", "--contains", "HEAD"]);
-            if !held.is_ok_and(|out| out.is_empty()) {
-                return None;
-            }
-        }
+    if ahead == Some(0) {
+        return None;
+    }
+    // A worktree cut from the default branch tracks that branch, and is ahead of
+    // it for as long as it lives. So the commit is pushed when any remote branch holds it.
+    let held = try_git(dir, &["branch", "-r", "--contains", "HEAD"]);
+    if !held.is_ok_and(|out| out.is_empty()) {
+        return None;
     }
     // The remote refs here go stale when another tool pushes, so the PR has the last word.
     let at = try_git(dir, &["log", "-1", "--format=%cI"]).ok().and_then(|head| instant(&head));
@@ -850,12 +865,50 @@ pub struct Ask {
     pub dir: String,
     pub pushes: bool,
     pub on_pr: Vec<String>,
+    /// Each open PR of the task: its ref, its branch and the time of its last commit.
+    pub heads: Vec<Head>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-struct Seen {
+/// An open PR a worktree may be checked out on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Head {
+    pub pr: String,
+    pub branch: String,
+    pub last_commit_at: String,
+}
+
+/// What one look at a worktree found.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Seen {
     at: i64,
-    why: Option<String>,
+    /// The work in it that is on no remote.
+    pub why: Option<String>,
+    /// The PR whose newest commit it lacks, and the time of that commit.
+    pub behind: Option<(String, String)>,
+}
+
+/// The PR in `heads` that `dir` is checked out on and has fallen behind.
+///
+/// GitHub gives the time of the PR's last commit. A worktree whose branch has
+/// no commit made then lacks that commit, unless its own head is on no remote:
+/// then the branch was rewritten here and waits to be pushed. A head made
+/// after that commit is the newer one, and the record is what lags: a rebase
+/// pushed from here reads so until the next refetch.
+pub fn behind(dir: &Path, heads: &[Head]) -> Option<(String, String)> {
+    if heads.is_empty() || dir.as_os_str().is_empty() || !dir.exists() {
+        return None;
+    }
+    let branch = try_git(dir, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
+    let head = heads.iter().find(|head| head.branch == branch.trim())?;
+    let newest = instant(&head.last_commit_at)?;
+    let made = try_git(dir, &["log", "-n", "500", "--format=%cI"]).ok()?;
+    let head_made = made.lines().next().and_then(instant)?;
+    if head_made > newest || made.lines().any(|at| instant(at) == Some(newest)) {
+        return None;
+    }
+    let pushed = try_git(dir, &["branch", "-r", "--contains", "HEAD"]).is_ok_and(|out| !out.trim().is_empty());
+    pushed.then(|| (head.pr.clone(), head.last_commit_at.clone()))
 }
 
 /// `local_work` for many worktrees, remembered for a minute. The board is drawn
@@ -864,8 +917,33 @@ pub fn local_work_of(store: &Store, asks: &[Ask]) -> HashMap<String, Option<Stri
     local_work_of_at(store, asks, chrono::Utc::now().timestamp_millis())
 }
 
+/// Forget what was remembered of a worktree, so the next look reads it again.
+pub fn forget(store_dir: &Path, dir: &str) {
+    let file = store_dir.join("cache").join("worktrees.json");
+    let Some(mut cache) =
+        std::fs::read_to_string(&file).ok().and_then(|text| serde_json::from_str::<Map<String, Value>>(&text).ok())
+    else {
+        return;
+    };
+    let before = cache.len();
+    cache.retain(|key, _| key.split('|').next() != Some(dir));
+    if cache.len() != before {
+        let _ = std::fs::write(&file, Value::Object(cache).to_string());
+    }
+}
+
 /// `local_work_of` with the time passed in.
 pub fn local_work_of_at(store: &Store, asks: &[Ask], now: i64) -> HashMap<String, Option<String>> {
+    seen_of_at(store, asks, now).into_iter().map(|(dir, seen)| (dir, seen.why)).collect()
+}
+
+/// What each worktree holds that is on no remote, and what its PR holds that
+/// it lacks. Remembered for a minute, as `local_work_of` is.
+pub fn seen_of(store: &Store, asks: &[Ask]) -> HashMap<String, Seen> {
+    seen_of_at(store, asks, chrono::Utc::now().timestamp_millis())
+}
+
+fn seen_of_at(store: &Store, asks: &[Ask], now: i64) -> HashMap<String, Seen> {
     let file = store.dir.join("cache").join("worktrees.json");
     let cache: HashMap<String, Seen> =
         std::fs::read_to_string(&file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
@@ -873,16 +951,18 @@ pub fn local_work_of_at(store: &Store, asks: &[Ask], now: i64) -> HashMap<String
     let mut next: Map<String, Value> = Map::new();
     let mut wrote = false;
     for ask in asks {
-        let key = format!("{}|{}|{}", ask.dir, u8::from(ask.pushes), ask.on_pr.join(","));
+        let heads: Vec<String> = ask.heads.iter().map(|h| format!("{}@{}", h.branch, h.last_commit_at)).collect();
+        let key = format!("{}|{}|{}|{}", ask.dir, u8::from(ask.pushes), ask.on_pr.join(","), heads.join(","));
         let seen = match cache.get(&key).filter(|hit| now - hit.at < STATE_TTL_MS) {
             Some(hit) => hit.clone(),
             None => {
                 wrote = true;
-                Seen { at: now, why: local_work(Path::new(&ask.dir), ask.pushes, &ask.on_pr) }
+                let dir = Path::new(&ask.dir);
+                Seen { at: now, why: local_work(dir, ask.pushes, &ask.on_pr), behind: behind(dir, &ask.heads) }
             }
         };
         next.insert(key, serde_json::to_value(&seen).unwrap_or_default());
-        out.insert(ask.dir.clone(), seen.why);
+        out.insert(ask.dir.clone(), seen);
     }
     // A cache that cannot be written only costs the next look.
     if wrote && let Some(parent) = file.parent() {
@@ -1130,6 +1210,32 @@ mod tests {
     }
 
     #[test]
+    fn a_worktree_that_lacks_its_prs_newest_commit_is_behind() {
+        let fx = fixture();
+        let wt = fx.make("late-fix");
+        let head = |at: String| [Head { pr: "github:o/demo#7".into(), branch: "late-fix".into(), last_commit_at: at }];
+        let elsewhere = "2099-01-01T00:00:00Z".to_string();
+        assert_eq!(behind(&wt, &head(head_at(&wt))), None, "the PR's last commit is its own");
+        assert_eq!(
+            behind(&wt, &head(elsewhere.clone())),
+            None,
+            "a head on no remote was rewritten here, not left behind"
+        );
+
+        let remote = fx.tmp.join("late.git");
+        sh(&fx.tmp, &["init", "-q", "--bare", &text(&remote)]);
+        sh(&wt, &["remote", "add", "spare", &text(&remote)]);
+        sh(&wt, &["push", "-q", "-u", "spare", "late-fix"]);
+        assert_eq!(behind(&wt, &head(head_at(&wt))), None);
+        let lacks = behind(&wt, &head(elsewhere.clone()));
+        assert_eq!(lacks, Some(("github:o/demo#7".to_string(), elsewhere.clone())), "pushed, and the PR moved on");
+        let other = [Head { branch: "another".into(), ..head(elsewhere)[0].clone() }];
+        assert_eq!(behind(&wt, &other), None, "a PR on another branch says nothing of this worktree");
+        let before = head("2020-01-01T00:00:00Z".to_string());
+        assert_eq!(behind(&wt, &before), None, "a rebase pushed from here is newer than what the record holds");
+    }
+
+    #[test]
     fn uncommitted_and_unpushed_work_in_a_worktree_is_local_work() {
         let fx = fixture();
         let dirty = fx.make("dirty-fix");
@@ -1164,6 +1270,9 @@ mod tests {
             "a commit ahead of its upstream is local work"
         );
         assert_eq!(local_work(&unpushed, true, &[head_at(&unpushed)]), None, "unless the PR already has that commit");
+        // Pushed to a branch it does not track, as a worktree cut from the default branch is.
+        sh(&unpushed, &["push", "-q", "spare", "HEAD:refs/heads/its-pr"]);
+        assert_eq!(local_work(&unpushed, true, &[]), None, "a commit some remote branch holds is pushed");
         assert_eq!(local_work(&fx.tmp.join("nowhere"), true, &[]), None, "a worktree that is gone has none");
     }
 
@@ -1172,15 +1281,22 @@ mod tests {
         let fx = fixture();
         let wt = fx.make("seen-fix");
         let store = Store::at(fx.tmp.join("store"));
-        let asks = [Ask { dir: text(&wt), pushes: true, on_pr: Vec::new() }];
+        let asks = [Ask { dir: text(&wt), pushes: true, ..Ask::default() }];
         let first = local_work_of_at(&store, &asks, 1_000);
         assert_eq!(first[&asks[0].dir].as_deref(), Some("commits in its worktree that are on no remote"));
         assert!(store.dir.join("cache").join("worktrees.json").exists());
 
         std::fs::write(wt.join("unsaved.txt"), "new").unwrap();
         assert_eq!(local_work_of_at(&store, &asks, 1_000 + STATE_TTL_MS - 1), first, "a fresh answer is reused");
+        forget(&store.dir, "/nowhere/else");
+        assert_eq!(local_work_of_at(&store, &asks, 1_001), first, "forgetting another worktree changes nothing");
         let later = local_work_of_at(&store, &asks, 1_000 + STATE_TTL_MS);
         assert_eq!(later[&asks[0].dir].as_deref(), Some("1 uncommitted change(s) in its worktree"));
+
+        // A worktree that is forgotten is read again at once.
+        std::fs::remove_file(wt.join("unsaved.txt")).unwrap();
+        forget(&store.dir, &asks[0].dir);
+        assert_eq!(local_work_of_at(&store, &asks, 1_001 + STATE_TTL_MS), first);
     }
 
     #[test]
@@ -1546,6 +1662,9 @@ mod tests {
         let made = ensure_pinned(&planned, Some("origin/main")).unwrap();
         assert!(issue_wt.exists() && !made.reused, "a worktree is made for the issue");
         assert_eq!(branch_in(&issue_wt).as_deref(), Some("fix/issue-7"), "on its own branch");
+        let tracked = try_git(&issue_wt, &["config", "--get", "branch.fix/issue-7.merge"]).unwrap();
+        assert_eq!(tracked.trim(), "refs/heads/fix/issue-7", "which tracks its own branch on origin, not its base");
+        assert_eq!(local_work(&issue_wt, true, &[]), None, "and holds no local work before its first commit");
         assert!(!issue_wt.join("b.txt").exists(), "cut from the base, not from whatever the checkout is on");
         assert!(is_link(&issue_wt.join("node_modules")), "with node_modules linked in");
         assert_eq!(

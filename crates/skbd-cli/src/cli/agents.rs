@@ -147,6 +147,7 @@ pub(super) fn spawn(ops: &Ops, argv: &[String]) -> Result<()> {
         mux: None,
         focus: f.on("focus"),
         force: f.on("force"),
+        role: owned(f.text("role")),
         dry_run: f.on("dry-run"),
         plain: false,
         repos: f.text("repos").map(|repos| repos.split(',').map(str::to_string).collect()),
@@ -186,6 +187,9 @@ pub(super) fn adopt(ops: &Ops, argv: &[String]) -> Result<()> {
     };
     match told(ops, agents::adopt(ops, &args))? {
         Adopted::LetGo { id } => println!("{id} let go of its agent"),
+        Adopted::Linked { id, status, kind } => {
+            println!("{id} -> {status}  linked to this {kind} session, which has no terminal the board knows  [gone]");
+        }
         Adopted::Followed { id, status, at, live } => {
             println!("{id} -> {status}  followed in {at}  [{}]", live.as_deref().unwrap_or("gone"));
         }
@@ -260,10 +264,7 @@ pub(super) fn preview(ops: &Ops, argv: &[String]) -> Result<()> {
     let outcome = preview::wait(&ops.store.dir, &asked.id, std::time::Duration::from_secs_f64(limit));
     // The draft with the person's edits made is left beside the draft, which is not touched.
     let applied = match &outcome {
-        preview::Outcome::Answered(told) => told.suggested.as_ref().and_then(|text| {
-            let beside = std::path::PathBuf::from(format!("{file}.suggested"));
-            std::fs::write(&beside, text).ok().map(|()| beside)
-        }),
+        preview::Outcome::Answered(told) => preview::leave_suggested(told, file),
         _ => None,
     };
     println!("{}", preview::report(&outcome, applied.as_deref()));

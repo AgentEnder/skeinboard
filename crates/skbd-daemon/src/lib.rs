@@ -37,6 +37,9 @@ const IDLE_EXIT: Duration = Duration::from_secs(600);
 /// How long an ended terminal stays listed, so its last output can be read.
 const ENDED_KEPT: Duration = Duration::from_secs(600);
 
+/// How long a working agent's terminal may be still before the agent is taken for idle.
+const STILL: Duration = Duration::from_secs(300);
+
 fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -249,6 +252,20 @@ impl Host {
         self.tell_terms();
     }
 
+    /// Mark idle each agent that says it is working in a terminal that has gone still.
+    fn settle(&self) {
+        let terms: Vec<Arc<Terminal>> = lock(&self.terms).values().cloned().collect();
+        let mut settled = false;
+        for terminal in terms.iter().filter(|terminal| terminal.settle(STILL)) {
+            let info = terminal.info();
+            log(&format!("{} {}: working -> idle, its terminal still for {}s", info.term, info.name, STILL.as_secs()));
+            settled = true;
+        }
+        if settled {
+            self.tell_terms();
+        }
+    }
+
     fn queue_sweep(&self, task: Option<String>, done: Option<Sender<Result<String, String>>>) {
         let _ = lock(&self.sweeps).send(Sweep { task, done });
     }
@@ -290,6 +307,7 @@ fn clock(host: Arc<Host>) {
     loop {
         std::thread::sleep(Duration::from_secs(1));
         host.reap();
+        host.settle();
 
         let busy = host.live() > 0 || host.connections.load(Ordering::Relaxed) > 0;
         let mut quiet = lock(&host.quiet_since);

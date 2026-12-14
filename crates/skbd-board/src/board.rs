@@ -157,7 +157,31 @@ fn worktree_ask(front: &Front) -> worktrees::Ask {
     // A merged or closed PR leaves nothing to push. A squash merge puts the
     // commits on no remote branch, so they would read as unpushed for good.
     let pushes = !unread && (prs.is_empty() || prs.iter().any(|r| open_own(r)));
-    worktrees::Ask { dir: front.worktree.clone().unwrap_or_default(), pushes, on_pr }
+    let head = |r: &&Ref| {
+        let (branch, last) = (r.head_ref_name.clone()?, r.last_commit_at.clone()?);
+        r.is_open_pr().then(|| worktrees::Head { pr: r.r#ref.clone(), branch, last_commit_at: last })
+    };
+    let heads = prs.iter().filter_map(head).collect();
+    worktrees::Ask { dir: front.worktree.clone().unwrap_or_default(), pushes, on_pr, heads }
+}
+
+/// What a card says of a worktree that lacks commits its PR holds.
+fn behind_reason(pr: &str) -> String {
+    let pr = pr.split_once(':').map_or(pr, |(_, name)| name);
+    format!("its worktree lacks the newest commits on {pr}")
+}
+
+/// The open tasks whose worktree has fallen behind its PR: the task, the PR,
+/// and the time of the PR commit the worktree lacks.
+pub fn behind(store: &Store) -> Vec<(Record, String, String)> {
+    let open =
+        |front: &Front| front.worktree.as_deref().is_some_and(|w| !w.is_empty()) && !store::is_terminal(&front.status);
+    let listed: Vec<Record> =
+        store.list(false).into_iter().filter(|rec| rec.front.as_ref().is_some_and(open)).collect();
+    let asks: Vec<worktrees::Ask> = listed.iter().filter_map(|rec| rec.front.as_ref()).map(worktree_ask).collect();
+    let seen = worktrees::seen_of(store, &asks);
+    let lacks = |rec: &Record| seen.get(rec.front.as_ref()?.worktree.as_deref()?)?.behind.clone();
+    listed.into_iter().filter_map(|rec| lacks(&rec).map(|(pr, at)| (rec, pr, at))).collect()
 }
 
 /// The frontmatter the lanes should judge.
@@ -310,6 +334,8 @@ pub struct Marks {
     pub local_work: Option<String>,
     /// The work is local and no agent is there to be waited on.
     pub stranded: bool,
+    /// The task's worktree lacks commits its PR holds.
+    pub outdated: Option<String>,
     /// The question the task's agent waits on an answer to.
     pub asking: Option<String>,
 }
@@ -347,6 +373,7 @@ pub fn task_view(
     reasons.extend(marks.asking.as_ref().map(|question| format!("its agent asks: {}", jobs::clip(question))));
     reasons.extend(marks.stale_claim.clone());
     reasons.extend(marks.local_work.clone());
+    reasons.extend(marks.outdated.clone());
     reasons.extend(
         store::reasons_of(rec.front.as_ref(), stack, true)
             .into_iter()
@@ -465,7 +492,7 @@ pub fn board(store: &Store, mux: &Registry, opts: &Options) -> Value {
     // Work that exists only on this machine keeps its task in motion while an agent is on it.
     let asks: Vec<worktrees::Ask> =
         listed.iter().filter_map(|rec| rec.front.as_ref().filter(|f| open(f))).map(worktree_ask).collect();
-    let local = worktrees::local_work_of(store, &asks);
+    let local = worktrees::seen_of(store, &asks);
 
     let asked = crate::asks::waiting(&store.dir);
     let mut marks: HashMap<String, Marks> = HashMap::new();
@@ -477,8 +504,16 @@ pub fn board(store: &Store, mux: &Registry, opts: &Options) -> Value {
                 .front
                 .as_ref()
                 .filter(|f| open(f))
-                .and_then(|f| local.get(f.worktree.as_deref().unwrap_or_default()).cloned().flatten())
+                .and_then(|f| local.get(f.worktree.as_deref().unwrap_or_default()))
+                .and_then(|seen| seen.why.clone())
                 .filter(|why| !why.is_empty());
+            let outdated = rec
+                .front
+                .as_ref()
+                .filter(|f| open(f))
+                .and_then(|f| local.get(f.worktree.as_deref().unwrap_or_default()))
+                .and_then(|seen| seen.behind.as_ref())
+                .map(|(pr, _)| behind_reason(pr));
             let statuses = live.zip(rec.front.as_ref()).map(|(live, front)| mux.statuses(front, live));
             let agent = statuses.as_deref().map(mux::overall);
             let moved = judged.front.as_ref().and_then(|f| local_work_status(f, unpushed.as_deref(), agent));
@@ -491,7 +526,7 @@ pub fn board(store: &Store, mux: &Registry, opts: &Options) -> Value {
             };
             let stale_claim = if unpushed.is_some() { None } else { judged.stale.map(str::to_string) };
             let asking = asked.iter().find(|ask| ask.task == rec.id).map(|ask| ask.questions[0].question.clone());
-            marks.insert(rec.id.clone(), Marks { stale_claim, local_work, stranded, asking });
+            marks.insert(rec.id.clone(), Marks { stale_claim, local_work, stranded, outdated, asking });
             let front = match (judged.front, moved) {
                 (Some(front), Some(status)) => Some(Front { status: status.to_string(), ..front }),
                 (front, _) => front,
@@ -735,6 +770,10 @@ mod tests {
         // once read, its last commit is what the worktree is held against
         let read = ask(vec![pr(Some("2026-12-11T00:34:04Z"))]);
         assert!(read.pushes && read.on_pr == ["2026-12-11T00:34:04Z"]);
+        // an open PR with a branch is one the worktree can fall behind
+        assert!(read.heads.is_empty(), "this one names no branch");
+        let named = Ref { head_ref_name: Some("fix/b".into()), ..pr(Some("2026-12-11T00:34:04Z")) };
+        assert_eq!(ask(vec![named]).heads[0].branch, "fix/b");
         // with no PR at all the commits are still yours to push
         assert!(ask(Vec::new()).pushes);
     }

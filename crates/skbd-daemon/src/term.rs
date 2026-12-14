@@ -38,6 +38,8 @@ pub struct Terminal {
     shown: Mutex<Shown>,
     pty: Pty,
     writing: Mutex<()>,
+    /// When the terminal last wrote, or its agent last said what it is doing.
+    stirred: Mutex<Instant>,
 }
 
 /// How long a closed terminal's processes have to leave after being hung up on.
@@ -133,8 +135,13 @@ impl Terminal {
 
     fn follow(info: TermInfo, shown: Shown, pty: Pty, gone: impl FnOnce() + Send + 'static) -> Result<Arc<Self>> {
         let name = format!("pty {}", info.term);
-        let terminal =
-            Arc::new(Terminal { info: Mutex::new(info), shown: Mutex::new(shown), pty, writing: Mutex::new(()) });
+        let terminal = Arc::new(Terminal {
+            info: Mutex::new(info),
+            shown: Mutex::new(shown),
+            pty,
+            writing: Mutex::new(()),
+            stirred: Mutex::new(Instant::now()),
+        });
         if !terminal.pty.is_open() {
             return Ok(terminal);
         }
@@ -178,6 +185,7 @@ impl Terminal {
     }
 
     fn wrote(&self, bytes: &[u8]) {
+        *lock(&self.stirred) = Instant::now();
         lock(&self.info).output_at = Some(now());
         let chunk: Chunk = Arc::from(bytes);
         let mut shown = lock(&self.shown);
@@ -248,9 +256,27 @@ impl Terminal {
 
     /// Record what the agent says it is doing. Returns what it said before.
     pub fn set_state(&self, state: &str) -> Option<String> {
+        *lock(&self.stirred) = Instant::now();
         let mut info = lock(&self.info);
         info.state_at = Some(now());
         info.state.replace(state.to_string())
+    }
+
+    /// Take an agent that says it is working for idle once its terminal has
+    /// been still for `after`. An agent at work redraws its terminal every
+    /// second, so a still one has stopped and its last word never arrived.
+    /// A blocked agent is waiting on a person and stays blocked.
+    pub fn settle(&self, after: Duration) -> bool {
+        if lock(&self.stirred).elapsed() < after {
+            return false;
+        }
+        let mut info = lock(&self.info);
+        let stalled = info.exited.is_none() && info.state.as_deref() == Some("working");
+        if stalled {
+            info.state = Some("idle".to_string());
+            info.state_at = Some(now());
+        }
+        stalled
     }
 
     /// The processes to end when this terminal is closed: its own and
@@ -364,6 +390,24 @@ mod tests {
         let (text, _) = read_until(&rx, replay, Some(echoed));
         assert!(text.contains(echoed), "{text:?}");
         term.kill();
+    }
+
+    #[test]
+    fn a_working_agent_in_a_still_terminal_is_taken_for_idle() {
+        let term = Terminal::open("s", &open(testing::ECHOES), || {}).unwrap();
+        let long = Duration::from_secs(3600);
+        term.set_state("working");
+        assert!(!term.settle(long), "it stirred a moment ago");
+        assert!(term.settle(Duration::ZERO));
+        assert_eq!(term.info().state.as_deref(), Some("idle"));
+
+        // An agent waiting on a person is left waiting, and an idle one has nothing to settle.
+        term.set_state("blocked");
+        assert!(!term.settle(Duration::ZERO));
+        assert_eq!(term.info().state.as_deref(), Some("blocked"));
+        term.set_state("idle");
+        assert!(!term.settle(Duration::ZERO));
+        term.kill_and_wait();
     }
 
     #[test]
