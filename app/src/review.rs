@@ -1,5 +1,5 @@
 //! Asking for a review of somebody's pull request: paste its link, and the
-//! board makes a task for it and opens a herdr tab running `/review-pr`.
+//! board makes a task for it and opens a tab running `/review-pr`.
 
 use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
 use skbd_ops::agents::{self, Review, Spawn};
@@ -300,7 +300,7 @@ impl BoardView {
     /// that is usually where it just came from.
     pub fn open_review(&mut self, cx: &mut Context<Self>) {
         if !self.can_spawn {
-            return self.say("herdr is off, so there is no tab to review in", cx);
+            return self.say("agents are off, so there is no tab to review in", cx);
         }
         let copied = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
         self.reviewing = Some(Field::area(&links(&copied).join("\n")));

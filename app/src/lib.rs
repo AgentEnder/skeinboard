@@ -2045,7 +2045,7 @@ impl BoardView {
             )
             .child(
                 self.button("review-pr", "review a pr")
-                    .tooltip(overlay::tip("paste a PR link and review it in a herdr tab \u{2014} press R"))
+                    .tooltip(overlay::tip("paste a PR link and review it in a tab of its own \u{2014} press R"))
                     .on_click(cx.listener(|view, _, _, cx| view.open_review(cx))),
             )
             .children(self.error.clone().map(|e| div().text_size(px(11.)).font_family(MONO).text_color(p.bad).child(e)))
@@ -2488,7 +2488,7 @@ impl BoardView {
             let id = t.id.clone();
             out.push(
                 small("focus", "focus")
-                    .tooltip(overlay::tip("bring its herdr tab to front"))
+                    .tooltip(overlay::tip("bring its tab to front"))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.focus_agent(&id, cx);
@@ -2585,9 +2585,9 @@ impl BoardView {
             let label = if !self.can_spawn && queued == Some("rebase") { "cancel" } else { "rebase" };
             let about = match (self.can_spawn, live) {
                 (false, _) => "queue a rebase for the drainer",
-                (true, true) => "tell the agent in its herdr tab to rebase it",
+                (true, true) => "tell the agent in its tab to rebase it",
                 (true, false) if menu::resumable(t) => "resume its agent and have it rebase it",
-                (true, false) => "open a herdr tab and rebase it",
+                (true, false) => "open a tab and rebase it",
             };
             out.push(
                 small("rebase", label)
@@ -2628,9 +2628,9 @@ impl BoardView {
             let label = if !self.can_spawn && queued == Some("work") { "cancel" } else { menu::job_label(&t.job) };
             let about = match (self.can_spawn, live) {
                 (false, _) => "queue this for an agent",
-                (true, true) => "send this to the agent in its herdr tab",
+                (true, true) => "send this to the agent in its tab",
                 (true, false) if menu::resumable(t) && t.job != "review" => "resume its agent and send it this",
-                (true, false) => "open a herdr tab for this",
+                (true, false) => "open a tab for this",
             };
             out.push(
                 small("work", label)

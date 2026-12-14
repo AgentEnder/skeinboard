@@ -71,7 +71,7 @@ pub const KEYS: [(&str, &str); 27] = [
     ("h l", "move between columns"),
     ("1 \u{2013} 6", "jump to a column"),
     ("enter", "open the PR, or the issue if there is none"),
-    ("w", "work it \u{2014} opens a herdr tab, or queues it"),
+    ("w", "work it \u{2014} opens a tab, or queues it"),
     ("b", "rebase it"),
     ("f", "focus its agent: its terminal tab here, or its multiplexer"),
     ("\u{2318}J", "open the terminal of the agent that most needs a look"),
@@ -672,7 +672,7 @@ impl BoardView {
                                 ))
                                 .child(div().text_size(px(12.)).text_color(p.ink_dim).child(*what))
                         })))
-                        // Without herdr the work keys behave differently, so the sheet says so.
+                        // With agents off the work keys behave differently, so the sheet says so.
                         .when(!can_spawn, |sheet| {
                             sheet.child(
                                 div()
@@ -682,7 +682,7 @@ impl BoardView {
                                     .border_color(p.line)
                                     .text_size(px(12.))
                                     .text_color(p.ink_faint)
-                                    .child("herdr is not running, so w and b queue the task instead of opening a tab. Drain the queue with `skbd take`."),
+                                    .child("Agents are off, so w and b queue the task instead of opening a tab. Drain the queue with `skbd take`."),
                             )
                         });
             dialog
