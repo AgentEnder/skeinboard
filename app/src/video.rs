@@ -272,6 +272,14 @@ impl Video {
 
 /// A buffer's size and the spread of its brightness, for checking that a
 /// frame holds a picture and that a blur really flattened it.
+/// A frame as gpui draws one. gpui holds its own count on the buffer.
+pub fn shown(buffer: &CVPixelBuffer) -> gpui::SurfaceSource {
+    let raw = buffer.as_concrete_TypeRef().cast::<objc2_core_video::CVPixelBuffer>();
+    let raw = std::ptr::NonNull::new(raw).expect("a pixel buffer is never null");
+    // SAFETY: `raw` is a live CVPixelBuffer, which `buffer` keeps alive while it is retained.
+    gpui::SurfaceSource::Surface(unsafe { objc2_core_foundation::CFRetained::retain(raw) })
+}
+
 fn describe(buffer: &CVPixelBuffer) -> String {
     use core_video::pixel_buffer::kCVPixelBufferLock_ReadOnly;
     buffer.lock_base_address(kCVPixelBufferLock_ReadOnly);

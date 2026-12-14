@@ -279,75 +279,63 @@ impl BoardView {
         };
         Some(
             div()
-                .id("checkout-shade")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
+                .id("checkout-box")
+                .debug_selector(|| "checkout-box".to_string())
                 .flex()
-                .items_center()
-                .justify_center()
-                .bg(gpui::rgba(0x04060cbd))
-                .occlude()
-                .on_click(cx.listener(move |view, _, _, cx| close(view, cx)))
+                .flex_col()
+                .gap(px(10.))
+                .w(px(680.))
+                .px(px(22.))
+                .py(px(18.))
+                .rounded(px(13.))
+                .border_1()
+                .border_color(p.accent_dk)
+                .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
+                .shadow_lg()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(crate::card::lettering(format!("where is {}?", picker.slug), 13., &p))
                 .child(
                     div()
-                        .id("checkout-box")
-                        .debug_selector(|| "checkout-box".to_string())
+                        .debug_selector(|| "checkout-input".to_string())
+                        .flex()
+                        .px(px(10.))
+                        .py(px(7.))
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(p.accent)
+                        .bg(gpui::Rgba { a: 0.35, ..BLACK })
+                        .font_family(MONO)
+                        .text_size(px(12.))
+                        .text_color(p.ink)
+                        .child(SharedString::from(picker.text.clone()))
+                        .child(div().w(px(7.)).h(px(15.)).bg(p.accent_lt)),
+                )
+                .child(
+                    div()
                         .flex()
                         .flex_col()
-                        .gap(px(10.))
-                        .w(px(680.))
-                        .px(px(22.))
-                        .py(px(18.))
-                        .rounded(px(13.))
-                        .border_1()
-                        .border_color(p.accent_dk)
-                        .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
-                        .shadow_lg()
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(crate::card::lettering(format!("where is {}?", picker.slug), 13., &p))
-                        .child(
+                        .min_h(px(120.))
+                        .font_family(MONO)
+                        .text_size(px(12.))
+                        .children(rows)
+                        .children((more > 0).then(|| {
                             div()
-                                .debug_selector(|| "checkout-input".to_string())
-                                .flex()
-                                .px(px(10.))
-                                .py(px(7.))
-                                .rounded(px(7.))
-                                .border_1()
-                                .border_color(p.accent)
-                                .bg(gpui::Rgba { a: 0.35, ..BLACK })
-                                .font_family(MONO)
-                                .text_size(px(12.))
-                                .text_color(p.ink)
-                                .child(SharedString::from(picker.text.clone()))
-                                .child(div().w(px(7.)).h(px(15.)).bg(p.accent_lt)),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .min_h(px(120.))
-                                .font_family(MONO)
-                                .text_size(px(12.))
-                                .children(rows)
-                                .children((more > 0).then(|| {
-                                    div()
-                                        .px(px(8.))
-                                        .text_color(p.ink_faint)
-                                        .child(SharedString::from(format!("\u{2026} {more} more")))
-                                })),
-                        )
-                        .child(div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(hint)))
-                        .children(picker.error.as_ref().map(|error| {
-                            div().text_size(px(12.)).text_color(p.bad).child(SharedString::from(error.clone()))
-                        }))
-                        .child(
-                            div().flex().justify_end().gap(px(8.)).child(
-                                self.button("checkout-cancel", "cancel  esc")
-                                    .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
-                            ),
-                        ),
+                                .px(px(8.))
+                                .text_color(p.ink_faint)
+                                .child(SharedString::from(format!("\u{2026} {more} more")))
+                        })),
+                )
+                .child(div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(hint)))
+                .children(
+                    picker.error.as_ref().map(|error| {
+                        div().text_size(px(12.)).text_color(p.bad).child(SharedString::from(error.clone()))
+                    }),
+                )
+                .child(
+                    div().flex().justify_end().gap(px(8.)).child(
+                        self.button("checkout-cancel", "cancel  esc")
+                            .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
+                    ),
                 )
                 .into_any_element(),
         )

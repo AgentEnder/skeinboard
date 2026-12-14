@@ -4,8 +4,8 @@
 use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
 use skbd_ops::github::{self, CloseIssue};
 
-use crate::draft::Draft;
-use crate::textbox::{self, Typed};
+use crate::field::Field;
+use crate::field::{self, Typed};
 use crate::theme::BLACK;
 use crate::{BoardView, cli};
 
@@ -14,7 +14,7 @@ pub struct Closing {
     /// The issue as `owner/repo#N`.
     pub issue: String,
     /// The comment posted with the close. It is public.
-    pub draft: Draft,
+    pub draft: Field,
     /// Close as not planned instead of completed.
     pub not_planned: bool,
 }
@@ -26,7 +26,7 @@ impl BoardView {
         self.closing = Some(Closing {
             id: id.to_string(),
             issue: issue.to_string(),
-            draft: Draft::plain(&note),
+            draft: Field::area(&note),
             not_planned: false,
         });
         self.audio.play("press");
@@ -34,8 +34,10 @@ impl BoardView {
     }
 
     pub fn close_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
-        let Some(closing) = self.closing.as_mut() else { return };
-        match textbox::key(&mut closing.draft, event, cx) {
+        if self.closing.is_none() {
+            return;
+        }
+        match field::key(event) {
             Typed::Cancel => self.closing = None,
             Typed::Submit => return self.close_issue(cx),
             Typed::Edited => {}
@@ -62,26 +64,10 @@ impl BoardView {
     pub fn close_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let closing = self.closing.as_ref()?;
         let p = self.palette;
-        let lines = self.textbox("close", &closing.draft, |view| view.closing.as_mut().map(|c| &mut c.draft), cx);
+        let lines = closing.draft.lines("close");
         let reason = if closing.not_planned { "not planned" } else { "completed" };
         Some(
             div()
-                .id("close-shade")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(gpui::rgba(0x04060cbd))
-                .occlude()
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.closing = None;
-                    cx.notify();
-                }))
-                .child(
-                    div()
                         .id("close-box")
                         .debug_selector(|| "close-box".to_string())
                         .flex()
@@ -125,7 +111,7 @@ impl BoardView {
                                 .gap(px(8.))
                                 .child(
                                     self.button("close-reason", SharedString::from(format!("as {reason}")))
-                                        .tooltip(crate::overlay::tip("completed, or not planned \u{2014} click to switch", &p))
+                                        .tooltip(crate::overlay::tip("completed, or not planned \u{2014} click to switch"))
                                         .on_click(cx.listener(|view, _, _, cx| {
                                             if let Some(closing) = &mut view.closing {
                                                 closing.not_planned = !closing.not_planned;
@@ -144,8 +130,7 @@ impl BoardView {
                                     self.gold("close-go", "comment and close  \u{2318}\u{21b5}")
                                         .on_click(cx.listener(|view, _, _, cx| view.close_issue(cx))),
                                 ),
-                        ),
-                )
+                        )
                 .into_any_element(),
         )
     }

@@ -587,7 +587,7 @@ look costs a `git status` per worktree, so it is remembered for a minute in
 ### Progress and failures
 
 An action on a task (merge, refetch, mark ready, approve CI, a status change, starting an
-agent) shows on the button that started it. The button's words give way to three pulsing dots,
+agent) shows on the button that started it. The button's words give way to a spinner,
 it keeps its size, and it takes no presses until the action ends. The task's other buttons dim.
 When the action goes right the button shows a tick for a moment. `throb.rs` holds the helpers
 for both.
@@ -680,6 +680,9 @@ line of stdout is `skbd ask-user: status=answered`, `status=cancelled` or `statu
 and each `Q:` follows with its `A:` (a choice) and `A (typed):` (their own words). A typed
 answer can replace or add to a choice, so read both. `cancelled` and `timeout` are not
 answers: carry on with a sensible default only if the task allows one, and say which you took.
+After a timeout, or if you stop the command, the question stays on the board, and a later
+answer arrives as a message that starts "Your `skbd ask-user` command stopped waiting".
+`skbd preview` does the same with a draft and its decision.
 
 In a built-in terminal, Claude Code's `AskUserQuestion` tool is refused by a hook that names
 this command and the file your questions were saved to. Run that command as it is given.
@@ -973,14 +976,16 @@ What each file is for:
 
 | File | What |
 | --- | --- |
-| `main.rs` | the window: header, columns, keys, actions, the theme picker |
+| `lib.rs`, `main.rs` | the window: header, columns, keys, actions, the theme picker; `main.rs` only calls `skeinboard::run()` |
+| `kit.rs`, `popup.rs` | GPUI Kit's theme set from the board's palette and the board's button on the kit's base button; the kit menus and the notification the board keeps open |
+| `pictures.rs` | draws the board off screen to PNGs for the `pictures` example, behind the `pictures` feature |
 | `review.rs` | the review prompt: picking PR links out of a paste and queueing them as `skbd review` does |
 | `mixer.rs` | the sound mixer: each effect's and track's level and switch, how they are stored, and the panel |
 | `menubar.rs` | the macOS menu bar and the `Command` each item and key runs |
 | `card.rs`, `overlay.rs` | a card; the menu, help, done list and Slack draft that float over the board |
-| `throb.rs` | a button's busy state: dots over its unseen words, so its size does not change |
-| `textbox.rs` | the one multi-line text box, used by the Slack draft, the review prompt and the launch prompt. It holds no state: the owner keeps a `Draft`, sends keys to `textbox::key` and draws with `BoardView::textbox`. Arrows, shift to select, alt for words, cmd for line and document ends, cmd-A/C/X/V, press to place the cursor, drag to select, two presses for a word |
-| `draft.rs`, `slack.rs` | the Slack draft's text and links; which PRs go in it. The draft lists every PR of yours in review as a row you click to put in or take out, with when you last asked about it. Copying records that time per PR in the settings file under `asked:<owner/repo#N>`, and a PR asked about within the last day starts unpicked. It is copied as text with `[words](address)` links, which Slack turns into links on paste |
+| `throb.rs` | a button's busy state: the kit's spinner over its unseen words, so its size does not change |
+| `field.rs`, `linked.rs` | the text boxes, which are the kit's input and textarea. A `Field` keeps the text and its kit state, and `tend_fields` gives the keyboard to the box that should have it. `linked.rs` is the Slack draft's box, where a link is one piece |
+| `slack.rs` | which PRs go in the Slack draft. The draft lists every PR of yours in review as a row you click to put in or take out, with when you last asked about it. Copying records that time per PR in the settings file under `asked:<owner/repo#N>`, and a PR asked about within the last day starts unpicked. It is copied as text with `[words](address)` links, which Slack turns into links on paste |
 | `state.rs`, `derive.rs`, `menu.rs` | filters, sort and selection; ages and PR state words; what a card's menu offers. No window needed, so these carry the tests |
 | `theme.rs`, `picker.rs`, `icons.rs` | packs and their colours; the theme picker; pixel-art, spinning and animated icons |
 | `backdrop.rs`, `video.rs`, `webm.rs`, `audio.rs` | pictures, the colour wash and blur; video backdrops (MP4 through AVFoundation, WebM decoded in software); sounds and music |

@@ -1,6 +1,9 @@
 //! The theme picker: packs down the left, the chosen pack's variations on the
 //! right. Nothing chosen means chance picks, and every choice can be cleared.
 
+use gpui::component::Sizable as _;
+use gpui::component::scroll::ScrollableElement as _;
+use gpui::component::switch::Switch;
 use gpui::{
     AnyElement, Context, FontWeight, SharedString, div, img, linear_color_stop, linear_gradient, prelude::*, px,
 };
@@ -14,15 +17,12 @@ use crate::theme::{BLACK, CLEAR, Pack, Variation, WHITE, alpha, mix};
 impl BoardView {
     /// The picker's own button look: the board's key, wide and left-aligned,
     /// with a bar down its left edge when it is the chosen one.
-    fn pick_row(&self, id: String, chosen: bool) -> gpui::Stateful<gpui::Div> {
+    fn pick_row(&self, id: String, chosen: bool) -> gpui::base::Button {
         let p = self.palette;
         let name = id.clone();
-        div()
-            .id(SharedString::from(id))
+        crate::kit::button(SharedString::from(id))
             .debug_selector(move || name)
             .relative()
-            .flex()
-            .items_center()
             .rounded(px(7.))
             .border_1()
             .border_color(if chosen { p.accent } else { p.bg })
@@ -39,37 +39,28 @@ impl BoardView {
 
     /// A switch that says its state in words and moves a knob, so it reads
     /// without relying on colour.
-    pub fn switch(&self, id: impl Into<SharedString>, on: bool, word: &'static str) -> gpui::Stateful<gpui::Div> {
-        let p = self.palette;
-        self.button(id, "")
+    pub fn switch(
+        &self,
+        id: impl Into<SharedString>,
+        on: bool,
+        word: &'static str,
+        about: Option<&'static str>,
+        cx: &mut Context<Self>,
+        flip: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> gpui::Div {
+        let id: SharedString = id.into();
+        let name = format!("btn-{id}");
+        let switch =
+            Switch::new(id).checked(on).label(word).small().on_click(cx.listener(move |view, _: &bool, _, cx| {
+                view.audio.play("press");
+                flip(view, cx);
+            }));
+        div()
+            .debug_selector(move || name)
             .flex()
-            .items_center()
-            .gap(px(7.))
-            .pl(px(5.))
-            .pr(px(9.))
-            .py(px(4.))
-            .rounded(px(999.))
-            .text_size(px(10.))
-            .when(on, |s| s.text_color(p.ink))
-            .child(
-                div()
-                    .relative()
-                    .flex_none()
-                    .w(px(22.))
-                    .h(px(12.))
-                    .rounded(px(999.))
-                    .bg(if on { mix(p.accent, p.line, 0.55) } else { p.line })
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(2.))
-                            .left(px(if on { 12. } else { 2. }))
-                            .size(px(8.))
-                            .rounded(px(4.))
-                            .bg(if on { p.accent_lt } else { p.ink_faint }),
-                    ),
-            )
-            .child(div().relative().child(word))
+            .flex_none()
+            .font_family(MONO)
+            .child(switch.when_some(about, |switch, about| switch.tooltip(about)))
     }
 
     /// The right-hand end of a section's heading: a way back to chance when
@@ -90,7 +81,7 @@ impl BoardView {
                 .px(px(8.))
                 .py(px(4.))
                 .text_size(px(10.))
-                .tooltip(tip("pick one at random each time", &p))
+                .tooltip(tip("pick one at random each time"))
                 .on_click(cx.listener(move |view, _, _, cx| clear(view, cx)))
                 .into_any_element();
         }
@@ -106,7 +97,7 @@ impl BoardView {
             .gap(px(10.))
             .px(px(10.))
             .py(px(8.))
-            .tooltip(tip(pack.manifest.blurb.clone(), &p))
+            .tooltip(tip(pack.manifest.blurb.clone()))
             .children(pack.icon("logo").map(|path| img(path).size(px(28.)).flex_none()))
             .child(
                 div()
@@ -176,13 +167,14 @@ impl BoardView {
             .cursor_pointer()
             .when(pinned, |tile| {
                 tile.shadow(vec![gpui::BoxShadow {
+                    inset: false,
                     color: mix(p.accent, CLEAR, 0.45).into(),
                     offset: gpui::point(px(0.), px(0.)),
                     blur_radius: px(0.),
                     spread_radius: px(2.),
                 }])
             })
-            .tooltip(tip(label.clone(), &p))
+            .tooltip(tip(label.clone()))
             .child(thumb)
             .child(
                 div()
@@ -341,7 +333,7 @@ impl BoardView {
                     .min_h(px(0.))
                     .gap(px(5.))
                     .pr(px(4.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .children(self.packs.iter().map(|pack| self.pack_button(pack, cx))),
             )
             .when(!self.broken_packs.is_empty(), |side| {
@@ -425,22 +417,21 @@ impl BoardView {
                     .px(px(22.))
                     .pt(px(4.))
                     .pb(px(16.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(
                         section()
                             .child(heading("BACKDROP"))
-                            .child(
-                                self.switch(
-                                    "backdrop-switch",
-                                    self.backdrop_on,
-                                    if self.backdrop_on { "shown" } else { "hidden" },
-                                )
-                                .tooltip(tip("show the backdrop behind the board \u{2014} press v", &p))
-                                .on_click(cx.listener(|view, _, _, cx| {
+                            .child(self.switch(
+                                "backdrop-switch",
+                                self.backdrop_on,
+                                if self.backdrop_on { "shown" } else { "hidden" },
+                                Some("show the backdrop behind the board \u{2014} press v"),
+                                cx,
+                                |view, cx| {
                                     view.toggle_backdrop();
                                     cx.notify();
-                                })),
-                            )
+                                },
+                            ))
                             .child(self.chance(
                                 "backdrop-clear",
                                 pinned_backdrop,
@@ -455,21 +446,20 @@ impl BoardView {
                     .child(
                         section()
                             .child(heading("SOUND AND MUSIC"))
-                            .child(
-                                self.switch(
-                                    "sound-switch",
-                                    !self.audio.muted(),
-                                    if self.audio.muted() { "muted" } else { "on" },
-                                )
-                                .tooltip(tip("sound effects and music \u{2014} press m", &p))
-                                .on_click(cx.listener(|view, _, _, cx| view.toggle_mute(cx))),
-                            )
+                            .child(self.switch(
+                                "sound-switch",
+                                !self.audio.muted(),
+                                if self.audio.muted() { "muted" } else { "on" },
+                                Some("sound effects and music \u{2014} press m"),
+                                cx,
+                                |view, cx| view.toggle_mute(cx),
+                            ))
                             .child(
                                 self.button("mixer-open", "mixer\u{2026}")
                                     .px(px(8.))
                                     .py(px(4.))
                                     .text_size(px(10.))
-                                    .tooltip(tip("a level and a switch for each sound and track", &p))
+                                    .tooltip(tip("a level and a switch for each sound and track"))
                                     .on_click(cx.listener(|view, _, _, cx| view.run(Command::Mixer, cx))),
                             )
                             .child(self.chance("music-clear", pinned_track, "picked at random", cx, |view, cx| {
@@ -506,38 +496,21 @@ impl BoardView {
             );
 
         div()
-            .id("picker-shade")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
+            .id("picker")
+            .relative()
             .flex()
-            .items_center()
-            .justify_center()
-            .bg(gpui::rgba(0x04060cbd))
-            .occlude()
-            .on_click(cx.listener(|view, _, _, cx| {
-                view.picking = false;
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .id("picker")
-                    .relative()
-                    .flex()
-                    .w(px(width))
-                    .h(px(height))
-                    .rounded(px(13.))
-                    .border_1()
-                    .border_color(p.accent_dk)
-                    .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
-                    .shadow_lg()
-                    .overflow_hidden()
-                    // A click inside the box is not a click on the shade.
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(side)
-                    .child(main),
-            )
+            .w(px(width))
+            .h(px(height))
+            .rounded(px(13.))
+            .border_1()
+            .border_color(p.accent_dk)
+            .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
+            .shadow_lg()
+            .overflow_hidden()
+            // A click inside the box is not a click on the shade.
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(side)
+            .child(main)
             .into_any_element()
     }
 }

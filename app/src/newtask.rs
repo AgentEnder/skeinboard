@@ -6,14 +6,14 @@ use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gra
 use skbd_ops::agents::{self, Launch, Launched};
 
 use crate::card::MONO;
-use crate::draft::Draft;
-use crate::textbox::{self, Typed};
+use crate::field::Field;
+use crate::field::{self, Typed};
 use crate::theme::{BLACK, CLEAR, mix};
 use crate::{BoardView, cli};
 
 /// The open new-task dialog.
 pub struct NewTask {
-    pub draft: Draft,
+    pub draft: Field,
     /// The repos picked for a worktree, in the order they were picked.
     pub repos: Vec<String>,
     /// The task is being made. Fetching each repo takes a few seconds.
@@ -27,7 +27,7 @@ impl BoardView {
         // The repo a bare number means is where most new work goes.
         let usual = self.board.default_repo.clone().filter(|repo| self.board.repos.contains(repo));
         self.creating =
-            Some(NewTask { draft: Draft::default(), repos: usual.into_iter().collect(), busy: false, error: None });
+            Some(NewTask { draft: Field::default(), repos: usual.into_iter().collect(), busy: false, error: None });
         self.audio.play("press");
         cx.notify();
     }
@@ -37,7 +37,7 @@ impl BoardView {
         if new.busy {
             return;
         }
-        match textbox::key(&mut new.draft, event, cx) {
+        match field::key(event) {
             Typed::Cancel => self.creating = None,
             Typed::Submit => return self.start_new_task(cx),
             Typed::Edited => new.error = None,
@@ -96,11 +96,11 @@ impl BoardView {
     }
 
     /// A repo to pick for a worktree, as a chip that shows whether it is picked.
-    pub fn repo_chip(&self, id: String, label: &str, on: bool) -> gpui::Stateful<gpui::Div> {
+    pub fn repo_chip(&self, id: String, label: &str, on: bool) -> gpui::base::Button {
         let p = self.palette;
-        div()
-            .id(SharedString::from(id.clone()))
+        crate::kit::button(SharedString::from(id.clone()))
             .debug_selector(move || id)
+            .block()
             .px(px(9.))
             .py(px(3.))
             .rounded(px(12.))
@@ -118,7 +118,7 @@ impl BoardView {
     pub fn new_task_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let new = self.creating.as_ref()?;
         let p = self.palette;
-        let lines = self.textbox("new-task", &new.draft, |view| view.creating.as_mut().map(|new| &mut new.draft), cx);
+        let lines = new.draft.lines("new-task");
         let repos = self.board.repos.iter().map(|repo| {
             let picked = repo.clone();
             self.repo_chip(format!("new-task-repo-{repo}"), repo, new.repos.contains(repo)).on_click(cx.listener(
@@ -145,88 +145,75 @@ impl BoardView {
         };
         Some(
             div()
-                .id("new-task-shade")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
+                .id("new-task-box")
+                .debug_selector(|| "new-task-box".to_string())
                 .flex()
-                .items_center()
-                .justify_center()
-                .bg(gpui::rgba(0x04060cbd))
-                .occlude()
-                .on_click(cx.listener(move |view, _, _, cx| close(view, cx)))
+                .flex_col()
+                .gap(px(12.))
+                .w(px(640.))
+                .px(px(22.))
+                .py(px(18.))
+                .rounded(px(13.))
+                .border_1()
+                .border_color(p.accent_dk)
+                .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
+                .shadow_lg()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(crate::card::lettering("new task".to_string(), 13., &p))
                 .child(
                     div()
-                        .id("new-task-box")
-                        .debug_selector(|| "new-task-box".to_string())
+                        .text_size(px(12.))
+                        .text_color(p.ink_dim)
+                        .child("For work with no issue or ticket behind it. Say what the agent should do."),
+                )
+                .child(
+                    div()
+                        .id("new-task-text")
+                        .debug_selector(|| "new-task-input".to_string())
+                        .px(px(10.))
+                        .py(px(8.))
+                        .min_h(px(110.))
+                        .max_h(px(380.))
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(p.accent)
+                        .bg(gpui::Rgba { a: 0.35, ..BLACK })
+                        .font_family(MONO)
+                        .text_size(px(12.))
                         .flex()
                         .flex_col()
-                        .gap(px(12.))
-                        .w(px(640.))
-                        .px(px(22.))
-                        .py(px(18.))
-                        .rounded(px(13.))
-                        .border_1()
-                        .border_color(p.accent_dk)
-                        .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
-                        .shadow_lg()
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(crate::card::lettering("new task".to_string(), 13., &p))
+                        .gap(px(3.))
+                        .overflow_y_scroll()
+                        .children(lines),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .child(div().text_size(px(11.)).text_color(p.ink_faint).child("worktrees in"))
+                        .child(div().flex().flex_wrap().gap(px(6.)).children(repos)),
+                )
+                .child(div().text_size(px(12.)).text_color(p.ink_faint).child(SharedString::from(note)))
+                .children(
+                    new.error.as_ref().map(|error| {
+                        div().text_size(px(12.)).text_color(p.bad).child(SharedString::from(error.clone()))
+                    }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.))
                         .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(p.ink_dim)
-                                .child("For work with no issue or ticket behind it. Say what the agent should do."),
+                            self.button("new-task-cancel", "cancel  esc")
+                                .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
                         )
-                        .child(
-                            div()
-                                .id("new-task-text")
-                                .debug_selector(|| "new-task-input".to_string())
-                                .px(px(10.))
-                                .py(px(8.))
-                                .min_h(px(110.))
-                                .max_h(px(380.))
-                                .rounded(px(7.))
-                                .border_1()
-                                .border_color(p.accent)
-                                .bg(gpui::Rgba { a: 0.35, ..BLACK })
-                                .font_family(MONO)
-                                .text_size(px(12.))
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .overflow_y_scroll()
-                                .children(lines),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(6.))
-                                .child(div().text_size(px(11.)).text_color(p.ink_faint).child("worktrees in"))
-                                .child(div().flex().flex_wrap().gap(px(6.)).children(repos)),
-                        )
-                        .child(div().text_size(px(12.)).text_color(p.ink_faint).child(SharedString::from(note)))
-                        .children(new.error.as_ref().map(|error| {
-                            div().text_size(px(12.)).text_color(p.bad).child(SharedString::from(error.clone()))
-                        }))
-                        .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .gap(px(8.))
-                                .child(
-                                    self.button("new-task-cancel", "cancel  esc")
-                                        .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
-                                )
-                                .child({
-                                    let go = self.gold("new-task-go", "start  \u{2318}\u{21b5}");
-                                    let go =
-                                        if new.busy { crate::throb::busy(go, "new-task-go", p.accent_lt) } else { go };
-                                    go.on_click(cx.listener(|view, _, _, cx| view.start_new_task(cx)))
-                                }),
-                        ),
+                        .child({
+                            let go = self.gold("new-task-go", "start  \u{2318}\u{21b5}");
+                            let go = if new.busy { crate::throb::busy(go, p.accent_lt) } else { go };
+                            go.on_click(cx.listener(|view, _, _, cx| view.start_new_task(cx)))
+                        }),
                 )
                 .into_any_element(),
         )

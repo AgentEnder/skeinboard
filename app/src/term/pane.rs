@@ -89,7 +89,7 @@ impl Pane {
         let focus = self.surface.read(cx).focus.clone();
         cx.defer(move |cx| {
             if let Some(window) = cx.active_window() {
-                let _ = window.update(cx, |_, window, _| window.focus(&focus));
+                let _ = window.update(cx, |_, window, cx| window.focus(&focus, cx));
             }
         });
     }
@@ -105,7 +105,8 @@ impl Pane {
         }
         self.open = true;
         self.point(cx);
-        window.focus(&self.surface.read(cx).focus);
+        let focus = self.surface.read(cx).focus.clone();
+        window.focus(&focus, cx);
         cx.notify();
     }
 
@@ -125,7 +126,7 @@ impl Pane {
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = false;
-        window.focus(&self.back);
+        window.focus(&self.back.clone(), cx);
         cx.notify();
     }
 

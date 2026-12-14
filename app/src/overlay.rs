@@ -3,9 +3,10 @@
 
 use std::time::Duration;
 
+use gpui::component::scroll::ScrollableElement as _;
 use gpui::{
-    AnyElement, AnyView, App, ClipboardItem, Context, MouseButton, Pixels, Point, Rgba, SharedString, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px,
+    AnyElement, AnyView, App, ClipboardItem, Context, Pixels, Point, SharedString, Window, div, linear_color_stop,
+    linear_gradient, prelude::*, px,
 };
 
 use skbd_ops::agents::{self, Adopt};
@@ -13,25 +14,25 @@ use skbd_ops::edit::{self, SetStatus};
 use skbd_ops::{github, view};
 
 use crate::card::MONO;
-use crate::draft::Draft;
-use crate::menu::{self, Action};
-use crate::textbox::{self, Typed};
-use crate::theme::{BLACK, CLEAR, alpha, mix};
+use crate::field::{self, Field, Typed};
+use crate::linked::Linked;
+use crate::menu::Action;
+use crate::theme::{BLACK, alpha, mix};
 use crate::{BoardView, cli, derive, slack};
 
 /// The open Slack draft.
 pub struct Composer {
-    pub draft: Draft,
+    pub draft: Linked,
     /// Every PR out for review, and whether the message names it.
     pub picks: Vec<slack::Pick>,
     /// The address being typed for a link, while one is.
-    pub linking: Option<String>,
+    pub linking: Option<Field>,
 }
 
 impl Composer {
     pub fn new(picks: Vec<slack::Pick>) -> Self {
         let on: Vec<slack::ReviewPr> = picks.iter().filter(|pick| pick.on).map(|pick| pick.pr.clone()).collect();
-        Self { draft: Draft::for_prs(&on), picks, linking: None }
+        Self { draft: Linked::for_prs(&on), picks, linking: None }
     }
 
     fn picked(&self) -> usize {
@@ -59,38 +60,10 @@ pub enum OfferRun {
     Resume { id: String },
 }
 
-/// The small label that appears when the pointer rests on something.
-pub struct Tip {
-    text: SharedString,
-    panel: Rgba,
-    line: Rgba,
-    ink: Rgba,
-}
-
-impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .max_w(px(420.))
-            .px(px(8.))
-            .py(px(5.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(self.line)
-            .bg(self.panel)
-            .shadow_lg()
-            .text_size(px(11.))
-            .text_color(self.ink)
-            .child(self.text.clone())
-    }
-}
-
-/// What an element's `.tooltip(..)` takes, for a line of text in the theme's colours.
-pub fn tip(
-    text: impl Into<SharedString>,
-    p: &crate::theme::Palette,
-) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    let (text, panel, line, ink) = (text.into(), p.card_hi, p.line, p.ink);
-    move |_, cx| cx.new(|_| Tip { text: text.clone(), panel, line, ink }).into()
+/// What an element's `.tooltip(..)` takes, for a line of text in the kit's tooltip.
+pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |window, cx| gpui::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
 }
 
 pub const KEYS: [(&str, &str); 27] = [
@@ -246,34 +219,18 @@ impl BoardView {
     // --- a card's menu ------------------------------------------------------
 
     /// Arrow keys and enter work inside an open menu.
-    pub fn menu_key(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some((id, _)) = self.menu.clone() else { return };
-        let items: Vec<menu::Item> =
-            self.task(&id).map(|t| menu::items(t, self.can_spawn)).unwrap_or_default().into_iter().flatten().collect();
-        let last = items.len().saturating_sub(1);
+    /// The menu steers itself by the arrows, enter and escape. The board's own `j` and `k` steer it too.
+    pub fn menu_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         match key {
-            "escape" => self.menu = None,
-            "down" | "j" => {
-                self.menu_at = if self.menu_at >= last { 0 } else { self.menu_at + 1 };
-                self.audio.play("hover");
-            }
-            "up" | "k" => {
-                self.menu_at = if self.menu_at == 0 { last } else { self.menu_at - 1 };
-                self.audio.play("hover");
-            }
-            "enter" => {
-                if let Some(item) = items.get(self.menu_at) {
-                    return self.run_menu(&id, item.action.clone(), cx);
-                }
-            }
-            _ => {}
+            "j" => window.dispatch_action(Box::new(gpui::base::actions::SelectDown), cx),
+            "k" => window.dispatch_action(Box::new(gpui::base::actions::SelectUp), cx),
+            _ => return,
         }
-        cx.notify();
+        self.audio.play("hover");
     }
 
     pub fn open_menu(&mut self, id: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
         self.selected = Some(id.to_string());
-        self.menu_at = 0;
         self.menu = Some((id.to_string(), at));
         self.audio.play("press");
         cx.notify();
@@ -294,6 +251,7 @@ impl BoardView {
                 self.open_launch(id, cx);
                 self.fresh = self.launching.is_some();
             }
+            Action::Add => self.open_add_agent(id, cx),
             Action::Detach => {
                 let (id, ok) = (id.to_string(), format!("detached {id} from its agent"));
                 self.act(ok, cx, move || {
@@ -337,118 +295,6 @@ impl BoardView {
         cx.notify();
     }
 
-    pub fn menu_layer(&self, viewport: gpui::Size<Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (id, at) = self.menu.as_ref()?;
-        let task = self.task(id)?;
-        let p = self.palette;
-        let groups = menu::items(task, self.can_spawn);
-        let rows: usize = groups.iter().map(Vec::len).sum();
-        // Kept on screen: the menu opens up or left when the click was near an edge,
-        // and scrolls when the window is shorter than it.
-        let room = (f32::from(viewport.height) - 8.).max(60.);
-        let height = (34. + rows as f32 * 27. + groups.len() as f32 * 9.).min(room);
-        let left = f32::from(at.x).min(f32::from(viewport.width) - 270.).max(4.);
-        let top = f32::from(at.y).min(f32::from(viewport.height) - height - 4.).max(4.);
-
-        let mut body = div()
-            .id("menu")
-            .absolute()
-            .left(px(left))
-            .top(px(top))
-            .w(px(262.))
-            .max_h(px(f32::from(viewport.height) - top - 4.))
-            .overflow_y_scroll()
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
-            .p(px(5.))
-            .rounded(px(p.radius + 1.))
-            .border_1()
-            .border_color(mix(p.accent, BLACK, 0.6))
-            .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
-            .shadow_lg()
-            .on_click(|_, _, cx| cx.stop_propagation())
-            // A press inside the menu must not reach the shade behind it,
-            // which closes the menu before the click on an item can land.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .px(px(8.))
-                    .py(px(6.))
-                    .text_size(px(11.))
-                    .text_color(p.ink_faint)
-                    .overflow_hidden()
-                    .line_clamp(1)
-                    .text_ellipsis()
-                    .child(SharedString::from(task.title.clone())),
-            );
-        let mut row = 0;
-        for (at, group) in groups.into_iter().enumerate() {
-            if at > 0 {
-                body = body.child(div().my(px(4.)).h(px(1.)).bg(p.line));
-            }
-            for item in group {
-                let lit = row == self.menu_at;
-                row += 1;
-                let id = id.clone();
-                let action = item.action.clone();
-                body = body.child(
-                    div()
-                        .id(SharedString::from(format!("menu-{}", item.label)))
-                        .debug_selector({
-                            let label = item.label.clone();
-                            move || format!("menu-{label}")
-                        })
-                        .flex()
-                        .items_center()
-                        .px(px(8.))
-                        .py(px(5.))
-                        .rounded(px(5.))
-                        .text_size(px(12.))
-                        .cursor_pointer()
-                        .when(lit, |row| row.bg(mix(p.accent, CLEAR, 0.16)).text_color(p.accent_lt))
-                        .hover(|row| row.bg(mix(p.accent, CLEAR, 0.16)).text_color(p.accent_lt))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .overflow_hidden()
-                                .line_clamp(1)
-                                .text_ellipsis()
-                                .child(SharedString::from(item.label.clone())),
-                        )
-                        .children(item.hint.map(|hint| {
-                            div().flex_none().font_family(MONO).text_size(px(10.)).text_color(p.ink_faint).child(hint)
-                        }))
-                        .on_click(cx.listener(move |view, _, _, cx| view.run_menu(&id, action.clone(), cx))),
-                );
-            }
-        }
-        Some(
-            div()
-                .id("menu-shade")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .occlude()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|view, _, _, cx| {
-                        view.menu = None;
-                        cx.notify();
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|view, _, _, cx| {
-                        view.menu = None;
-                        cx.notify();
-                    }),
-                )
-                .child(body)
-                .into_any_element(),
-        )
-    }
-
     // --- asking for review --------------------------------------------------
 
     pub fn open_composer(&mut self, cx: &mut Context<Self>) {
@@ -474,52 +320,39 @@ impl BoardView {
     /// clipboard is offered, since that is usually where it just came from.
     fn start_link(&mut self, cx: &mut Context<Self>) {
         let Some(composer) = &mut self.composing else { return };
-        if composer.draft.selection().is_none() {
+        if composer.draft.selected(cx).is_none() {
             return self.say("select the text to link first", cx);
         }
         let offered = cx
             .read_from_clipboard()
             .and_then(|c| c.text())
             .filter(|t| t.starts_with("http") && !t.contains(char::is_whitespace));
-        composer.linking = Some(offered.unwrap_or_default());
+        composer.linking = Some(Field::line(&offered.unwrap_or_default()));
     }
 
-    /// The composer owns the keyboard while it is open: it is a small editor.
-    pub fn compose_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
+    /// The draft and the link's address edit themselves. The keys that come up here end something.
+    pub fn compose_key(&mut self, event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
-        let cmd = stroke.modifiers.platform;
-        let key = stroke.key.as_str();
-        let pasted = || cx.read_from_clipboard().and_then(|c| c.text());
-
-        // While a link is being typed, the keys go to its address.
-        if let Some(composer) = self.composing.as_mut().filter(|c| c.linking.is_some()) {
-            let address = composer.linking.as_mut().unwrap();
-            match key {
+        let Some(composer) = self.composing.as_mut() else { return };
+        if let Some(address) = composer.linking.as_ref() {
+            match stroke.key.as_str() {
                 "escape" => composer.linking = None,
                 "enter" => {
-                    let url = composer.linking.take().unwrap_or_default();
-                    composer.draft.link(&url);
-                }
-                "backspace" => {
-                    address.pop();
-                }
-                "v" if cmd => address.push_str(pasted().unwrap_or_default().lines().next().unwrap_or("")),
-                _ if !cmd && !stroke.modifiers.control => {
-                    if let Some(typed) = &stroke.key_char {
-                        address.push_str(typed);
+                    let url = address.text().to_string();
+                    composer.linking = None;
+                    if let Err(why) = composer.draft.link(&url, window, cx) {
+                        self.say(why, cx);
                     }
                 }
                 _ => {}
             }
             return cx.notify();
         }
-
-        if key == "k" && cmd {
+        if stroke.key == "k" && stroke.modifiers.platform {
             self.start_link(cx);
             return cx.notify();
         }
-        let Some(composer) = &mut self.composing else { return };
-        match textbox::key(&mut composer.draft, event, cx) {
+        match field::key(event) {
             Typed::Cancel => self.composing = None,
             Typed::Submit => self.copy_draft(cx),
             Typed::Edited => {}
@@ -534,7 +367,7 @@ impl BoardView {
         }
         Some(
             self.button("ask-review", format!("ask for review {count}"))
-                .tooltip(tip("draft a Slack message for the PRs in review \u{2014} press s", &self.palette))
+                .tooltip(tip("draft a Slack message for the PRs in review \u{2014} press s"))
                 .on_click(cx.listener(|view, _, _, cx| view.open_composer(cx)))
                 .into_any_element(),
         )
@@ -543,7 +376,7 @@ impl BoardView {
     pub fn composer_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let composer = self.composing.as_ref()?;
         let p = self.palette;
-        let lines = self.textbox("draft", &composer.draft, |view| view.composing.as_mut().map(|c| &mut c.draft), cx);
+        let lines = composer.draft.lines();
         let now = derive::now();
         let picks: Vec<AnyElement> = composer
             .picks
@@ -597,7 +430,7 @@ impl BoardView {
                     .into_any_element()
             })
             .collect();
-        let linking = composer.linking.clone().map(|address| {
+        let linking = composer.linking.as_ref().map(|address| address.lines("draft-link-to")).map(|address| {
             div()
                 .flex()
                 .items_center()
@@ -611,28 +444,11 @@ impl BoardView {
                 .font_family(MONO)
                 .text_size(px(12.))
                 .child(div().text_color(p.ink_faint).child("link to"))
-                .child(SharedString::from(format!("{address}\u{2502}")))
-                .child(div().flex_1())
+                .child(div().flex_1().children(address))
                 .child(div().text_color(p.ink_faint).child("enter links \u{b7} empty unlinks \u{b7} esc cancels"))
         });
         Some(
             div()
-                .id("slack-shade")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(gpui::rgba(0x04060cbd))
-                .occlude()
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.composing = None;
-                    cx.notify();
-                }))
-                .child(
-                    div()
                         .id("slack-box")
                         .flex()
                         .flex_col()
@@ -658,7 +474,7 @@ impl BoardView {
                                 .flex()
                                 .flex_col()
                                 .max_h(px(170.))
-                                .overflow_y_scroll()
+                                .overflow_y_scrollbar()
                                 .children(picks),
                         )
                         .child(
@@ -684,7 +500,7 @@ impl BoardView {
                                 .gap(px(8.))
                                 .child(
                                     self.button("draft-reset", "reset")
-                                        .tooltip(tip("rebuild the picks and the draft from the board", &p))
+                                        .tooltip(tip("rebuild the picks and the draft from the board"))
                                         .on_click(cx.listener(|view, _, _, cx| {
                                             view.composing = None;
                                             view.open_composer(cx);
@@ -692,7 +508,7 @@ impl BoardView {
                                 )
                                 .child(
                                     self.button("draft-link", "link")
-                                        .tooltip(tip("link the selected text \u{2014} \u{2318}K", &p))
+                                        .tooltip(tip("link the selected text \u{2014} \u{2318}K"))
                                         .on_click(cx.listener(|view, _, _, cx| {
                                             view.start_link(cx);
                                             cx.notify();
@@ -705,68 +521,159 @@ impl BoardView {
                                 })))
                                 .child(
                                     self.gold("draft-copy", "copy  \u{2318}\u{21b5}")
-                                        .tooltip(tip("copy \u{2014} \u{2318}\u{21b5}", &p))
+                                        .tooltip(tip("copy \u{2014} \u{2318}\u{21b5}"))
                                         .on_click(cx.listener(|view, _, _, cx| view.copy_draft(cx))),
                                 ),
-                        ),
-                )
+                        )
                 .into_any_element(),
         )
     }
 
     // --- help ---------------------------------------------------------------
 
-    pub fn help_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.help {
-            return None;
+    /// One overlay's box and how wide it is, when that overlay is open.
+    fn sheet(&self, name: &str, viewport: gpui::Size<Pixels>, cx: &mut Context<Self>) -> Option<(Pixels, AnyElement)> {
+        let most = |most: f32| px((f32::from(viewport.width) * 0.94).min(most));
+        let (wide, inside) = match name {
+            "picker" => (most(1060.), self.picking.then(|| self.picker(viewport, cx))),
+            "mixer" => (most(620.), self.mixer_layer(viewport, cx)),
+            "slack" => (most(680.), self.composer_layer(cx)),
+            "review" => (most(560.), self.review_layer(cx)),
+            "launch" => (most(600.), self.launch_layer(cx)),
+            "new-task" => (most(640.), self.new_task_layer(cx)),
+            "work-in" => (most(560.), self.work_in_layer(cx)),
+            "checkout" => (most(680.), self.checkout_layer(cx)),
+            "close" => (most(640.), self.close_layer(cx)),
+            "detail" => (most(720.), self.detail_layer(Some(viewport), cx)),
+            "draft" => (most(860.), self.prose_layer(Some(viewport), cx)),
+            _ => (most(980.), self.config_layer(viewport, cx)),
+        };
+        Some((wide, inside?))
+    }
+
+    /// Keep each open overlay in the kit's dialog, which gives it the backdrop and holds focus inside.
+    pub fn tend_sheets(&mut self, viewport: gpui::Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui::component::WindowExt as _;
+        use gpui::component::dialog::DialogEntrance;
+
+        // A later name opens over an earlier one.
+        const SHEETS: [&str; 12] = [
+            "detail", "draft", "picker", "mixer", "slack", "review", "launch", "new-task", "work-in", "checkout",
+            "close", "config",
+        ];
+        for name in SHEETS {
+            let wanted = self.sheet(name, viewport, cx).is_some();
+            if wanted == self.sheets.contains_key(name) {
+                continue;
+            }
+            if let Some(open) = self.sheets.remove(name) {
+                window.close_dialog_by_id(open, cx);
+                self.refocus = true;
+                continue;
+            }
+            let board = cx.entity().downgrade();
+            let open = window.open_dialog(cx, move |dialog, window, cx| {
+                let viewport = window.viewport_size();
+                // The board draws the box, so its buttons and keys reach the board.
+                let drawn = board
+                    .update(cx, |view, cx| {
+                        let (wide, inside) = view.sheet(name, viewport, cx)?;
+                        Some((wide, view.keyed(div(), cx).track_focus(&view.sheet_focus).child(inside)))
+                    })
+                    .ok()
+                    .flatten();
+                let Some((wide, inside)) = drawn else { return dialog };
+                let shut = board.clone();
+                dialog
+                    .close_button(false)
+                    .centered()
+                    .entrance(DialogEntrance::Fade)
+                    .keyboard(false)
+                    .w(wide)
+                    .p_0()
+                    .border_0()
+                    .bg(crate::theme::CLEAR)
+                    // A press on the backdrop is escape to the overlay.
+                    .on_close(move |_, window, cx| {
+                        shut.update(cx, |view, cx| {
+                            view.sheets.remove(name);
+                            let escape = gpui::KeyDownEvent {
+                                keystroke: gpui::Keystroke::parse("escape").unwrap(),
+                                is_held: false,
+                                prefer_character_input: false,
+                            };
+                            view.on_key(&escape, window, cx);
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .child(inside)
+            });
+            self.sheets.insert(name, open);
+            self.refocus = true;
         }
+    }
+
+    /// Open the help sheet in the kit's dialog, and close it when it is no longer wanted.
+    pub fn tend_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui::component::WindowExt as _;
+
+        if self.help == self.help_up.is_some() {
+            return;
+        }
+        let Some(open) = self.help_up.take() else {
+            self.help_up = Some(self.open_help(window, cx));
+            return;
+        };
+        window.close_dialog_by_id(open, cx);
+        // The keyboard goes back to the board.
+        window.focus(&self.focus.clone(), cx);
+    }
+
+    fn open_help(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::component::dialog::DialogId {
+        use gpui::component::WindowExt as _;
+
         let p = self.palette;
         let manifest = self.pack.as_ref().map(|pack| &pack.manifest);
         let name = manifest.map_or("skbd board".to_string(), |m| m.name.clone());
         let blurb = manifest.map(|m| m.blurb.clone()).unwrap_or_default();
-        Some(
-            div()
-                .id("help-shade")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
+        let can_spawn = self.can_spawn;
+        let board = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let (shut, key) = (board.clone(), board.clone());
+            let close = move |board: &gpui::WeakEntity<Self>, cx: &mut App| {
+                board
+                    .update(cx, |view, cx| {
+                        view.help = false;
+                        cx.notify();
+                    })
+                    .ok();
+            };
+            let sheet = div()
+                .id("help-box")
+                .debug_selector(|| "help-box".to_string())
                 .flex()
-                .items_center()
-                .justify_center()
-                .bg(gpui::rgba(0x04060cbd))
-                .occlude()
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.help = false;
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .id("help-box")
-                        .flex()
-                        .flex_col()
-                        .min_w(px(410.))
-                        .max_w(px(520.))
-                        .px(px(24.))
-                        .py(px(20.))
-                        .rounded(px(13.))
-                        .border_1()
-                        .border_color(p.accent_dk)
-                        .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
-                        .shadow_lg()
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(crate::card::lettering(name, 13., &p))
-                        .child(div().mt(px(4.)).mb(px(16.)).text_size(px(12.)).italic().text_color(p.ink_faint).child(SharedString::from(blurb)))
+                .flex_col()
+                // `?` shuts the sheet, as it opened it.
+                .on_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
+                    if event.keystroke.key_char.as_deref() == Some("?") {
+                        close(&key, cx);
+                    }
+                })
+                        .child(crate::card::lettering(name.clone(), 13., &p))
+                        .child(div().mt(px(4.)).mb(px(16.)).text_size(px(12.)).italic().text_color(p.ink_faint).child(SharedString::from(blurb.clone())))
                         .child(div().flex().flex_col().gap(px(8.)).children(KEYS.iter().map(|(key, what)| {
                             div()
                                 .flex()
                                 .items_baseline()
                                 .gap(px(14.))
-                                .child(div().flex_none().w(px(70.)).font_family(MONO).text_size(px(11.)).text_color(p.accent).child(*key))
+                                .child(div().flex().flex_none().w(px(84.)).child(
+                                    gpui::component::kbd::Kbd::label(*key).font_family(MONO).text_size(px(11.)).text_color(p.accent),
+                                ))
                                 .child(div().text_size(px(12.)).text_color(p.ink_dim).child(*what))
                         })))
                         // Without herdr the work keys behave differently, so the sheet says so.
-                        .when(!self.can_spawn, |sheet| {
+                        .when(!can_spawn, |sheet| {
                             sheet.child(
                                 div()
                                     .mt(px(16.))
@@ -777,10 +684,18 @@ impl BoardView {
                                     .text_color(p.ink_faint)
                                     .child("herdr is not running, so w and b queue the task instead of opening a tab. Drain the queue with `skbd take`."),
                             )
-                        }),
-                )
-                .into_any_element(),
-        )
+                        });
+            dialog
+                .close_button(false)
+                .w(px(520.))
+                .px(px(24.))
+                .py(px(20.))
+                .rounded(px(13.))
+                .border_color(p.accent_dk)
+                .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
+                .on_close(move |_, _, cx| close(&shut, cx))
+                .child(sheet)
+        })
     }
 
     // --- what is done -------------------------------------------------------
@@ -800,7 +715,7 @@ impl BoardView {
                 .max_h(px(150.))
                 .px(px(14.))
                 .pb(px(12.))
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .children(self.filters.lane(&self.board, "done").into_iter().take(60).map(|t| {
                     let id = t.id.clone();
                     div()

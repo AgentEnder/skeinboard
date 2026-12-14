@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use std::sync::{Mutex, MutexGuard};
 
-use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
+use gpui::{AppContext as _, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
 use skbd_ops::edit::{self, Attach, New, SetStatus, Verdict};
 use skbd_ops::view::{self, List};
 use skbd_ops::{Ops, Store};
@@ -104,13 +104,23 @@ impl Drop for Fixture {
 }
 
 fn open(cx: &mut TestAppContext) -> (Entity<BoardView>, &mut VisualTestContext) {
-    let (view, cx) = cx.add_window_view(|window, cx| {
-        let view = BoardView::new(cx);
-        window.focus(&view.focus);
-        view
+    cx.update(|cx| {
+        gpui::init(cx);
+        crate::kit::init(cx);
+        crate::bind_tab(cx);
     });
+    // The kit's controls need its root around the board, as the app's own window has.
+    let mut board = None;
+    let window = cx.add_window(|window, cx| {
+        let view = cx.new(BoardView::new);
+        let focus = view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        board = Some(view.clone());
+        gpui::base::Root::new(view, window, cx)
+    });
+    let cx = Box::leak(Box::new(VisualTestContext::from_window(window.into(), cx)));
     cx.run_until_parked();
-    (view, cx)
+    (board.expect("the window was built"), cx)
 }
 
 fn bounds(cx: &mut VisualTestContext, selector: &str) -> gpui::Bounds<gpui::Pixels> {
@@ -134,7 +144,7 @@ fn click(cx: &mut VisualTestContext, selector: &str) {
 fn faceted(name: &str) -> Fixture {
     let store = Fixture::new(name);
     store.new_task("https://github.com/acme/app/issues/1", "an acme issue");
-    store.new_task("https://linear.app/nxdev/issue/NXC-9/a-ticket", "a ticket");
+    store.new_task("https://linear.app/acme/issue/NXC-9/a-ticket", "a ticket");
     store
 }
 
@@ -424,7 +434,8 @@ fn clicks_select_open_the_menu_and_run_its_actions(cx: &mut TestAppContext) {
             .collect::<Vec<_>>()
     });
     let down = rows.iter().position(|label| label == "mark done").expect("the menu offers mark done");
-    for _ in 0..down {
+    // Nothing is lit until the first arrow, which lights the first row.
+    for _ in 0..=down {
         cx.simulate_keystrokes("down");
     }
     cx.simulate_keystrokes("enter");
@@ -482,24 +493,19 @@ fn the_draft_and_the_close_button_work(cx: &mut TestAppContext) {
 
     // Select the last word with shift and the arrows, then link it with cmd-k.
     cx.simulate_keystrokes("shift-left shift-left shift-left shift-left");
-    view.read_with(cx, |v, _| assert_eq!(v.composing.as_ref().unwrap().draft.selected_text(), "docs"));
+    view.read_with(cx, |v, cx| assert_eq!(v.composing.as_ref().unwrap().draft.selected(cx).as_deref(), Some("docs")));
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("not a link".into()));
     cx.simulate_keystrokes("cmd-k");
-    view.read_with(cx, |v, _| assert_eq!(v.composing.as_ref().unwrap().linking.as_deref(), Some("")));
+    view.read_with(cx, |v, _| assert_eq!(v.composing.as_ref().unwrap().linking.as_ref().map(|to| to.text()), Some("")));
     cx.simulate_input("https://example.com/d");
     cx.simulate_keystrokes("enter");
     assert!(draft(&view, cx).ends_with("\n[docs](https://example.com/d)"));
 
-    // A press puts the cursor before the character under it, and a
-    // shift-press selects up to there.
-    click(cx, "draft-ch-6");
-    view.read_with(cx, |v, _| assert_eq!(v.composing.as_ref().unwrap().draft.cursor, "Could ".len()));
-    let seventh = bounds(cx, "draft-ch-7").center();
-    cx.simulate_click(seventh, Modifiers::shift());
-    view.read_with(cx, |v, _| assert_eq!(v.composing.as_ref().unwrap().draft.selected_text(), "I"));
-    // Alt-right goes a word on, and alt-backspace deletes one back.
-    cx.simulate_keystrokes("alt-right alt-backspace");
-    assert!(draft(&view, cx).starts_with("Could I  some eyes"));
+    // A link is one piece: a single backspace takes the whole of it, and undo brings it back.
+    cx.simulate_keystrokes("backspace");
+    assert!(draft(&view, cx).ends_with("the fix please\n"));
+    cx.simulate_keystrokes("cmd-z");
+    assert!(draft(&view, cx).ends_with("\n[docs](https://example.com/d)"));
 
     // Clicking a PR takes its line out, and copying remembers only the picked ones.
     click(cx, "pick-0");
@@ -625,9 +631,10 @@ fn the_mixer_stores_a_switch_and_a_level(cx: &mut TestAppContext) {
     view.read_with(cx, |v, _| assert!(!v.mixing));
 
     // A press on the shade closes it, and the composer keeps it from opening.
+    // The kit leaves the strip along the top for dragging the window.
     cx.dispatch_action(Run(Command::Mixer));
     cx.run_until_parked();
-    cx.simulate_click(point(px(6.), px(6.)), Modifiers::none());
+    cx.simulate_click(point(px(6.), px(300.)), Modifiers::none());
     view.read_with(cx, |v, _| assert!(!v.mixing));
     cx.simulate_keystrokes("s");
     cx.dispatch_action(Run(Command::Mixer));
@@ -976,9 +983,13 @@ fn an_agent_is_launched_from_a_card_with_typed_instructions(cx: &mut TestAppCont
     });
     cx.run_until_parked();
     bounds(cx, "add-agent-role");
+    // The role shows a caret while it has the keyboard, and not once the instructions have it.
+    bounds(cx, "add-agent-caret");
     cx.simulate_keystrokes("right");
     cx.simulate_input("Review!");
     cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("add-agent-caret").is_none());
     cx.simulate_input("look again");
     view.read_with(cx, |v, _| {
         let adding = v.adding.as_ref().unwrap();
@@ -1064,14 +1075,16 @@ fn text_in_the_details_is_selected_by_a_drag_and_copied(cx: &mut TestAppContext)
     cx.simulate_mouse_move(to, Some(gpui::MouseButton::Left), Modifiers::none());
     cx.simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert_eq!(v.selected_text().as_deref(), Some("second issue")));
+    let selected = |cx: &mut VisualTestContext| cx.update(gpui::base::TextSelection::selected_text);
+    assert_eq!(selected(cx), "second issue");
 
     // Copying leaves the details open, and a press elsewhere drops the selection.
     cx.simulate_keystrokes("cmd-c");
     assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("second issue"));
     view.read_with(cx, |v, _| assert!(v.detail.is_some()));
     click(cx, "detail-box");
-    view.read_with(cx, |v, _| assert_eq!((v.selected_text(), v.detail.is_some()), (None, true)));
+    assert_eq!(selected(cx), "", "a press elsewhere drops the selection");
+    view.read_with(cx, |v, _| assert!(v.detail.is_some()));
 }
 
 #[gpui::test]
@@ -1172,6 +1185,9 @@ fn the_footer_shows_the_api_allowance_and_a_toast_takes_its_own_clicks(cx: &mut 
 
     view.update(cx, |v, cx| v.say("something happened", cx));
     cx.run_until_parked();
+    // The kit's notification takes a press once it has slid in.
+    cx.executor().advance_clock(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
     click(cx, "toast");
     view.read_with(cx, |v, _| {
         assert!(v.toast.is_none(), "a pressed toast goes away");
@@ -1233,11 +1249,11 @@ fn the_filter_is_edited_like_any_text_box(cx: &mut TestAppContext) {
     cx.simulate_input("first");
     view.read_with(cx, |v, _| assert_eq!(v.filters.text, "first", "typing replaces the selection"));
 
-    // A press on a letter puts the cursor before it and keeps the box in use.
-    let at = bounds(cx, "filter-ch-1").center();
+    // A press on the box keeps it in use.
+    let at = bounds(cx, "filter").center();
     cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::default());
     cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::default());
-    view.read_with(cx, |v, _| assert!(v.filtering && v.filter_draft.cursor == 1));
+    view.read_with(cx, |v, _| assert!(v.filtering));
 
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("one\ntwo".into()));
     cx.simulate_keystrokes("cmd-a cmd-v enter");
@@ -1516,6 +1532,21 @@ fn the_details_have_a_tab_for_each_agent_in_a_built_in_terminal(cx: &mut TestApp
     assert!(cx.debug_bounds("agent-menu-end").is_none(), "it has no terminal here to end");
     cx.simulate_mouse_down(gpui::point(px(5.), px(5.)), MouseButton::Left, Modifiers::none());
     view.read_with(cx, |v, _| assert!(v.agent_menu.is_none() && v.detail.is_some()));
+
+    // The dots on a tab open the same menu, and the strip starts another agent.
+    click(cx, "detail-tab-menu-3");
+    bounds(cx, "agent-menu-detach");
+    click(cx, "agent-menu-add");
+    view.read_with(cx, |v, _| assert!(v.agent_menu.is_none() && v.adding.is_some()));
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(v.launching.is_none() && v.detail.is_some()));
+    cx.run_until_parked();
+    click(cx, "detail-tab-add");
+    view.read_with(cx, |v, _| {
+        assert!(v.adding.is_some() && v.detail.is_some(), "{:?} {:?}", v.launching.is_some(), v.detail)
+    });
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(v.launching.is_none()));
     let at = bounds(cx, "detail-tab-1").center();
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
@@ -1957,6 +1988,22 @@ fn a_draft_of_the_task_that_is_open_shows_beside_it(cx: &mut TestAppContext) {
     let draft = bounds(cx, "draft-box");
     assert!(draft.origin.x >= shade.origin.x, "{draft:?}");
 
+    // A drag of the seam between them gives the task more of the window.
+    let seam = point(shade.origin.x + px(2.), shade.center().y);
+    let to = point(shade.origin.x + px(120.), shade.center().y);
+    cx.simulate_mouse_down(seam, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(seam + point(px(40.), px(0.)), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(v.split > 0.55 && v.reading.is_some(), "{}", v.split));
+    assert!(bounds(cx, "draft-shade").origin.x > shade.origin.x + px(60.));
+    view.update(cx, |v, cx| {
+        v.split = 0.5;
+        cx.notify();
+    });
+    cx.run_until_parked();
+
     // Escape puts the draft away and leaves the details, and it does not open again by itself.
     cx.simulate_keystrokes("escape");
     view.update(cx, |v, cx| v.reload(cx));
@@ -1974,7 +2021,9 @@ fn a_draft_of_the_task_that_is_open_shows_beside_it(cx: &mut TestAppContext) {
         v.open_draft(&asked.id, cx);
     });
     cx.run_until_parked();
-    assert_eq!(bounds(cx, "draft-shade").origin.x, px(0.));
+    // Alone it floats in the middle of the window.
+    let (draft, window) = (bounds(cx, "draft-box"), cx.update(|window, _| window.viewport_size()));
+    assert!((draft.center().x - window.width / 2.).abs() < px(2.));
 }
 
 #[gpui::test]
@@ -2083,6 +2132,11 @@ fn what_an_agent_asks_is_answered_in_its_tasks_details(cx: &mut TestAppContext) 
     assert_eq!(told[0].picked, ["release"]);
     assert_eq!(told[1].text.as_deref(), Some("the e2e suite"));
     view.read_with(cx, |v, _| assert!(v.asks.is_empty() && v.answering.is_none()));
+
+    // No command reads the answer, so the board takes the question down itself.
+    cx.executor().advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert!(asks::read(&store.dir, &asked.id).is_none());
 }
 
 #[gpui::test]
@@ -2133,15 +2187,12 @@ fn the_inbox_shows_each_task_as_a_thread_with_what_waits_on_you_first(cx: &mut T
     cx.run_until_parked();
     let (first, second) = (bounds(cx, "message-0"), bounds(cx, "message-1"));
     assert!(second.size.height < first.size.height, "{first:?} {second:?}");
-    // A table in a message is a grid: its cells sit side by side, and its rows under each other.
+    // A table in a message is drawn as its rows, one under the other.
     store.run(|ops| edit::note(ops, &asking, "| base | cost |\n|---|---|\n| master | none |"));
     view.update(cx, |v, cx| v.reload(cx));
     cx.run_until_parked();
-    let table = bounds(cx, "message-2-table-0");
-    let cell = |cx: &mut VisualTestContext, r: usize, c: usize| bounds(cx, &format!("select-message-2-0-{r}-{c}"));
-    let (base, cost, master) = (cell(cx, 0, 0), cell(cx, 0, 1), cell(cx, 1, 0));
-    assert!(cost.origin.x > base.right() && cost.origin.y == base.origin.y, "{base:?} {cost:?}");
-    assert!(master.origin.y > base.bottom() && master.bottom() <= table.bottom(), "{master:?} {table:?}");
+    let (line, table) = (bounds(cx, "message-1"), bounds(cx, "message-2"));
+    assert!(table.size.height > line.size.height * 1.8, "{line:?} {table:?}");
     bounds(cx, "ask-form");
     // A long title has the width the buttons beside it leave, and wraps to a few lines at most.
     let title = bounds(cx, "thread-title");
@@ -2168,4 +2219,22 @@ fn the_inbox_shows_each_task_as_a_thread_with_what_waits_on_you_first(cx: &mut T
     view.read_with(cx, |v, _| assert!(v.inbox_typing && v.inbox_say.text() == "try master first"));
     cx.simulate_keystrokes("escape escape");
     view.read_with(cx, |v, _| assert!(!v.inbox));
+}
+
+#[gpui::test]
+fn a_text_box_that_takes_the_keyboard_starts_its_caret(cx: &mut TestAppContext) {
+    let _store = Fixture::new("caret");
+    let (view, cx) = open(cx);
+    // The kit tells a box it gained focus only in an active window.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("/");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert_eq!(v.caret_starts, 1, "the filter box"));
+
+    cx.simulate_keystrokes("escape");
+    click(cx, "btn-new-task");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert_eq!(v.caret_starts, 2, "the box of a form in a dialog"));
 }

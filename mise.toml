@@ -3,8 +3,8 @@
 #   mise install     # once, and after any change here
 #
 [tools]
-# The app builds with gpui, which needs a recent stable toolchain.
-rust = { version = "1.97.0", components = ["rustfmt", "clippy"] }
+# The app builds on GPUI Kit, which needs Rust 1.100. The plugins build to wasm.
+rust = { version = "1.100.1", components = ["rustfmt", "clippy"], targets = "wasm32-unknown-unknown" }
 
 # pnpm comes from package.json's `packageManager` field through corepack.
 node = "26"

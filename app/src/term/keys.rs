@@ -189,11 +189,11 @@ pub fn paste(text: &str, mode: Mode) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    fn press(text: &str) -> Option<Vec<u8>> {
+    fn press(text: &'static str) -> Option<Vec<u8>> {
         bytes_for(&Keystroke::parse(text).unwrap(), Mode::default())
     }
 
-    fn typed(key: &str, key_char: &str) -> Option<Vec<u8>> {
+    fn typed(key: &'static str, key_char: &str) -> Option<Vec<u8>> {
         let mut stroke = Keystroke::parse(key).unwrap();
         stroke.key_char = Some(key_char.to_string());
         bytes_for(&stroke, Mode::default())

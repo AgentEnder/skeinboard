@@ -6,9 +6,9 @@
 use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
 
 use crate::card::MONO;
-use crate::draft::Draft;
+use crate::field::Field;
+use crate::field::{self, Typed};
 use crate::model::Task;
-use crate::textbox::{self, Typed};
 use crate::theme::{BLACK, CLEAR, mix};
 use crate::{BoardView, menu};
 
@@ -27,7 +27,7 @@ pub struct WorkIn {
     /// The match that enter picks. With none, enter starts the work.
     pub at: Option<usize>,
     /// Instructions for the agent, added to its brief.
-    pub say: Draft,
+    pub say: Field,
     /// The instructions have the keyboard, and not the repos.
     pub saying: bool,
 }
@@ -92,7 +92,7 @@ impl BoardView {
             repos,
             text: String::new(),
             at: None,
-            say: Draft::default(),
+            say: Field::default(),
             saying: false,
         });
         self.audio.play("press");
@@ -131,7 +131,7 @@ impl BoardView {
                 ask.saying = false;
                 return cx.notify();
             }
-            match textbox::key(&mut ask.say, event, cx) {
+            match field::key(event) {
                 Typed::Cancel => self.working_in = None,
                 Typed::Submit => return self.start_work_in(cx),
                 Typed::Edited => {}
@@ -192,13 +192,13 @@ impl BoardView {
     pub fn start_work_in(&mut self, cx: &mut Context<Self>) {
         let Some(ask) = self.working_in.take() else { return };
         let say = Some(ask.say.text().trim().to_string()).filter(|say| !say.is_empty());
-        self.spawn_agent_in(&ask.id, "work", say, false, None, Some(ask.repos), cx);
+        self.spawn_agent_in(&ask.id, "work", say, false, None, Some(ask.repos), None, cx);
     }
 
     pub fn work_in_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let ask = self.working_in.as_ref()?;
         let p = self.palette;
-        let lines = self.textbox("work-in-say", &ask.say, |view| view.working_in.as_mut().map(|ask| &mut ask.say), cx);
+        let lines = ask.say.lines("work-in-say");
         let title = self.task(&ask.id).map(|t| t.title.clone()).unwrap_or_default();
         let picked = ask.repos.iter().map(|repo| {
             let own = ask.own.as_ref() == Some(repo);
@@ -263,7 +263,7 @@ impl BoardView {
             view.working_in = None;
             cx.notify();
         };
-        let unsaid = ask.say.chars.is_empty() && !ask.saying;
+        let unsaid = ask.say.is_empty() && !ask.saying;
         let focus = |saying: bool| {
             cx.listener(move |view, _: &gpui::MouseDownEvent, _, cx| {
                 if let Some(ask) = view.working_in.as_mut() {
@@ -275,116 +275,102 @@ impl BoardView {
         let edge = |on: bool| if on { p.accent } else { p.line };
         Some(
             div()
-                .id("work-in-shade")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
+                .id("work-in-box")
+                .debug_selector(|| "work-in-box".to_string())
                 .flex()
-                .items_center()
-                .justify_center()
-                .bg(gpui::rgba(0x04060cbd))
-                .occlude()
-                .on_click(cx.listener(move |view, _, _, cx| close(view, cx)))
+                .flex_col()
+                .gap(px(10.))
+                .w(px(560.))
+                .px(px(22.))
+                .py(px(18.))
+                .rounded(px(13.))
+                .border_1()
+                .border_color(p.accent_dk)
+                .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
+                .shadow_lg()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(crate::card::lettering("work it".to_string(), 13., &p))
+                .child(div().text_size(px(12.)).text_color(p.ink_dim).child(SharedString::from(title)))
+                .child(div().text_size(px(11.)).text_color(p.ink_faint).child("worktrees in"))
                 .child(
                     div()
-                        .id("work-in-box")
-                        .debug_selector(|| "work-in-box".to_string())
+                        .debug_selector(|| "work-in-input".to_string())
                         .flex()
-                        .flex_col()
-                        .gap(px(10.))
-                        .w(px(560.))
-                        .px(px(22.))
-                        .py(px(18.))
-                        .rounded(px(13.))
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(6.))
+                        .px(px(8.))
+                        .py(px(6.))
+                        .rounded(px(7.))
                         .border_1()
-                        .border_color(p.accent_dk)
-                        .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
-                        .shadow_lg()
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(crate::card::lettering("work it".to_string(), 13., &p))
-                        .child(div().text_size(px(12.)).text_color(p.ink_dim).child(SharedString::from(title)))
-                        .child(div().text_size(px(11.)).text_color(p.ink_faint).child("worktrees in"))
+                        .border_color(edge(!ask.saying))
+                        .bg(gpui::Rgba { a: 0.35, ..BLACK })
+                        .on_mouse_down(gpui::MouseButton::Left, focus(false))
+                        .children(picked)
                         .child(
                             div()
-                                .debug_selector(|| "work-in-input".to_string())
                                 .flex()
-                                .flex_wrap()
                                 .items_center()
-                                .gap(px(6.))
-                                .px(px(8.))
-                                .py(px(6.))
-                                .rounded(px(7.))
-                                .border_1()
-                                .border_color(edge(!ask.saying))
-                                .bg(gpui::Rgba { a: 0.35, ..BLACK })
-                                .on_mouse_down(gpui::MouseButton::Left, focus(false))
-                                .children(picked)
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .font_family(MONO)
-                                        .text_size(px(12.))
-                                        .text_color(p.ink)
-                                        .child(SharedString::from(ask.text.clone()))
-                                        .children((!ask.saying).then(|| div().w(px(7.)).h(px(15.)).bg(p.accent_lt))),
-                                ),
-                        )
-                        .child(div().flex().flex_col().min_h(px(26.)).children(rows).children((more > 0).then(|| {
-                            div()
-                                .px(px(10.))
-                                .text_size(px(11.))
-                                .text_color(p.ink_faint)
-                                .child(SharedString::from(format!("{more} more")))
-                        })))
-                        .child(div().text_size(px(11.)).text_color(p.ink_faint).child("instructions for the agent"))
-                        .child(
-                            div()
-                                .id("work-in-say")
-                                .debug_selector(|| "work-in-say".to_string())
-                                .px(px(10.))
-                                .py(px(8.))
-                                .min_h(px(64.))
-                                .max_h(px(220.))
-                                .rounded(px(7.))
-                                .border_1()
-                                .border_color(edge(ask.saying))
-                                .bg(gpui::Rgba { a: 0.35, ..BLACK })
                                 .font_family(MONO)
                                 .text_size(px(12.))
                                 .text_color(p.ink)
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .overflow_y_scroll()
-                                .on_mouse_down(gpui::MouseButton::Left, focus(true))
-                                .children(if unsaid {
-                                    vec![
-                                        div()
-                                            .text_color(p.ink_faint)
-                                            .child("Optional. Anything the task does not say, added to the brief.")
-                                            .into_any_element(),
-                                    ]
-                                } else {
-                                    lines
-                                }),
-                        )
-                        .child(div().text_size(px(11.)).text_color(p.ink_faint).child(hint))
-                        .child(div().text_size(px(12.)).text_color(p.ink_faint).child(SharedString::from(note)))
+                                .child(SharedString::from(ask.text.clone()))
+                                .children((!ask.saying).then(|| div().w(px(7.)).h(px(15.)).bg(p.accent_lt))),
+                        ),
+                )
+                .child(div().flex().flex_col().min_h(px(26.)).children(rows).children((more > 0).then(|| {
+                    div()
+                        .px(px(10.))
+                        .text_size(px(11.))
+                        .text_color(p.ink_faint)
+                        .child(SharedString::from(format!("{more} more")))
+                })))
+                .child(div().text_size(px(11.)).text_color(p.ink_faint).child("instructions for the agent"))
+                .child(
+                    div()
+                        .id("work-in-say")
+                        .debug_selector(|| "work-in-say".to_string())
+                        .px(px(10.))
+                        .py(px(8.))
+                        .min_h(px(64.))
+                        .max_h(px(220.))
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(edge(ask.saying))
+                        .bg(gpui::Rgba { a: 0.35, ..BLACK })
+                        .font_family(MONO)
+                        .text_size(px(12.))
+                        .text_color(p.ink)
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .overflow_y_scroll()
+                        .on_mouse_down(gpui::MouseButton::Left, focus(true))
+                        .children(if unsaid {
+                            vec![
+                                div()
+                                    .text_color(p.ink_faint)
+                                    .child("Optional. Anything the task does not say, added to the brief.")
+                                    .into_any_element(),
+                            ]
+                        } else {
+                            lines
+                        }),
+                )
+                .child(div().text_size(px(11.)).text_color(p.ink_faint).child(hint))
+                .child(div().text_size(px(12.)).text_color(p.ink_faint).child(SharedString::from(note)))
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.))
                         .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .gap(px(8.))
-                                .child(
-                                    self.button("work-in-cancel", "cancel  esc")
-                                        .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
-                                )
-                                .child(
-                                    self.gold("work-in-go", "start  \u{2318}\u{21b5}")
-                                        .on_click(cx.listener(|view, _, _, cx| view.start_work_in(cx))),
-                                ),
+                            self.button("work-in-cancel", "cancel  esc")
+                                .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
+                        )
+                        .child(
+                            self.gold("work-in-go", "start  \u{2318}\u{21b5}")
+                                .on_click(cx.listener(|view, _, _, cx| view.start_work_in(cx))),
                         ),
                 )
                 .into_any_element(),
@@ -403,14 +389,14 @@ mod tests {
             repos: repos.iter().map(|r| r.to_string()).collect(),
             text: text.into(),
             at: None,
-            say: Draft::default(),
+            say: Field::default(),
             saying: false,
         }
     }
 
     #[test]
     fn what_is_typed_finds_repos_by_any_part_of_their_name() {
-        let known: Vec<String> = ["nrwl/nx", "nrwl/ocean", "nrwl/nx-console", "o/my-nx"].map(String::from).to_vec();
+        let known: Vec<String> = ["nrwl/nx", "acme/api", "nrwl/nx-console", "o/my-nx"].map(String::from).to_vec();
         assert_eq!(ask("", &[]).matches(&known), known, "nothing typed lists them all");
         assert_eq!(
             ask("nx", &[]).matches(&known),

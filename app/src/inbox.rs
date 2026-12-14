@@ -4,13 +4,16 @@
 
 use std::collections::HashMap;
 
+use gpui::component::scroll::ScrollableElement;
+use gpui::component::text::{TextView, TextViewStyle};
+use gpui::component::theme::ActiveTheme;
 use gpui::{AnyElement, Context, FontWeight, HighlightStyle, SharedString, div, prelude::*, px};
 use skbd_ops::thread::{self, Entry, From};
 use skbd_ops::timeline::{self, Event};
 
 use crate::card::MONO;
+use crate::field::Typed;
 use crate::model::{COLUMNS, Task};
-use crate::textbox::{self, Typed};
 use crate::theme::{BLACK, CLEAR, mix};
 use crate::{BoardView, cli, derive};
 
@@ -28,18 +31,100 @@ pub struct Summary {
 fn who(from: &From) -> String {
     match from {
         From::Agent => "agent's note".to_string(),
-        From::Reply => "agent".to_string(),
+        From::Reply { title, session, .. } => match session {
+            Some(session) => format!("{title} \u{b7} {session}"),
+            None => title.clone(),
+        },
         From::Peer(task) => format!("agent on {task}"),
         From::You => "you".to_string(),
+        From::Feedback { author, kind, .. } => match kind.as_str() {
+            "review" => format!("{author} reviewed"),
+            "request" => format!("{author} asks for your review"),
+            _ => format!("{author} commented"),
+        },
         From::Asked => "the agent asked".to_string(),
         From::Showed => "the agent showed a draft".to_string(),
         From::Record => "record".to_string(),
     }
 }
 
+/// Whether a line is nothing but the path of a file, as a review writes above a comment on one.
+fn is_path(line: &str) -> bool {
+    let name = line.rsplit('/').next().unwrap_or_default();
+    line.contains('/') && name.contains('.') && !line.contains(char::is_whitespace) && !line.contains("://")
+}
+
+/// A review body as markdown a person reads. HTML comments go, and so do the
+/// tags GitHub folds and shrinks text with. The file a comment is on becomes a
+/// heading, so each comment of a review stands apart.
+fn readable(body: &str) -> String {
+    let mut bare = String::new();
+    let mut rest = body;
+    while let Some(open) = rest.find("<!--") {
+        bare.push_str(&rest[..open]);
+        rest = rest[open..].find("-->").map_or("", |close| &rest[open + close + 3..]);
+    }
+    bare.push_str(rest);
+    let bare = bare
+        .replace("<details>", "")
+        .replace("</details>", "")
+        .replace("<summary>", "**")
+        .replace("</summary>", "**\n")
+        .replace("<sub>", "")
+        .replace("</sub>", "");
+    let lines = bare.lines().map(|line| match line.trim() {
+        path if is_path(path) => format!("### `{path}`"),
+        _ => line.to_string(),
+    });
+    // The tags leave runs of blank lines behind.
+    let mut out: Vec<String> = Vec::new();
+    for line in lines {
+        if !(line.trim().is_empty() && out.last().is_none_or(|last| last.trim().is_empty())) {
+            out.push(line);
+        }
+    }
+    out.join("\n").trim().to_string()
+}
+
+/// What reviewers and commenters left on a task and nobody has dealt with, as messages.
+fn feedback_of(t: &Task) -> impl Iterator<Item = Entry> + '_ {
+    t.feedback.iter().map(|said| Entry {
+        at: said.at.clone(),
+        from: From::Feedback { author: said.author.clone(), kind: said.kind.clone(), url: said.url.clone() },
+        text: readable(&said.body),
+    })
+}
+
+/// What opens the thread of somebody else's open PR: that it is yours to review.
+fn review_asked(t: &Task) -> Option<Entry> {
+    let open = |pr: &&crate::model::Ref| pr.state.as_deref().is_some_and(|state| state == "open" || state == "draft");
+    let pr = t.prs.iter().filter(|pr| pr.theirs).find(open)?;
+    let text = match &pr.title {
+        Some(title) => format!("Review requested for {}: {title}", pr.label),
+        None => format!("Review requested for {}", pr.label),
+    };
+    let author = pr.author.clone().unwrap_or_else(|| "its author".to_string());
+    Some(Entry { at: None, from: From::Feedback { author, kind: "request".to_string(), url: pr.url.clone() }, text })
+}
+
+/// What the app calls setting a task's feedback aside while that is under way.
+const SET_ASIDE: &str = "set feedback aside";
+
+/// The glyph and colour an agent program goes by. One the board does not know gets a plain mark.
+fn agent_mark(kind: &str) -> (&'static str, gpui::Rgba) {
+    match kind {
+        "claude" => ("\u{273b}", gpui::rgb(0xd97757)),
+        "codex" => ("\u{25ce}", gpui::rgb(0x19c39a)),
+        _ => ("\u{25c6}", gpui::rgb(0x9aa4b2)),
+    }
+}
+
 impl Summary {
     pub fn of(t: &Task) -> Self {
-        let entries = thread::of(&t.body);
+        // An entry with no date comes before every dated one.
+        let mut entries: Vec<Entry> = review_asked(t).into_iter().collect();
+        entries.extend(thread::of(&t.body));
+        entries.extend(feedback_of(t));
         let heard = entries.iter().filter(|e| e.from != From::You).filter_map(|e| e.at.clone()).max();
         let snippet = match entries.iter().rev().find(|e| e.at.is_some()).or(entries.last()) {
             Some(entry) => format!("{}: {}", who(&entry.from), entry.text.lines().next().unwrap_or_default()),
@@ -47,6 +132,19 @@ impl Summary {
         };
         Summary { last_at: thread::last_at(&entries).map(str::to_string), heard_at: heard, snippet }
     }
+}
+
+/// One line of the open thread, worked out when the thread changes and drawn only while in view.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Part {
+    /// A message, and whether it is the first of a run from its sender.
+    Message {
+        n: usize,
+        entry: Entry,
+        lead: bool,
+    },
+    Happened(usize, Event),
+    Empty,
 }
 
 /// One row of the list: a task, where it ranks, and when it last moved.
@@ -57,6 +155,10 @@ struct Row<'a> {
     unread: bool,
     asking: bool,
     showing: bool,
+    /// Your move, but only a reminder.
+    nudge: bool,
+    /// In your column only until the board sends its agent the step it owes.
+    passing: bool,
 }
 
 /// The saved record of what has been read, as `task=time` pairs.
@@ -80,17 +182,83 @@ impl BoardView {
             self.inbox_seen = Some(heard.collect());
             self.save_seen();
         }
+        self.watch_doing(cx);
         if let Some(id) = self.inbox_at.clone().filter(|_| self.inbox) {
-            let events = timeline::of(&cli::store_dir(), &id);
-            // Something new at the end of the open thread is scrolled into view.
-            let newest = self.threads.get(&id).and_then(|s| s.last_at.clone());
-            if events.len() != self.inbox_events.len() || newest != self.inbox_newest {
-                self.inbox_jump = true;
-            }
-            self.inbox_newest = newest;
-            self.inbox_events = events;
+            self.inbox_events = timeline::of(&cli::store_dir(), &id);
+            self.lay_thread();
             self.load_said(&id, cx);
         }
+    }
+
+    /// While the inbox shows, read every few seconds what each live agent is
+    /// doing. A session's end is read off the main thread.
+    fn watch_doing(&mut self, cx: &mut Context<Self>) {
+        if !self.inbox || self.doing_watched || cfg!(test) {
+            return;
+        }
+        self.doing_watched = true;
+        cx.spawn(async move |this, cx| {
+            loop {
+                let live = this.update(cx, |view, _| {
+                    let tasks = COLUMNS.iter().flat_map(|lane| view.board.lane(lane));
+                    let live = tasks.filter(|t| t.herdr().is_some_and(|h| h.status.is_some()));
+                    view.inbox.then(|| live.map(|t| t.id.clone()).collect::<Vec<_>>())
+                });
+                let Ok(Some(live)) = live else { break };
+                let read = move || {
+                    let store = skbd_ops::Store::at(cli::store_dir());
+                    live.into_iter()
+                        .map(|id| (skbd_ops::said::doing(&store, &id), id))
+                        .map(|(d, id)| (id, d))
+                        .collect::<HashMap<_, _>>()
+                };
+                let doing = cx.background_executor().spawn(async move { read() }).await;
+                let told = this.update(cx, |view, cx| {
+                    if view.agents_doing != doing {
+                        view.agents_doing = doing;
+                        cx.notify();
+                    }
+                });
+                if told.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(std::time::Duration::from_secs(2)).await;
+            }
+            this.update(cx, |view, _| view.doing_watched = false).ok();
+        })
+        .detach();
+    }
+
+    /// What each live agent of a task is doing, in words, with the agent it is.
+    /// An agent at rest or one that wants you has no line, because the board
+    /// says that elsewhere.
+    fn doing_of(&self, t: &Task) -> Vec<(String, String)> {
+        use skbd_ops::said::Activity;
+        let read = self.agents_doing.get(&t.id);
+        let several = t.agents.iter().filter(|a| a.status.is_some()).count() > 1;
+        let line = |(at, agent): (usize, &crate::model::Herdr)| {
+            let status = agent.status.as_deref()?;
+            let doing = read.and_then(|all| all.iter().find(|(place, _)| *place == at)).map(|(_, doing)| doing);
+            let words = match (status, doing.map(|d| &d.activity)) {
+                ("working", Some(Activity::Thinking)) => "is thinking".to_string(),
+                ("working", Some(Activity::Typing)) => "is typing".to_string(),
+                ("working", Some(Activity::Running(tool))) if !tool.is_empty() => format!("is running {tool}"),
+                // Its turn has ended and the hooks still say working, which is how an
+                // agent with subagents or background commands out reads.
+                ("working", Some(Activity::Idle)) => "is waiting on background work".to_string(),
+                ("working", Some(Activity::Waiting(what))) => format!("is waiting on {what}"),
+                ("working", _) => "is working".to_string(),
+                // An agent that ended its turn with a command still out reads as idle, and is not.
+                ("idle", Some(Activity::Waiting(what))) => format!("is waiting on {what}"),
+                _ => return None,
+            };
+            let kind = doing.map(|d| d.kind.clone()).or_else(|| agent.kind.clone()).unwrap_or_default();
+            let title = doing.map_or_else(|| "the agent".to_string(), |d| d.title.clone());
+            // With several at work, each line says which job its agent has.
+            let job = agent.action.as_deref().filter(|_| several).map(|job| format!(" ({job})")).unwrap_or_default();
+            Some((kind, format!("{title}{job} {words}")))
+        };
+        t.agents.iter().enumerate().filter_map(line).collect()
     }
 
     /// Read what was said in the sessions of a task's agents. A session file
@@ -106,17 +274,16 @@ impl BoardView {
             let said = cx.background_executor().spawn(async move { read() }).await;
             let entries: Vec<Entry> = said
                 .into_iter()
-                .map(|said| Entry {
-                    at: Some(said.at),
-                    from: if said.agent { From::Reply } else { From::You },
-                    text: said.text,
+                .map(|spoken| {
+                    let skbd_ops::said::Spoken { said, kind, title, session } = spoken;
+                    let from = if said.agent { From::Reply { kind, title, session } } else { From::You };
+                    Entry { at: Some(said.at), from, text: said.text }
                 })
                 .collect();
             this.update(cx, |view, cx| {
                 if view.inbox_at.as_deref() == Some(&id) && view.inbox_said != (id.clone(), entries.clone()) {
-                    // More to read at the end keeps the thread at its end.
-                    view.inbox_jump = true;
                     view.inbox_said = (id, entries);
+                    view.lay_thread();
                     cx.notify();
                 }
             })
@@ -133,6 +300,12 @@ impl BoardView {
 
     /// The threads in the order the list shows them: what waits on you first,
     /// and the newest first within each kind.
+    /// Whether the board is about to send the task's agent a step, so the task
+    /// is not yours however its column reads between two rounds of a review loop.
+    pub fn agent_turn_pending(&self, t: &Task) -> bool {
+        self.starting.contains_key(&t.id) || (self.can_spawn && t.next.is_some())
+    }
+
     fn inbox_rows(&self) -> Vec<Row<'_>> {
         let done = self.drawer.then_some("done");
         let lanes = COLUMNS.iter().copied().chain(done);
@@ -146,7 +319,11 @@ impl BoardView {
                 let unread = self.unread(&task.id);
                 let last = self.threads.get(&task.id).and_then(|s| s.last_at.clone());
                 let at = last.max(task.updated.clone()).unwrap_or_default();
-                Row { task, rank: thread::rank(&task.lane, asking, showing, unread), at, unread, asking, showing }
+                let passing = task.lane == "mine" && self.agent_turn_pending(task);
+                let lane = if passing { "active" } else { task.lane.as_str() };
+                let nudge = lane == "mine" && thread::nudge(&task.reasons);
+                let rank = thread::rank(lane, asking, showing, unread, nudge);
+                Row { task, rank, at, unread, asking, showing, nudge, passing }
             })
             .collect();
         rows.sort_by(|a, b| a.rank.cmp(&b.rank).then(b.at.cmp(&a.at)).then(a.task.id.cmp(&b.task.id)));
@@ -163,6 +340,7 @@ impl BoardView {
         self.inbox = !self.inbox;
         self.inbox_typing = false;
         self.settings.set("view", Some(if self.inbox { "inbox" } else { "board" }));
+        self.watch_doing(cx);
         if self.inbox {
             let open = self.inbox_at.clone().filter(|id| self.shown_task(id).is_some());
             // With no thread open yet, the one that most wants a look opens.
@@ -179,10 +357,11 @@ impl BoardView {
     pub fn open_thread(&mut self, id: &str, cx: &mut Context<Self>) {
         self.inbox_at = Some(id.to_string());
         self.inbox_events = timeline::of(&cli::store_dir(), id);
-        self.inbox_newest = self.threads.get(id).and_then(|s| s.last_at.clone());
+        self.inbox_parts.clear();
+        self.lay_thread();
         self.load_said(id, cx);
         self.selected = Some(id.to_string());
-        self.inbox_jump = true;
+        self.show_draft_beside(false);
         if let Some(heard) = self.threads.get(id).and_then(|s| s.heard_at.clone()) {
             let seen = self.inbox_seen.get_or_insert_with(HashMap::new);
             if seen.get(id) != Some(&heard) {
@@ -216,15 +395,25 @@ impl BoardView {
             return;
         }
         self.inbox_say = Default::default();
-        self.inbox_jump = true;
-        self.act(format!("told {id}'s agent from its thread"), cx, move || {
-            cli::run(|ops| skbd_ops::agents::tell(ops, &skbd_ops::agents::Tell { to: id, text, from: None }))
+        // The message shows at once. The agent's session takes a moment to record it.
+        let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        self.inbox_sent.push((id.clone(), Entry { at: Some(at), from: From::You, text: text.clone() }));
+        self.lay_thread();
+        let (to, read) = (id.clone(), id.clone());
+        let who = self.inbox_to.as_ref().filter(|(task, _)| *task == id).map(|(_, at)| *at);
+        self.act(format!("sent to {id}'s agent"), cx, move || {
+            cli::run(|ops| skbd_ops::agents::say(ops, &to, &text, who))
         });
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
+            this.update(cx, |view, cx| view.load_said(&read, cx)).ok();
+        })
+        .detach();
     }
 
     /// Keys for the message box while it has the keyboard.
     pub fn inbox_typing_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
-        match textbox::key(&mut self.inbox_say, event, cx) {
+        match crate::field::key(event) {
             Typed::Cancel => self.inbox_typing = false,
             Typed::Submit => return self.send_thread(cx),
             Typed::Edited => {}
@@ -271,81 +460,90 @@ impl BoardView {
         let open = self.inbox_at.as_deref() == Some(&t.id);
         let id = t.id.clone();
         let lane = p.lane(&t.lane);
-        let badge = match (row.asking, row.showing, t.lane.as_str()) {
+        let mine = t.lane == "mine" && !row.passing;
+        let badge = match (row.asking, row.showing, if mine { "mine" } else { "" }) {
             (true, ..) => Some(("asks you", p.mine)),
             (_, true, _) => Some(("draft to read", p.accent_lt)),
+            (_, _, "mine") if row.nudge => Some(("when you like", p.ink_faint)),
             (_, _, "mine") => Some(("your move", p.mine)),
             _ => None,
         };
-        let snippet = self.threads.get(&t.id).map(|s| s.snippet.clone()).unwrap_or_default();
+        // A task that waits on you says why. Any other shows its newest message.
+        let waits = (mine && !row.asking && !row.showing).then(|| t.reasons.first().cloned()).flatten();
+        let snippet = waits.or_else(|| self.threads.get(&t.id).map(|s| s.snippet.clone())).unwrap_or_default();
         let name = t.id.clone();
-        div()
-            .id(SharedString::from(format!("thread-{}", t.id)))
+        // The kit's list row. It lights under the pointer and fills when it is the open thread.
+        gpui::component::list::ListItem::new(SharedString::from(format!("thread-{}", t.id)))
             .debug_selector(move || format!("thread-{name}"))
-            .flex()
-            .flex_col()
+            .selected(open)
             .flex_none()
-            .gap(px(2.))
             .px(px(10.))
             .py(px(7.))
             .rounded(px(7.))
             .border_1()
             .border_color(if open { p.accent } else { CLEAR })
-            .when(open, |r| r.bg(mix(p.accent, CLEAR, 0.12)))
+            .text_size(px(13.))
+            .text_color(p.ink)
             .cursor_pointer()
-            .hover(move |r| r.bg(mix(p.accent, CLEAR, 0.08)))
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .child(div().flex_none().size(px(7.)).rounded_full().bg(if row.unread {
-                        p.accent_lt
-                    } else {
-                        CLEAR
-                    }))
+                    .flex_col()
+                    .gap(px(2.))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .line_clamp(1)
-                            .text_ellipsis()
-                            .text_size(px(12.))
-                            .text_color(if row.unread || row.rank <= 2 { p.ink } else { p.ink_dim })
-                            .when(row.unread, |title| title.font_weight(FontWeight::BOLD))
-                            .child(SharedString::from(t.title.clone())),
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .child(div().flex_none().size(px(7.)).rounded_full().bg(if row.unread {
+                                p.accent_lt
+                            } else {
+                                CLEAR
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .overflow_hidden()
+                                    .line_clamp(1)
+                                    .text_ellipsis()
+                                    .text_size(px(12.))
+                                    .text_color(if row.unread || row.rank <= 2 { p.ink } else { p.ink_dim })
+                                    .when(row.unread, |title| title.font_weight(FontWeight::BOLD))
+                                    .child(SharedString::from(t.title.clone())),
+                            )
+                            .children((!self.doing_of(t).is_empty()).then(|| crate::throb::spinner(p.active)))
+                            .child(self.when(format!("thread-when-{}", t.id), &row.at, now)),
                     )
-                    .child(self.when(format!("thread-when-{}", t.id), &row.at, now)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .pl(px(14.))
-                    .child(div().flex_none().size(px(6.)).rounded_full().bg(lane))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .line_clamp(1)
-                            .text_ellipsis()
-                            .text_size(px(11.))
-                            .text_color(p.ink_faint)
-                            .child(SharedString::from(snippet)),
-                    )
-                    .children(badge.map(|(word, color)| {
-                        div()
-                            .flex_none()
-                            .px(px(5.))
-                            .rounded(px(4.))
-                            .bg(mix(color, CLEAR, 0.18))
-                            .text_size(px(10.))
-                            .text_color(color)
-                            .child(word)
-                    })),
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .pl(px(14.))
+                            .child(div().flex_none().size(px(6.)).rounded_full().bg(lane))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .overflow_hidden()
+                                    .line_clamp(1)
+                                    .text_ellipsis()
+                                    .text_size(px(11.))
+                                    .text_color(p.ink_faint)
+                                    .child(SharedString::from(snippet)),
+                            )
+                            .children(badge.map(|(word, color)| {
+                                div()
+                                    .flex_none()
+                                    .px(px(5.))
+                                    .rounded(px(4.))
+                                    .bg(mix(color, CLEAR, 0.18))
+                                    .text_size(px(10.))
+                                    .text_color(color)
+                                    .child(word)
+                            })),
+                    ),
             )
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.inbox_typing = false;
@@ -364,68 +562,45 @@ impl BoardView {
             .text_size(px(10.))
             .text_color(p.ink_faint)
             .child(SharedString::from(derive::rel(Some(at), now)))
-            .tooltip(crate::overlay::tip(derive::local(at), &p))
+            .tooltip(crate::overlay::tip(derive::local(at)))
     }
 
-    /// A message's text, drawn block by block as the markdown it is.
-    fn written(&self, n: usize, text: &str, color: gpui::Rgba, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        use crate::markdown::{Kind, Mark, blocks};
+    /// A message's text, drawn as the markdown it is. Its text can be selected and copied.
+    fn written(&self, n: usize, text: &str, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
-        let draw = |b: usize, block: &crate::markdown::Block, cx: &mut Context<Self>| {
-            let styles: Vec<_> = block
-                .marks
-                .iter()
-                .map(|(range, mark)| {
-                    let style = match mark {
-                        Mark::Bold => HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() },
-                        Mark::Code => HighlightStyle {
-                            color: Some(p.accent_lt.into()),
-                            background_color: Some(mix(p.accent, CLEAR, 0.12).into()),
-                            ..Default::default()
-                        },
-                        Mark::Link => HighlightStyle { color: Some(p.accent_lt.into()), ..Default::default() },
-                    };
-                    (range.clone(), style)
-                })
-                .collect();
-            self.selectable_styled(format!("message-{n}-{b}"), block.text.clone(), &styles, cx)
+        let code = gpui::StyleRefinement::default()
+            .px(px(9.))
+            .py(px(6.))
+            .rounded(px(5.))
+            .bg(gpui::Rgba { a: 0.3, ..BLACK })
+            .font_family(MONO)
+            .text_size(px(11.));
+        let style = TextViewStyle {
+            paragraph_gap: gpui::rems(0.35),
+            heading_base_font_size: px(13.),
+            highlight_theme: cx.theme().highlight_theme.clone(),
+            code_block: code,
+            table_head: gpui::StyleRefinement::default().bg(gpui::Rgba { a: 0.22, ..BLACK }),
+            inline_code: HighlightStyle {
+                color: Some(p.accent_lt.into()),
+                background_color: Some(mix(p.accent, CLEAR, 0.12).into()),
+                ..Default::default()
+            },
+            is_dark: true,
+            ..TextViewStyle::default()
         };
-        blocks(text)
-            .iter()
-            .enumerate()
-            .map(|(b, block)| {
-                let text = draw(b, block, cx);
-                match &block.kind {
-                    Kind::Heading => div().pt(px(3.)).text_size(px(13.)).font_weight(FontWeight::BOLD).child(text),
-                    Kind::Para => div().child(text),
-                    Kind::Item(depth, mark) => div()
-                        .flex()
-                        .gap(px(7.))
-                        .pl(px(4. + 14. * *depth as f32))
-                        .child(div().flex_none().text_color(color).child(SharedString::from(mark.clone())))
-                        .child(div().flex_1().min_w(px(0.)).child(text)),
-                    Kind::Code => div()
-                        .px(px(9.))
-                        .py(px(6.))
-                        .rounded(px(5.))
-                        .bg(gpui::Rgba { a: 0.3, ..BLACK })
-                        .font_family(MONO)
-                        .text_size(px(11.))
-                        .overflow_hidden()
-                        .child(text),
-                    Kind::Quote => div().pl(px(9.)).border_l_2().border_color(p.line).text_color(p.ink_dim).child(text),
-                }
-                .into_any_element()
-            })
-            .collect()
+        TextView::markdown(SharedString::from(format!("message-text-{n}")), text.to_string())
+            .style(style)
+            .selectable(true)
+            .into_any_element()
     }
 
     /// One message. `lead` is the first of a run from one sender, and only it names the sender.
     fn message(&self, n: usize, entry: &Entry, lead: bool, now: i64, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let (color, yours) = match &entry.from {
-            From::Agent | From::Reply => (p.active, false),
-            From::Peer(_) => (p.review, false),
+            From::Agent | From::Reply { .. } => (p.active, false),
+            From::Peer(_) | From::Feedback { .. } => (p.review, false),
             From::You => (p.accent_lt, true),
             From::Asked | From::Showed => (p.mine, false),
             From::Record => (p.ink_faint, false),
@@ -436,10 +611,7 @@ impl BoardView {
             .min_w(px(0.))
             .text_size(px(12.))
             .text_color(if entry.from == From::Record { p.ink_dim } else { p.ink })
-            .flex()
-            .flex_col()
-            .gap(px(5.))
-            .children(self.written(n, &entry.text, color, cx));
+            .child(self.written(n, &entry.text, cx));
         let body = div()
             .flex()
             .flex_col()
@@ -447,17 +619,49 @@ impl BoardView {
             .min_w(px(0.))
             .gap(px(2.))
             .when(lead, |body| {
-                body.child(div().text_size(px(10.)).text_color(color).child(SharedString::from(who(&entry.from))))
+                // An agent's own mark goes ahead of its name.
+                let mark = match &entry.from {
+                    From::Reply { kind, .. } => Some(agent_mark(kind)),
+                    _ => None,
+                };
+                body.child(
+                    div()
+                        .debug_selector(move || format!("message-from-{n}"))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .text_size(px(10.))
+                        .text_color(color)
+                        .children(mark.map(|(glyph, tint)| div().text_size(px(11.)).text_color(tint).child(glyph)))
+                        .child(SharedString::from(who(&entry.from)))
+                        .children(match &entry.from {
+                            From::Feedback { url: Some(url), .. } => {
+                                let url = url.clone();
+                                Some(
+                                    div()
+                                        .id(SharedString::from(format!("message-open-{n}")))
+                                        .text_color(p.ink_dim)
+                                        .cursor_pointer()
+                                        .hover(move |link| link.text_color(p.ink))
+                                        .child("open \u{2197}")
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            view.audio.play("press");
+                                            cx.open_url(&url);
+                                        })),
+                                )
+                            }
+                            _ => None,
+                        }),
+                )
             })
             .child(div().flex().items_start().gap(px(10.)).child(text).children(when));
         // What you said is a tinted block on the right, as in any chat. The rest
         // runs down the left with a bar in the sender's colour.
         let margin = div().flex_none().w(gpui::relative(0.12));
         let row = div().debug_selector(move || format!("message-{n}")).flex().flex_none().w_full();
-        let row = if lead { row.mt(px(10.)) } else { row };
         if yours {
             let block = body.px(px(11.)).py(px(6.)).rounded(px(8.)).bg(mix(color, CLEAR, 0.14));
-            row.when(!lead, |row| row.mt(px(3.))).child(margin).child(block).into_any_element()
+            row.when(!lead, |row| row.pt(px(3.))).child(margin).child(block).into_any_element()
         } else {
             let bar = div().flex_none().w(px(2.)).bg(mix(color, CLEAR, 0.55));
             row.child(bar).child(body.pl(px(10.)).py(px(3.))).child(margin).into_any_element()
@@ -476,7 +680,6 @@ impl BoardView {
             .flex_none()
             .items_center()
             .gap(px(8.))
-            .mt(px(10.))
             .text_size(px(10.))
             .text_color(p.ink_faint)
             .child(rule())
@@ -495,34 +698,87 @@ impl BoardView {
             .into_any_element()
     }
 
-    fn thread_pane(&self, t: &Task, now: i64, cx: &mut Context<Self>) -> gpui::Div {
-        let p = self.palette;
-        let mut entries = thread::of(&t.body);
+    /// Work out the open thread's lines. A long thread is read and parsed here,
+    /// once per change, so that a frame only draws the lines in view.
+    fn lay_thread(&mut self) {
+        let Some(t) = self.inbox_at.as_deref().and_then(|id| self.shown_task(id)) else {
+            self.inbox_parts.clear();
+            return self.inbox_list.reset(0);
+        };
+        // An entry with no date comes before every dated one.
+        let mut entries: Vec<Entry> = review_asked(t).into_iter().collect();
+        entries.extend(thread::of(&t.body));
+        entries.extend(feedback_of(t));
         // What was said in the agents' sessions joins what the record holds.
         if self.inbox_said.0 == t.id {
             entries.extend(self.inbox_said.1.iter().cloned());
         }
+        // What you just sent shows until a session has it.
+        let recorded = |sent: &Entry| entries.iter().any(|e| e.from == From::You && e.text.trim() == sent.text.trim());
+        let waiting: Vec<Entry> = self
+            .inbox_sent
+            .iter()
+            .filter(|(to, sent)| *to == t.id && !recorded(sent))
+            .map(|(_, sent)| sent.clone())
+            .collect();
+        let id = t.id.clone();
+        entries.extend(waiting.iter().cloned());
         // Messages and what happened between them, in the order of their times.
         // A message with no date is from before any of them.
-        let mut parts: Vec<(&str, Result<(usize, &Entry), (usize, &Event)>)> = Vec::new();
-        parts.extend(entries.iter().enumerate().map(|part| (part.1.at.as_deref().unwrap_or(""), Ok(part))));
-        parts.extend(self.inbox_events.iter().enumerate().map(|part| (part.1.at.as_str(), Err(part))));
-        parts.sort_by(|a, b| a.0.cmp(b.0));
+        let mut ordered: Vec<(String, Result<(usize, Entry), (usize, Event)>)> = Vec::new();
+        ordered.extend(entries.into_iter().enumerate().map(|part| (part.1.at.clone().unwrap_or_default(), Ok(part))));
+        ordered.extend(self.inbox_events.iter().cloned().enumerate().map(|part| (part.1.at.clone(), Err(part))));
+        ordered.sort_by(|a, b| a.0.cmp(&b.0));
         // A run of messages from one sender names the sender once. Something happening ends the run.
-        let mut last: Option<&From> = None;
-        let mut messages: Vec<AnyElement> = Vec::new();
-        for (_, part) in parts {
+        let mut last: Option<From> = None;
+        let mut parts: Vec<Part> = Vec::new();
+        for (_, part) in ordered {
             match part {
                 Ok((n, entry)) => {
-                    messages.push(self.message(n, entry, last != Some(&entry.from), now, cx));
-                    last = Some(&entry.from);
+                    let lead = last.as_ref() != Some(&entry.from);
+                    last = Some(entry.from.clone());
+                    parts.push(Part::Message { n, entry, lead });
                 }
                 Err((n, event)) => {
-                    messages.push(self.happening(n, event, now, cx));
+                    parts.push(Part::Happened(n, event));
                     last = None;
                 }
             }
         }
+        if parts.is_empty() {
+            parts.push(Part::Empty);
+        }
+        // A thread that changed is shown from its end, where the change is.
+        if parts != self.inbox_parts {
+            self.inbox_list.reset(parts.len());
+            self.inbox_parts = parts;
+        }
+        self.inbox_sent.retain(|(to, sent)| *to != id || waiting.contains(sent));
+    }
+
+    /// One line of the open thread, for the list to draw when it comes into view.
+    fn thread_part(&mut self, at: usize, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let now = derive::now();
+        let Some(part) = self.inbox_parts.get(at).cloned() else { return div().into_any_element() };
+        // The list measures each line alone, so the space above one is padding inside it.
+        // The last line keeps clear of the pane's edge.
+        let under = if at + 1 == self.inbox_parts.len() { 8. } else { 0. };
+        let spaced =
+            |above: f32, line: AnyElement| div().pt(px(above)).pb(px(under)).pr(px(4.)).child(line).into_any_element();
+        match part {
+            Part::Message { n, entry, lead } => {
+                spaced(if lead { 10. } else { 0. }, self.message(n, &entry, lead, now, cx))
+            }
+            Part::Happened(n, event) => spaced(10., self.happening(n, &event, now, cx)),
+            Part::Empty => {
+                div().text_color(p.ink_faint).child("nothing has been written on this task yet").into_any_element()
+            }
+        }
+    }
+
+    fn thread_pane(&self, t: &Task, cx: &mut Context<Self>) -> gpui::Div {
+        let p = self.palette;
         let asked = self.ask_form(&t.id, cx);
         let draft = self.drafts.iter().find(|d| d.preview.task.as_deref() == Some(&t.id)).map(|d| {
             let (id, title) = (d.preview.id.clone(), d.preview.title.clone());
@@ -532,22 +788,12 @@ impl BoardView {
                     .on_click(cx.listener(move |view, _, _, cx| view.open_draft(&id, cx))),
             )
         });
-        // Where the task stands now, as the board's own line at the end of the thread.
-        let stands = (!t.reasons.is_empty()).then(|| {
-            div()
-                .debug_selector(|| "thread-stands".to_string())
-                .flex_none()
-                .mt(px(10.))
-                .text_size(px(11.))
-                .text_color(if t.lane == "mine" { p.mine } else { p.ink_faint })
-                .child(SharedString::from(format!("now: {}", t.reasons.join(" \u{b7} "))))
-        });
         let (details, terminal) = (t.id.clone(), t.id.clone());
         let term = self.needing(t, cx);
         let live = t.herdr().is_some_and(|h| h.status.is_some());
         let lines = if self.inbox_typing {
-            self.textbox("thread-say", &self.inbox_say, |view| Some(&mut view.inbox_say), cx)
-        } else if self.inbox_say.chars.is_empty() {
+            self.inbox_say.lines("thread-say")
+        } else if self.inbox_say.is_empty() {
             let hint =
                 if live { "message its agent  (r)" } else { "message its agent, which starts or resumes one  (r)" };
             vec![div().text_color(p.ink_faint).child(hint).into_any_element()]
@@ -588,7 +834,16 @@ impl BoardView {
                             )
                             .child(div().font_family(MONO).text_size(px(10.)).text_color(p.ink_faint).child(
                                 SharedString::from(format!("{}  \u{b7}  {}", t.id, crate::model::heading(&t.lane))),
-                            )),
+                            ))
+                            // Where the task stands, and so why it is where it is in the list.
+                            .children((!t.reasons.is_empty()).then(|| {
+                                div()
+                                    .debug_selector(|| "thread-stands".to_string())
+                                    .pt(px(3.))
+                                    .text_size(px(12.))
+                                    .text_color(if t.lane == "mine" { p.mine } else { p.ink_dim })
+                                    .child(SharedString::from(t.reasons.join(" \u{b7} ")))
+                            })),
                     )
                     .children(term.map(|term| {
                         self.button("thread-terminal", "terminal")
@@ -602,22 +857,115 @@ impl BoardView {
             .child(
                 div()
                     .id("thread-scroll")
-                    .pb(px(8.))
-                    .flex()
-                    .flex_col()
+                    .relative()
                     .flex_1()
                     .min_h(px(0.))
-                    .pr(px(4.))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.inbox_scroll)
-                    .when(messages.is_empty(), |list| {
-                        list.child(div().text_color(p.ink_faint).child("nothing has been written on this task yet"))
-                    })
-                    .children(messages)
-                    .children(stands),
+                    .overflow_hidden()
+                    .child(gpui::base::ScrollBounce::new(
+                        "thread-bounce",
+                        &self.inbox_list,
+                        gpui::list(
+                            self.inbox_list.clone(),
+                            cx.processor(|view: &mut BoardView, at: usize, _window, cx| view.thread_part(at, cx)),
+                        )
+                        .size_full(),
+                    ))
+                    .vertical_scrollbar(&self.inbox_list),
             )
+            .children(self.doing_of(t).into_iter().map(|(kind, words)| {
+                let (glyph, tint) = agent_mark(&kind);
+                div()
+                    .debug_selector(|| "thread-doing".to_string())
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(7.))
+                    .text_size(px(11.))
+                    .text_color(p.ink_dim)
+                    .child(div().text_color(tint).child(glyph))
+                    .child(SharedString::from(words))
+                    .child(crate::throb::spinner(p.ink_dim))
+            }))
+            .children((!t.feedback.is_empty()).then(|| {
+                let (address, dismiss) = (t.id.clone(), t.id.clone());
+                let waiting = match t.feedback.len() {
+                    1 => "review feedback waits".to_string(),
+                    n => format!("{n} pieces of review feedback wait"),
+                };
+                let row = div()
+                    .debug_selector(|| "thread-feedback".to_string())
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(8.));
+                // Once an agent has the feedback, the buttons have done their work.
+                let sent = t.agents.iter().any(|a| a.status.is_some() && a.action.as_deref() == Some("address"));
+                let starting = self.starting.get(&t.id).copied() == Some("address");
+                if sent && !starting {
+                    let told = "\u{2713} its agent has the review feedback and is addressing it";
+                    return row.child(div().text_size(px(11.)).text_color(p.ink_dim).child(told));
+                }
+                let setting_aside = self.doing.get(&t.id).map(String::as_str) == Some(SET_ASIDE);
+                let address_button = self
+                    .gold("thread-address", "address feedback")
+                    .debug_selector(|| "thread-address".to_string())
+                    .tooltip(crate::overlay::tip("start an agent on what the reviewers said"))
+                    .on_click(cx.listener(move |view, _, _, cx| view.spawn_agent(&address, "address", cx)));
+                let dismiss_button = self
+                    .button("thread-dismiss", "not review feedback")
+                    .tooltip(crate::overlay::tip("set these aside: they ask for nothing"))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        let id = dismiss.clone();
+                        view.act_on(&dismiss, SET_ASIDE, "feedback set aside", cx, move || {
+                            cli::run(|ops| skbd_ops::view::dismiss_feedback(ops, Some(&id)))
+                        })
+                    }));
+                row.child(div().text_size(px(11.)).text_color(p.review).child(SharedString::from(waiting)))
+                    .child(if starting { crate::throb::busy(address_button, p.accent_lt) } else { address_button })
+                    .child(if setting_aside { crate::throb::busy(dismiss_button, p.accent_lt) } else { dismiss_button })
+            }))
             .children(asked)
             .children(draft)
+            .children((t.agents.iter().filter(|a| a.status.is_some()).count() > 1).then(|| {
+                let aimed = self.inbox_to.as_ref().filter(|(task, _)| *task == t.id).map(|(_, at)| *at);
+                let lead = t.agents.iter().position(|a| a.status.is_some());
+                let to = aimed.filter(|at| t.agents.get(*at).is_some_and(|a| a.status.is_some())).or(lead);
+                let chips = t.agents.iter().enumerate().filter(|(_, a)| a.status.is_some()).map(|(at, agent)| {
+                    let (glyph, tint) = agent_mark(agent.kind.as_deref().unwrap_or_default());
+                    let on = to == Some(at);
+                    let id = t.id.clone();
+                    div()
+                        .id(SharedString::from(format!("thread-to-{at}")))
+                        .debug_selector(move || format!("thread-to-{at}"))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .px(px(8.))
+                        .py(px(2.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(if on { p.accent } else { p.line })
+                        .text_color(if on { p.ink } else { p.ink_dim })
+                        .cursor_pointer()
+                        .child(div().text_color(tint).child(glyph))
+                        .child(SharedString::from(agent.label()))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.audio.play("press");
+                            view.inbox_to = Some((id.clone(), at));
+                            cx.notify();
+                        }))
+                });
+                div()
+                    .debug_selector(|| "thread-to".to_string())
+                    .flex()
+                    .flex_none()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(11.))
+                    .child(div().text_color(p.ink_faint).child("to"))
+                    .children(chips)
+            }))
             .child(
                 div()
                     .flex()
@@ -661,22 +1009,21 @@ impl BoardView {
 
     /// The inbox, in place of the columns.
     pub fn inbox_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        if std::mem::take(&mut self.inbox_jump) {
-            self.inbox_scroll.scroll_to_bottom();
-        }
         let p = self.palette;
+        let beside = self.detail.is_none() && self.draft_beside();
         let now = derive::now();
         let rows = self.inbox_rows();
         let list: Vec<AnyElement> = rows.iter().map(|row| self.thread_row(row, now, cx)).collect();
         let open = self.inbox_at.as_deref().and_then(|id| self.shown_task(id));
         let pane = match open {
-            Some(t) => self.thread_pane(t, now, cx),
+            Some(t) => self.thread_pane(t, cx),
             None => {
                 div().flex().flex_1().items_center().justify_center().text_color(p.ink_faint).child("pick a thread")
             }
         };
         let panel = |body: AnyElement, wide: bool| {
             div()
+                .relative()
                 .flex()
                 .flex_col()
                 .min_h(px(0.))
@@ -697,21 +1044,37 @@ impl BoardView {
             .min_h(px(0.))
             .gap(px(10.))
             .p(px(10.))
-            .child(panel(
-                div()
-                    .id("inbox-list")
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .w(px(400.))
-                    .gap(px(2.))
-                    .overflow_y_scroll()
-                    .when(list.is_empty(), |l| l.child(div().text_color(p.ink_faint).child("no threads")))
-                    .children(list)
-                    .into_any_element(),
-                false,
-            ))
+            // A draft of the open thread's task has the right half, and the thread the left.
+            .when(beside, |view| view.pr(gpui::relative(1. - self.split)))
+            .when(!beside, |view| {
+                view.child(
+                    panel(
+                        div()
+                            .h_full()
+                            .flex_none()
+                            .w(px(400.))
+                            .child(gpui::base::ScrollBounce::new(
+                                "inbox-list-bounce",
+                                &self.inbox_rows_scroll,
+                                div()
+                                    .id("inbox-list")
+                                    .size_full()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.inbox_rows_scroll)
+                                    .when(list.is_empty(), |l| {
+                                        l.child(div().text_color(p.ink_faint).child("no threads"))
+                                    })
+                                    .child(div().flex().flex_col().gap(px(2.)).children(list)),
+                            ))
+                            .into_any_element(),
+                        false,
+                    )
+                    .vertical_scrollbar(&self.inbox_rows_scroll),
+                )
+            })
             .child(panel(pane.into_any_element(), true))
             .into_any_element()
     }
@@ -720,6 +1083,28 @@ impl BoardView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn somebody_elses_open_pr_opens_its_thread_with_the_request_for_a_review() {
+        let pr = |theirs: bool, state: &str| crate::model::Ref {
+            label: "o/r#9".into(),
+            title: Some("fix it".into()),
+            author: Some("ana".into()),
+            state: Some(state.into()),
+            theirs,
+            ..Default::default()
+        };
+        let asked = review_asked(&Task { prs: vec![pr(true, "open")], ..Task::default() }).unwrap();
+        assert_eq!(
+            (who(&asked.from).as_str(), asked.text.as_str()),
+            ("ana asks for your review", "Review requested for o/r#9: fix it")
+        );
+        assert!(
+            review_asked(&Task { prs: vec![pr(false, "open")], ..Task::default() }).is_none(),
+            "a PR of yours has none"
+        );
+        assert!(review_asked(&Task { prs: vec![pr(true, "merged")], ..Task::default() }).is_none());
+    }
 
     #[test]
     fn a_summary_is_the_newest_message_and_who_it_is_from() {
@@ -733,5 +1118,29 @@ mod tests {
         let bare = Task { note: Some("waiting on CI".into()), ..Task::default() };
         assert_eq!(Summary::of(&bare).snippet, "waiting on CI");
         assert_eq!(seen_from("{\"t-1\":\"x\"}").get("t-1").map(String::as_str), Some("x"));
+    }
+
+    #[test]
+    fn a_review_reads_without_what_only_a_machine_reads() {
+        let body = "**1 should open**\n\n<sub>Round 1 of 5</sub>\n\n<!-- fabrik:batch=6b1b -->\n\nfile.ts:3";
+        assert_eq!(readable(body), "**1 should open**\n\nRound 1 of 5\n\nfile.ts:3");
+        let finding = "libs/a/cache-pins.ts\n**Nit** see https://x.dev/a.b\n\n<details><summary>Evidence</summary>\n\n- one\n\n</details>";
+        assert_eq!(
+            readable(finding),
+            "### `libs/a/cache-pins.ts`\n**Nit** see https://x.dev/a.b\n\n**Evidence**\n\n- one"
+        );
+        assert_eq!(readable("cut short <!-- never closed"), "cut short");
+        let feedback = crate::model::Feedback {
+            kind: "review".into(),
+            author: "ana".into(),
+            at: Some("2026-12-11T04:03:25Z".into()),
+            body: "Looks wrong.".into(),
+            ..Default::default()
+        };
+        let task = Task { feedback: vec![feedback], ..Task::default() };
+        // A review nobody has dealt with is the newest thing in the thread, and unread.
+        let summary = Summary::of(&task);
+        assert_eq!(summary.snippet, "ana reviewed: Looks wrong.");
+        assert_eq!(summary.heard_at.as_deref(), Some("2026-12-11T04:03:25Z"));
     }
 }

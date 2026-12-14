@@ -110,6 +110,7 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
     ]);
     vec![
         Menu {
+            disabled: false,
             name: "Skeinboard".into(),
             items: vec![
                 item("Settings\u{2026}", Command::Settings),
@@ -125,6 +126,7 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
             ],
         },
         Menu {
+            disabled: false,
             name: "Board".into(),
             items: vec![
                 item("Scan Every Provider", Command::Scan),
@@ -139,6 +141,7 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
                     Command::Filters,
                 ),
                 MenuItem::submenu(Menu {
+                    disabled: false,
                     name: format!("Order: {}", shown.sort.label()).into(),
                     items: Sort::ALL.iter().map(|s| item(s.label(), Command::Order(*s))).collect(),
                 }),
@@ -150,6 +153,7 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
                 item("Review a Pull Request\u{2026}", Command::Review),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
+                    disabled: false,
                     name: format!(
                         "Agents Run In: {}{}",
                         shown.driver,
@@ -164,6 +168,7 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
             ],
         },
         Menu {
+            disabled: false,
             name: "Task".into(),
             items: vec![
                 item("Open in Browser", Command::Open),
@@ -175,9 +180,11 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
             ],
         },
         Menu {
+            disabled: false,
             name: "View".into(),
             items: vec![
                 MenuItem::submenu(Menu {
+                    disabled: false,
                     name: format!("Theme: {}{}", shown.theme, either(shown.pinned, "", " (random)")).into(),
                     items: themes,
                 }),
@@ -191,6 +198,7 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
             ],
         },
         Menu {
+            disabled: false,
             name: "Window".into(),
             items: vec![
                 item("Minimize", Command::Minimize),
@@ -199,13 +207,13 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
                 item("Close", Command::Close),
             ],
         },
-        Menu { name: "Help".into(), items: vec![item("Keyboard Shortcuts", Command::Help)] },
+        Menu { disabled: false, name: "Help".into(), items: vec![item("Keyboard Shortcuts", Command::Help)] },
     ]
 }
 
 /// Put the menus up, bind their keys and keep their wording in step with the board.
 pub fn install(cx: &mut App, view: &Entity<BoardView>, window: AnyWindowHandle) {
-    let key = |keys: &str, command: Command| KeyBinding::new(keys, Run(command), None);
+    let key = |keys: &'static str, command: Command| KeyBinding::new(keys, Run(command), None);
     cx.bind_keys([
         key("cmd-q", Command::Quit),
         key("cmd-h", Command::Hide),
@@ -364,7 +372,6 @@ impl BoardView {
         self.menu = None;
         self.picking = false;
         self.mixing = false;
-        self.sliding = None;
         self.help = false;
         self.filtering = false;
         self.close_detail();

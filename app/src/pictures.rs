@@ -1,0 +1,297 @@
+//! Pictures of the board, drawn off screen by the real renderer.
+//!
+//! The `pictures` example runs this. It fills the store at `SKBD_DIR` with a
+//! few tasks and saves one PNG per state of the board. No window shows and no
+//! sound plays.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::{AppContext as _, Context, VisualTestAppContext, point, px, size};
+use skbd_ops::edit::{self, Attach, New, SetStatus};
+use skbd_ops::preview;
+
+use crate::{BoardView, cli};
+
+type Step = Box<dyn FnOnce(&mut BoardView, &mut Context<BoardView>)>;
+
+const NOTE: &str = "**Halfway.** See `main.rs` and:\n\n- one\n- two\n\n| a | b |\n| - | - |\n| 1 | 2 |";
+
+fn job<T>(done: cli::Done<T>) -> T {
+    done.unwrap_or_else(|failure| panic!("{failure}"))
+}
+
+/// Four tasks, one of them running with a note and one with a PR, and a draft that waits.
+fn fill() -> String {
+    for (n, title) in ["first issue", "second issue", "third issue", "reviewed issue"].iter().enumerate() {
+        let url = format!("https://github.com/o/r/issues/{}", n + 1);
+        job(cli::run(|ops| edit::new(ops, &New { url, title: Some(title.to_string()), ..New::default() })));
+    }
+    let running = SetStatus { id: "t-o-r-2".into(), status: "running".into(), note: Some(NOTE.into()) };
+    job(cli::run(|ops| edit::set_status(ops, &running)));
+    let pr = Attach {
+        id: "t-o-r-4".into(),
+        url: "https://github.com/o/r/pull/9".into(),
+        title: Some("the fix".into()),
+        ..Attach::default()
+    };
+    job(cli::run(|ops| edit::attach(ops, &pr)));
+    job(cli::run(|ops| edit::note(ops, "t-o-r-2", NOTE)));
+    let body = cli::store_dir().join("body.md");
+    std::fs::write(&body, "first line\nsecond line\nthird\n").expect("the store is writable");
+    job(cli::run(|ops| preview::ask(ops, &body, Some("PR body"), Some("post it as you")))).id
+}
+
+pub fn draw(args: &[String]) {
+    let out = PathBuf::from(args.first().expect("a folder for the pictures"));
+    std::fs::create_dir_all(&out).expect("the folder can be made");
+    // SAFETY: nothing else runs yet.
+    unsafe {
+        std::env::set_var("SKBD_MUTE", "1");
+        std::env::set_var("SKBD_NO_SPAWN", "1");
+        std::env::set_var("SKBD_NO_DAEMON", "1");
+    }
+    let draft = fill();
+
+    let platform = gpui::platform::current_platform(false);
+    let mut cx = VisualTestAppContext::with_asset_source(platform, Arc::new(gpui::assets::Assets));
+    cx.update(|cx| {
+        gpui::init(cx);
+        crate::kit::init(cx);
+        crate::bind_tab(cx);
+    });
+    let mut board = None;
+    let window = cx
+        .open_offscreen_window(size(px(1440.), px(900.)), |window, cx| {
+            let view = cx.new(BoardView::new);
+            let focus = view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            board = Some(view.clone());
+            cx.new(|cx| gpui::base::Root::new(view, window, cx))
+        })
+        .expect("the window opens");
+    let board = board.expect("the window was built");
+
+    let at = point(px(420.), px(260.));
+    let steps: Vec<(&str, Step)> = vec![
+        ("board", Box::new(|_, _| {})),
+        ("card-menu", Box::new(move |v, _| v.menu = Some(("t-o-r-1".into(), at)))),
+        (
+            "mixer",
+            Box::new(|v, _| {
+                v.menu = None;
+                v.mixing = true;
+            }),
+        ),
+        (
+            "picker",
+            Box::new(|v, _| {
+                v.mixing = false;
+                v.picking = true;
+            }),
+        ),
+        (
+            "detail",
+            Box::new(|v, cx| {
+                v.picking = false;
+                v.open_detail("t-o-r-2", cx);
+            }),
+        ),
+        (
+            "draft",
+            Box::new(move |v, cx| {
+                v.close_overlays();
+                v.open_draft(&draft, cx);
+            }),
+        ),
+        (
+            "draft-edited",
+            Box::new(|v, cx| {
+                if let Some(reading) = v.reading_mut() {
+                    reading.suggest("first line\n2nd line\nthird\nfourth");
+                    let note = preview::Note { lines: Some((1, 1)), quote: None, text: "tighten this".into() };
+                    reading.notes.push(note);
+                }
+                cx.notify();
+            }),
+        ),
+        (
+            "composer",
+            Box::new(|v, cx| {
+                v.reading = None;
+                v.open_composer(cx);
+            }),
+        ),
+        (
+            "new-task",
+            Box::new(|v, cx| {
+                v.composing = None;
+                v.open_new_task(cx);
+            }),
+        ),
+        (
+            "settings",
+            Box::new(|v, cx| {
+                v.creating = None;
+                v.open_config(cx);
+            }),
+        ),
+        (
+            "inbox",
+            Box::new(|v, cx| {
+                v.configuring = None;
+                v.toggle_inbox(cx);
+            }),
+        ),
+        (
+            "filter",
+            Box::new(|v, cx| {
+                v.toggle_inbox(cx);
+                v.filter_menu = true;
+            }),
+        ),
+    ];
+    let mut cx = cx;
+    let set = |cx: &mut VisualTestAppContext, step: Step| {
+        cx.update(|cx| {
+            board.update(cx, |view, cx| {
+                step(view, cx);
+                cx.notify();
+            })
+        });
+    };
+    let shot = |cx: &mut VisualTestAppContext, name: &str| {
+        // A kit control is built in one frame and drawn in the next.
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.advance_clock(Duration::from_millis(50));
+            let _ = cx.capture_screenshot(window.into());
+        }
+        let picture = cx.capture_screenshot(window.into()).expect("the window draws");
+        picture.save(out.join(format!("{name}.png"))).expect("the picture is saved");
+        println!("{name}");
+    };
+    for (name, step) in steps {
+        set(&mut cx, step);
+        shot(&mut cx, name);
+    }
+
+    set(
+        &mut cx,
+        Box::new(|v, _| {
+            v.filter_menu = false;
+            for task in v.board.groups.values_mut().flatten() {
+                task.labels = vec!["scope: core".into(), "type: bug".into()];
+                task.projects = vec!["Watcher".into()];
+                task.priority = Some(crate::model::Priority { rank: 2, name: "High".into() });
+            }
+        }),
+    );
+    shot(&mut cx, "tags");
+    set(
+        &mut cx,
+        Box::new(|v, _| {
+            v.scanning = true;
+            v.help = true;
+        }),
+    );
+    // The dialog fades in.
+    for _ in 0..8 {
+        cx.run_until_parked();
+        cx.advance_clock(Duration::from_millis(50));
+        let _ = cx.capture_screenshot(window.into());
+    }
+    shot(&mut cx, "help");
+    set(
+        &mut cx,
+        Box::new(|v, cx| {
+            v.help = false;
+            v.scanning = false;
+            v.say("copied the selection", cx);
+        }),
+    );
+    // The notification slides in over 400ms.
+    for _ in 0..10 {
+        cx.run_until_parked();
+        cx.advance_clock(Duration::from_millis(50));
+        let _ = cx.capture_screenshot(window.into());
+    }
+    shot(&mut cx, "toast");
+
+    // The pointer. These places are where the 1440 by 900 window draws each thing.
+    let (left, bare) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+    let (refetch, away) = (point(px(416.), px(729.)), point(px(700.), px(700.)));
+    set(
+        &mut cx,
+        Box::new(|v, cx| {
+            v.filter_menu = false;
+            v.open_detail("t-o-r-2", cx);
+        }),
+    );
+    shot(&mut cx, "pointer-rest");
+    cx.simulate_mouse_move(window.into(), refetch, None, bare);
+    shot(&mut cx, "pointer-hover");
+    cx.simulate_mouse_down(window.into(), refetch, left, bare);
+    shot(&mut cx, "pointer-press");
+    cx.simulate_mouse_move(window.into(), away, left, bare);
+    cx.simulate_mouse_up(window.into(), away, left, bare);
+
+    // A drag from the title into the note selects across the two.
+    let (title, note) = (point(px(384.), px(167.)), point(px(640.), px(266.)));
+    cx.simulate_mouse_down(window.into(), title, left, bare);
+    cx.simulate_mouse_move(window.into(), note, left, bare);
+    shot(&mut cx, "pointer-select");
+    cx.simulate_mouse_up(window.into(), note, left, bare);
+
+    // A press a quarter of the way along a slider sets it there.
+    let quarter = point(px(812.), px(319.));
+    set(
+        &mut cx,
+        Box::new(|v, _| {
+            v.close_overlays();
+            v.mixing = true;
+        }),
+    );
+    shot(&mut cx, "pointer-rest-mixer");
+    cx.simulate_mouse_down(window.into(), quarter, left, bare);
+    shot(&mut cx, "pointer-slide-press");
+    // The first move starts the drag, and the slider follows it from the next frame.
+    let (near, far) = (point(px(830.), px(319.)), point(px(878.), px(319.)));
+    cx.simulate_mouse_move(window.into(), near, left, bare);
+    cx.run_until_parked();
+    let _ = cx.capture_screenshot(window.into());
+    cx.simulate_mouse_move(window.into(), far, left, bare);
+    shot(&mut cx, "pointer-slide-drag");
+    cx.simulate_mouse_up(window.into(), far, left, bare);
+
+    // A draft beside its task, and the seam between them dragged to the right.
+    set(
+        &mut cx,
+        Box::new(|v, cx| {
+            v.close_overlays();
+            v.drafts[0].preview.task = Some("t-o-r-2".to_string());
+            v.open_detail("t-o-r-2", cx);
+        }),
+    );
+    shot(&mut cx, "beside");
+    let (seam, on, to) = (point(px(722.), px(450.)), point(px(760.), px(450.)), point(px(900.), px(450.)));
+    cx.simulate_mouse_move(window.into(), seam, None, bare);
+    shot(&mut cx, "beside-hover");
+    cx.simulate_mouse_down(window.into(), seam, left, bare);
+    cx.simulate_mouse_move(window.into(), on, left, bare);
+    cx.run_until_parked();
+    let _ = cx.capture_screenshot(window.into());
+    cx.simulate_mouse_move(window.into(), to, left, bare);
+    shot(&mut cx, "beside-dragged");
+    cx.simulate_mouse_up(window.into(), to, left, bare);
+    set(
+        &mut cx,
+        Box::new(|v, cx| {
+            v.close_detail();
+            v.toggle_inbox(cx);
+            v.show_draft_beside(false);
+        }),
+    );
+    shot(&mut cx, "beside-inbox");
+}

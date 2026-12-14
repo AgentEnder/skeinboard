@@ -8,6 +8,7 @@
 //! A task whose agents run in built-in terminals has a strip of tabs: the
 //! details first, then one terminal for each of those agents.
 
+use gpui::component::scroll::ScrollableElement as _;
 use gpui::{
     AnyElement, App, Context, Keystroke, SharedString, Window, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
@@ -93,6 +94,7 @@ impl BoardView {
         self.detail_tab = None;
         self.refocus = true;
         self.marking = false;
+        self.show_draft_beside(false);
         cx.notify();
     }
 
@@ -109,6 +111,7 @@ impl BoardView {
         self.inbox_typing = false;
         self.detail = Some(id.to_string());
         self.marking = false;
+        self.show_draft_beside(false);
         self.show_tab(Some(term.to_string()), cx);
     }
 
@@ -182,7 +185,7 @@ impl BoardView {
     }
 
     /// What can be done to the agent of one tab, as the rows of its menu.
-    fn agent_menu_rows(&self, tab: &TermTab) -> Vec<(&'static str, String)> {
+    pub(crate) fn agent_menu_rows(&self, tab: &TermTab) -> Vec<(&'static str, String)> {
         let mut rows = Vec::new();
         match (&tab.term, tab.state) {
             (Some(_), "ended") => rows.push(("end", "forget its terminal".to_string())),
@@ -199,10 +202,13 @@ impl BoardView {
             }
         }
         rows.push(("detach", "detach from this task".to_string()));
+        if self.can_spawn {
+            rows.push(("add", "add another agent\u{2026}".to_string()));
+        }
         rows
     }
 
-    fn run_agent_menu(&mut self, what: &'static str, cx: &mut Context<Self>) {
+    pub(crate) fn run_agent_menu(&mut self, what: &'static str, cx: &mut Context<Self>) {
         let Some((key, _)) = self.agent_menu.take() else { return };
         let Some(id) = self.detail.clone() else { return };
         let Some(tab) = self.detail_tabs(cx).into_iter().find(|tab| tab.key == key) else { return };
@@ -214,6 +220,7 @@ impl BoardView {
                 let mux = picked.unwrap_or(herdr.driver.clone());
                 self.resume_agent_in(&id, tab.agent, mux, cx);
             }
+            "add" => self.open_add_agent(&id, cx),
             "end" => {
                 if let Some(term) = tab.term {
                     self.hub.update(cx, |hub, cx| hub.end(&term, cx));
@@ -227,61 +234,6 @@ impl BoardView {
             }
         }
         cx.notify();
-    }
-
-    /// The menu a right click on an agent's tab opens.
-    pub fn agent_menu_layer(&self, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (key, at) = self.agent_menu.as_ref()?;
-        let tab = self.detail_tabs(cx).into_iter().find(|tab| tab.key == *key)?;
-        let p = self.palette;
-        let rows = self.agent_menu_rows(&tab);
-        let height = 34. + rows.len() as f32 * 27.;
-        let left = f32::from(at.x).min(f32::from(viewport.width) - 230.).max(4.);
-        let top = f32::from(at.y).min(f32::from(viewport.height) - height - 4.).max(4.);
-        let close = |view: &mut Self, _: &gpui::MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
-            view.agent_menu = None;
-            cx.notify();
-        };
-        let body = div()
-            .id("agent-menu")
-            .absolute()
-            .left(px(left))
-            .top(px(top))
-            .w(px(222.))
-            .p(px(5.))
-            .rounded(px(p.radius + 1.))
-            .border_1()
-            .border_color(mix(p.accent, crate::theme::BLACK, 0.6))
-            .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
-            .shadow_lg()
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().px(px(8.)).py(px(6.)).text_size(px(11.)).text_color(p.ink_faint).child(tab.label.clone()))
-            .children(rows.into_iter().map(|(what, label)| {
-                div()
-                    .id(SharedString::from(format!("agent-menu-{what}")))
-                    .debug_selector(move || format!("agent-menu-{what}"))
-                    .px(px(8.))
-                    .py(px(5.))
-                    .rounded(px(5.))
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .hover(|row| row.bg(mix(p.accent, CLEAR, 0.16)).text_color(p.accent_lt))
-                    .child(label)
-                    .on_click(cx.listener(move |view, _, _, cx| view.run_agent_menu(what, cx)))
-            }));
-        Some(
-            div()
-                .id("agent-menu-shade")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .occlude()
-                .on_mouse_down(gpui::MouseButton::Left, cx.listener(close))
-                .on_mouse_down(gpui::MouseButton::Right, cx.listener(close))
-                .child(body)
-                .into_any_element(),
-        )
     }
 
     /// The terminal tabs of the task whose details are open.
@@ -393,7 +345,7 @@ impl BoardView {
             .hover(|b| b.bg(mix(p.accent, CLEAR, 0.18)))
             .child(SharedString::from(label.to_string()))
             .map(|button| match (busy, done) {
-                (true, _) => throb::busy(button, &format!("detail-{label}"), p.accent_lt),
+                (true, _) => throb::busy(button, p.accent_lt),
                 (false, true) => throb::done(button, p.accent_lt),
                 _ => button,
             })
@@ -403,7 +355,7 @@ impl BoardView {
                 view.marking = matches!(action, Action::Mark(_));
                 // Only what takes you elsewhere closes the details. The rest
                 // shows its progress and its result here.
-                if matches!(action, Action::Launch | Action::Focus) {
+                if matches!(action, Action::Launch | Action::Add | Action::Focus) {
                     view.close_detail();
                 }
                 view.run_menu(&id, action.clone(), cx);
@@ -469,7 +421,10 @@ impl BoardView {
             .into_any_element()
     }
 
-    pub fn detail_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The open task's details. A task with terminals, or with its draft beside it, is a pane
+    /// under the header, drawn when `float` is none. Any other floats in a kit dialog, and is
+    /// drawn when `float` holds the window's size.
+    pub fn detail_layer(&self, float: Option<gpui::Size<gpui::Pixels>>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = self.shown_task(self.detail.as_deref()?)?;
         let p = self.palette;
         let id = t.id.as_str();
@@ -606,6 +561,7 @@ impl BoardView {
                 let label = if item.label.starts_with("tell") { "tell it\u{2026}" } else { "launch\u{2026}" };
                 act(label, Some(item), cx)
             }),
+            act("add another\u{2026}", find(|a| matches!(a, Action::Add)), cx),
         ]
         .into_iter()
         .flatten()
@@ -704,11 +660,9 @@ impl BoardView {
                 view.run_menu(&id, action.clone(), cx);
             })
         };
-        let foot = |button: gpui::Stateful<gpui::Div>, item: &Item, color: gpui::Rgba| {
+        let foot = |button: gpui::base::Button, item: &Item, color: gpui::Rgba| {
             let busy = self.under_way(id, &item.action);
-            button
-                .map(|b| if busy { throb::busy(b, &format!("foot-{}", item.label), color) } else { b })
-                .on_click(run(item))
+            button.map(|b| if busy { throb::busy(b, color) } else { b }).on_click(run(item))
         };
         let refetch = find(|a| matches!(a, Action::Refetch)).map(|item| {
             foot(self.button("detail-refetch", "refetch").debug_selector(|| "detail-refetch".to_string()), item, p.ink)
@@ -797,6 +751,9 @@ impl BoardView {
 
         let on_details = on_term.is_none();
         let tabbed = !tabs.is_empty();
+        if float.is_some() == (tabbed || self.draft_beside()) {
+            return None;
+        }
         let strip = (!tabs.is_empty()).then(|| {
             let details = term::tab_button("detail-tab-details", "details")
                 .bg(if on_details { p.card_hi } else { p.card })
@@ -806,7 +763,31 @@ impl BoardView {
                 let n = n + 1;
                 let (term, ending) = (tab.key.clone(), tab.term.clone());
                 let shown = on_term.as_ref() == Some(&tab.key);
-                let menu = tab.key.clone();
+                let (menu, dots) = (tab.key.clone(), tab.key.clone());
+                // The same menu a right click opens, for whoever does not think to right click.
+                let more = div()
+                    .id(SharedString::from(format!("detail-tab-menu-{n}")))
+                    .debug_selector(move || format!("detail-tab-menu-{n}"))
+                    .absolute()
+                    .left(px(3.))
+                    .top(px(3.))
+                    .size(px(18.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.))
+                    .bg(if shown { p.card_hi } else { p.card })
+                    .text_color(p.ink_dim)
+                    .opacity(0.)
+                    .group_hover(term::TAB, |more| more.opacity(1.))
+                    .hover(|more| more.text_color(p.ink))
+                    .child("\u{22ef}")
+                    .on_click(cx.listener(move |view, event: &gpui::ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        view.agent_menu = Some((dots.clone(), event.position()));
+                        view.audio.play("press");
+                        cx.notify();
+                    }));
                 term::term_tab(format!("detail-tab-{n}"), tab.label.clone(), tab.state, shown, &p)
                     .on_click(cx.listener(move |view, _, _, cx| view.show_tab(Some(term.clone()), cx)))
                     .on_mouse_down(
@@ -818,6 +799,7 @@ impl BoardView {
                             cx.notify();
                         }),
                     )
+                    .child(more)
                     .when_some(ending.filter(|_| tab.state == "ended"), |tab, ending| {
                         tab.child(
                             div()
@@ -843,6 +825,15 @@ impl BoardView {
                 .border_color(p.line)
                 .child(details)
                 .children(terminals)
+                .when(self.can_spawn, |strip| {
+                    let task = id.to_string();
+                    strip.child(
+                        term::tab_button("detail-tab-add", "+  new agent")
+                            .text_color(p.ink_dim)
+                            .hover(|add| add.text_color(p.ink).bg(p.card))
+                            .on_click(cx.listener(move |view, _, _, cx| view.open_add_agent(&task, cx))),
+                    )
+                })
                 .child(div().flex_1())
                 .when(!on_details, |strip| {
                     strip.child(term::tab_button("detail-hide", "hide  \u{2318}J").text_color(p.ink_dim).on_click(
@@ -916,7 +907,8 @@ impl BoardView {
                         // A press on the terminal takes the keyboard back from a question's text box.
                         .capture_any_mouse_down(cx.listener(|view, _, window, cx| {
                             if view.answering.take().is_some() {
-                                window.focus(&view.surface.read(cx).focus.clone());
+                                let focus = view.surface.read(cx).focus.clone();
+                                window.focus(&focus, cx);
                                 cx.notify();
                             }
                         }))
@@ -930,7 +922,7 @@ impl BoardView {
             .gap(px(4.))
             .flex_1()
             .min_h(px(0.))
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .children(failure)
             .children(reasons)
             .children(facts)
@@ -958,6 +950,39 @@ impl BoardView {
             })))
             .children(work);
 
+        let details = div()
+            .id("detail-box")
+            .debug_selector(|| "detail-box".to_string())
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            // A task with terminals keeps one size on every tab.
+            .map(|b| match float {
+                Some(window) => b.w_full().max_h(px(f32::from(window.height) * 0.88)),
+                None => b.size_full(),
+            })
+            .px(px(22.))
+            .py(px(18.))
+            .rounded(px(13.))
+            .border_1()
+            .border_color(p.accent_dk)
+            .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
+            .shadow_lg()
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(div().text_size(px(16.)).text_color(p.ink).child(title))
+            .child(div().flex().flex_1().min_h(px(0.)).gap(px(12.)).children(strip).child(
+                div().flex().flex_col().flex_1().min_w(px(0.)).min_h(px(0.)).gap(px(8.)).map(|b| {
+                    // What the task's agent asks sits under whatever the tab shows.
+                    match (terminal, elsewhere) {
+                        (Some(terminal), _) => b.child(terminal).children(asked),
+                        (None, Some(elsewhere)) => b.child(elsewhere).children(asked),
+                        (None, None) => b.child(scroll).children(asked).child(foot),
+                    }
+                }),
+            ));
+        if float.is_some() {
+            return Some(details.into_any_element());
+        }
         Some(
             div()
                 .id("detail-shade")
@@ -965,45 +990,21 @@ impl BoardView {
                 .top_0()
                 .left_0()
                 .size_full()
+                // A draft of this task that is being read has the right half.
+                .when(self.draft_beside(), |shade| shade.w(gpui::relative(self.split)))
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(tabbed, |shade| shade.pt(px(54.)).pb(px(36.)).px(px(10.)))
+                .pt(px(54.))
+                .pb(px(36.))
+                .px(px(10.))
                 .bg(gpui::rgba(0x04060cbd))
                 .occlude()
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.close_detail();
                     cx.notify();
                 }))
-                .child(
-                    div()
-                        .id("detail-box")
-                        .debug_selector(|| "detail-box".to_string())
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.))
-                        // A task with terminals keeps one size on every tab.
-                        .map(|b| if tabbed { b.size_full() } else { b.w(px(720.)).max_h(gpui::relative(0.88)) })
-                        .px(px(22.))
-                        .py(px(18.))
-                        .rounded(px(13.))
-                        .border_1()
-                        .border_color(p.accent_dk)
-                        .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
-                        .shadow_lg()
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(div().text_size(px(16.)).text_color(p.ink).child(title))
-                        .child(div().flex().flex_1().min_h(px(0.)).gap(px(12.)).children(strip).child(
-                            div().flex().flex_col().flex_1().min_w(px(0.)).min_h(px(0.)).gap(px(8.)).map(|b| {
-                                // What the task's agent asks sits under whatever the tab shows.
-                                match (terminal, elsewhere) {
-                                    (Some(terminal), _) => b.child(terminal).children(asked),
-                                    (None, Some(elsewhere)) => b.child(elsewhere).children(asked),
-                                    (None, None) => b.child(scroll).children(asked).child(foot),
-                                }
-                            }),
-                        )),
-                )
+                .child(details)
                 .into_any_element(),
         )
     }

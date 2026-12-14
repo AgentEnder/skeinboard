@@ -2,6 +2,9 @@
 
 use std::collections::BTreeSet;
 
+use gpui::component::Sizable as _;
+use gpui::component::checkbox::Checkbox;
+use gpui::component::scroll::ScrollableElement as _;
 use gpui::{
     AnyElement, Context, KeyDownEvent, MouseButton, Pixels, SharedString, div, linear_color_stop, linear_gradient,
     prelude::*, px,
@@ -314,7 +317,7 @@ impl BoardView {
         let button = self
             .button("filters", format!("{} \u{25be}", self.filter_label()))
             .when(self.filters_narrowed(), |b| b.text_color(p.accent_lt).border_color(mix(p.accent, BLACK, 0.3)))
-            .tooltip(crate::overlay::tip("filter by organization, repository, team and more \u{2014} press F", p))
+            .tooltip(crate::overlay::tip("filter by organization, repository, team and more \u{2014} press F"))
             .on_click(cx.listener(|view, _, _, cx| view.run(crate::menubar::Command::Filters, cx)));
         div().relative().child(button).child(
             gpui::canvas(
@@ -335,12 +338,9 @@ impl BoardView {
         let lit = at == self.filter_at;
         let pressed = row.clone();
         let line = |name: String| {
-            div()
-                .id(SharedString::from(name.clone()))
+            crate::kit::button(SharedString::from(name.clone()))
                 .debug_selector(move || name)
-                .flex()
                 .flex_none()
-                .items_center()
                 .gap(px(8.))
                 .px(px(8.))
                 .py(px(4.))
@@ -355,21 +355,9 @@ impl BoardView {
                     cx.notify();
                 }))
         };
+        // The kit's box shows the state. The row is the button, so alt can mean "only".
         let check = |on: bool| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(13.))
-                .rounded(px(3.))
-                .border_1()
-                .border_color(if on { p.accent } else { p.ink_faint })
-                .when(on, |b| b.bg(mix(p.accent, CLEAR, 0.25)))
-                .font_family(MONO)
-                .text_size(px(9.))
-                .text_color(p.accent_lt)
-                .child(if on { "\u{2713}" } else { "" })
+            div().flex_none().child(Checkbox::new(SharedString::from(format!("facet-check-{at}"))).checked(on).small())
         };
         let label = |text: &str, on: bool| {
             div()
@@ -523,8 +511,9 @@ impl BoardView {
                     .min_h(px(0.))
                     .overflow_y_scroll()
                     .track_scroll(&self.filter_scroll)
-                    .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
-                    .children(rows),
+                    .on_scroll(|_, _, cx| cx.stop_propagation())
+                    .children(rows)
+                    .vertical_scrollbar(&self.filter_scroll),
             )
             .when(bare, |menu| menu.child(hint("nothing on the board to filter by yet")))
             .child(

@@ -1,5 +1,6 @@
 //! One task's card.
 
+use gpui::component::tag::Tag;
 use gpui::{AnyElement, FontWeight, Rgba, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
 
 use crate::derive::{self, CiShape, Tone};
@@ -144,18 +145,15 @@ fn tags(t: &Task, p: &Palette) -> Option<impl IntoElement> {
     if t.priority.is_none() && t.projects.is_empty() && t.labels.is_empty() {
         return None;
     }
-    let tag = |name: String, about: String| {
-        div()
-            .id(SharedString::from(name))
-            .tooltip(tip(about, p))
-            .flex_none()
-            .max_w(px(130.))
-            // One line of text. A measuring pass that wraps the name cannot grow the tag.
-            .max_h(px(23.))
+    // The kit's tag, dressed as the board's pill. The box around it holds the tooltip.
+    let pill = || {
+        Tag::new()
+            .block()
+            .line_height(gpui::phi())
             .px(px(5.))
             .py(px(2.))
             .rounded(px(999.))
-            .border_1()
+            .bg(CLEAR)
             .border_color(p.line)
             .font_family(MONO)
             .text_size(px(10.))
@@ -164,18 +162,26 @@ fn tags(t: &Task, p: &Palette) -> Option<impl IntoElement> {
             .line_clamp(1)
             .text_ellipsis()
     };
+    let tag = |name: String, about: String, pill: Tag| {
+        div()
+            .id(SharedString::from(name))
+            .tooltip(tip(about))
+            .flex_none()
+            .max_w(px(130.))
+            // One line of text. A measuring pass that wraps the name cannot grow the tag.
+            .max_h(px(23.))
+            .child(pill.max_w(px(130.)).max_h(px(23.)))
+    };
     let priority = t.priority.as_ref().map(|pri| {
         let label = text(format!("{} {}", derive::priority_glyph(pri.rank), pri.name));
-        let base = tag("tag-priority".into(), format!("priority: {}", pri.name))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(p.ink);
-        match pri.rank {
+        let base = pill().font_weight(FontWeight::SEMIBOLD).text_color(p.ink);
+        let dressed = match pri.rank {
             1 => base.bg(p.accent_lt).border_color(p.accent_lt).text_color(gpui::rgb(0x111111)),
             2 => base.border_color(p.accent_lt).text_color(p.accent_lt),
             4 => base.font_weight(FontWeight::NORMAL).text_color(p.ink_faint),
             _ => base,
-        }
-        .child(label)
+        };
+        tag("tag-priority".into(), format!("priority: {}", pri.name), dressed.child(label))
     });
     let more = t.labels.len().saturating_sub(3);
     Some(
@@ -187,17 +193,18 @@ fn tags(t: &Task, p: &Palette) -> Option<impl IntoElement> {
             .mt(px(6.))
             .children(priority)
             .children(t.projects.iter().map(|name| {
-                tag(format!("tag-project-{name}"), format!("Linear project: {name}"))
-                    .border_dashed()
-                    .text_color(p.ink_dim)
-                    .child(text(format!("\u{25a3} {name}")))
+                let pill = pill().border_dashed().text_color(p.ink_dim).child(text(format!("\u{25a3} {name}")));
+                tag(format!("tag-project-{name}"), format!("Linear project: {name}"), pill)
             }))
             .children(
-                t.labels.iter().take(3).map(|l| tag(format!("tag-{l}"), l.clone()).child(text(derive::bare_label(l)))),
+                t.labels
+                    .iter()
+                    .take(3)
+                    .map(|l| tag(format!("tag-{l}"), l.clone(), pill().child(text(derive::bare_label(l))))),
             )
             .when(more > 0, |row| {
                 let rest = t.labels.iter().skip(3).cloned().collect::<Vec<_>>().join(", ");
-                row.child(tag("tag-more".into(), rest).child(text(format!("+{more}"))))
+                row.child(tag("tag-more".into(), rest, pill().child(text(format!("+{more}")))))
             }),
     )
 }
@@ -255,7 +262,7 @@ fn stack_row(t: &Task, p: &Palette, jump: &Jump) -> Option<impl IntoElement> {
         let (jump, to) = (jump.clone(), to.to_string());
         chip(p)
             .id(SharedString::from(format!("stack-{to}")))
-            .tooltip(tip(about, p))
+            .tooltip(tip(about))
             .border_dashed()
             .cursor_pointer()
             .child(text(label))
@@ -320,7 +327,7 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
     let url = r.url.clone();
     div()
         .id(SharedString::from(format!("ref-{}", r.label)))
-        .when_some(r.title.clone().filter(|t| !t.is_empty()), |row, title| row.tooltip(tip(title, p)))
+        .when_some(r.title.clone().filter(|t| !t.is_empty()), |row, title| row.tooltip(tip(title)))
         .when_some(url, |row, url| {
             row.cursor_pointer().on_click(move |_, _, cx| {
                 cx.stop_propagation();
@@ -376,7 +383,7 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
         .children(derive::read_only_badge(r).map(|word| {
             div()
                 .id(SharedString::from(format!("read-only-{}", r.label)))
-                .tooltip(tip("its author did not allow maintainer edits, so you cannot push to its branch", p))
+                .tooltip(tip("its author did not allow maintainer edits, so you cannot push to its branch"))
                 .flex_none()
                 .px(px(5.))
                 .py(px(2.))
@@ -438,7 +445,7 @@ fn agent_pip(h: &Herdr, p: &Palette) -> impl IntoElement {
         "idle" => format!("{what} went quiet \u{2014} look at it, herdr cannot tell done from asking"),
         _ => format!("{what}'s pane is gone"),
     };
-    let pip = chip(p).id("pip").flex().items_center().gap(px(5.)).tooltip(tip(label, p));
+    let pip = chip(p).id("pip").flex().items_center().gap(px(5.)).tooltip(tip(label));
     match state {
         "working" => pip.text_color(p.accent).border_color(mix(p.accent, CLEAR, 0.45)),
         "blocked" => pip.text_color(p.bad).border_color(mix(p.bad, CLEAR, 0.5)).bg(mix(p.bad, CLEAR, 0.13)),
@@ -493,7 +500,7 @@ fn foot(
                     .clone()
                     .or_else(|| t.reasons.first().cloned())
                     .unwrap_or_else(|| "its agent stopped without saying why".into());
-                chip(p).id("asking").debug_selector(|| "asking".to_string()).tooltip(tip(why, p)).child(word)
+                chip(p).id("asking").debug_selector(|| "asking".to_string()).tooltip(tip(why)).child(word)
             }))
             .children(confidence.map(|c| chip(p).child(text(c))))
             // A loop still running will replace this verdict, so its own chip stands in.
@@ -503,7 +510,7 @@ fn foot(
                 chip(p)
                     .id("verdict")
                     .debug_selector(|| "verdict".to_string())
-                    .tooltip(tip(about, p))
+                    .tooltip(tip(about))
                     .text_color(color)
                     .border_color(mix(color, CLEAR, 0.45))
                     .bg(mix(color, CLEAR, 0.14))
@@ -522,7 +529,7 @@ fn foot(
                 chip(p)
                     .id("review-loop")
                     .debug_selector(|| "review-loop".to_string())
-                    .tooltip(tip(l.about(), p))
+                    .tooltip(tip(l.about()))
                     .text_color(color)
                     .border_color(mix(color, CLEAR, 0.45))
                     .when(!l.waits(), |chip| chip.bg(mix(color, CLEAR, 0.14)))
@@ -543,7 +550,7 @@ fn foot(
                 chip(p)
                     .id("wait")
                     .debug_selector(|| "wait".to_string())
-                    .tooltip(tip(why, p))
+                    .tooltip(tip(why))
                     .text_color(p.active)
                     .border_color(mix(p.active, CLEAR, 0.45))
                     .bg(mix(p.active, CLEAR, 0.14))

@@ -302,10 +302,10 @@ mod tests {
     #[test]
     fn a_task_has_the_values_of_its_refs_and_of_its_record() {
         let mut t = held("t", &[("github", "nrwl/nx#1"), ("github", "nrwl/nx#2"), ("linear", "NXC-9")], Some(2));
-        t.prs = vec![on("github", "nrwl/ocean#7"), on("github", "me/dotfiles#3")];
+        t.prs = vec![on("github", "nrwl/nx-console#7"), on("github", "me/dotfiles#3")];
         t.labels = vec!["bug".into()];
         assert_eq!(Facet::Of("org").values(&t), ["me", "nrwl"]);
-        assert_eq!(Facet::Of("repo").values(&t), ["me/dotfiles", "nrwl/nx", "nrwl/ocean"]);
+        assert_eq!(Facet::Of("repo").values(&t), ["me/dotfiles", "nrwl/nx", "nrwl/nx-console"]);
         assert_eq!(Facet::Of("team").values(&t), ["NXC"]);
         assert_eq!(Facet::Priority.values(&t), ["high"]);
         assert_eq!(Facet::Label.values(&t), ["bug"]);

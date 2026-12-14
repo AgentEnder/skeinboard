@@ -144,6 +144,7 @@ pub fn store_dir() -> PathBuf {
     skbd_config::config::store_dir()
 }
 
+#[cfg(not(any(test, feature = "pictures")))]
 /// The directory task records live in, which is what the app watches.
 pub fn tasks_dir() -> PathBuf {
     store_dir().join("tasks")
@@ -154,7 +155,10 @@ pub fn tasks_dir() -> PathBuf {
 /// The log is where a failed scan's evidence goes, since a toast holds one line.
 pub fn log(what: &str, detail: &str) {
     use std::io::Write;
-    let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(store_dir().join("board.log")) else {
+    use std::os::unix::fs::OpenOptionsExt;
+    // A new log is its user's alone.
+    let opened = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(store_dir().join("board.log"));
+    let Ok(mut file) = opened else {
         return;
     };
     let mut lines = detail.lines();

@@ -227,9 +227,35 @@ pub fn priority_glyph(rank: u8) -> &'static str {
     }
 }
 
+/// How far each of the bars that fill a rounded rectangle is set in from its
+/// sides and from its top and bottom. Together they reach the curve at every step.
+pub fn rounded_bars(radius: f32, steps: usize) -> Vec<(f32, f32)> {
+    if radius <= 0. || steps == 0 {
+        return vec![(0., 0.)];
+    }
+    let bar = |step: usize| {
+        let dy = radius * step as f32 / steps as f32;
+        let dx = radius - (radius * radius - (radius - dy) * (radius - dy)).sqrt();
+        (dx, dy)
+    };
+    (0..=steps).map(bar).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bars_step_round_a_corner_from_its_side_to_its_top() {
+        assert_eq!(rounded_bars(0., 4), [(0., 0.)], "a square corner needs one bar");
+        let bars = rounded_bars(10., 5);
+        assert_eq!((bars[0], bars[5]), ((10., 0.), (0., 10.)));
+        // Each bar's corner sits on the curve, so none reaches past it.
+        for (dx, dy) in bars {
+            let from_centre = ((10. - dx).powi(2) + (10. - dy).powi(2)).sqrt();
+            assert!((from_centre - 10.).abs() < 0.01, "{dx} {dy}");
+        }
+    }
 
     #[test]
     fn a_stamp_reads_as_a_date_and_a_time_of_day() {

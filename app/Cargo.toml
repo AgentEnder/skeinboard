@@ -2,7 +2,19 @@
 name = "skeinboard"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 description = "Skeinboard as a native macOS app."
+
+[lib]
+doctest = false
+
+[features]
+# The `pictures` example draws the board off screen to PNGs.
+pictures = ["gpui/test-support"]
+
+[[example]]
+name = "pictures"
+required-features = ["pictures"]
 
 [dependencies]
 chrono.workspace = true
@@ -12,11 +24,14 @@ block = "0.1"
 core-foundation = "0.10"
 core-video = "0.4.3"
 futures = "0.3"
-gpui = { version = "0.2.2", features = ["runtime_shaders"] }
+gpui = { package = "gpui-kit", version = "0.13.0" }
 image = "0.25"
 matroska-demuxer = "0.8"
 notify = "8"
 objc = "0.2"
+similar = "2.7"
+objc2-core-foundation = "0.3.2"
+objc2-core-video = { version = "0.3.2", features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
 rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "vorbis", "wav"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -30,4 +45,4 @@ vp9-mt = "0.1"
 
 [dev-dependencies]
 tempfile.workspace = true
-gpui = { version = "0.2.2", features = ["runtime_shaders", "test-support"] }
+gpui = { package = "gpui-kit", version = "0.13.0", features = ["test-support"] }

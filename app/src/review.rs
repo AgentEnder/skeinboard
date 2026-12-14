@@ -6,9 +6,9 @@ use skbd_ops::agents::{self, Review, Spawn};
 use skbd_ops::edit;
 
 use crate::card::MONO;
-use crate::draft::Draft;
+use crate::field::Field;
+use crate::field::{self, Typed};
 use crate::model::Task;
-use crate::textbox::{self, Typed};
 use crate::theme::BLACK;
 use crate::{BoardView, cli, first_line};
 
@@ -303,24 +303,16 @@ impl BoardView {
             return self.say("herdr is off, so there is no tab to review in", cx);
         }
         let copied = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
-        self.reviewing = Some(Draft::plain(&links(&copied).join("\n")));
+        self.reviewing = Some(Field::area(&links(&copied).join("\n")));
         self.audio.play("press");
         cx.notify();
     }
 
     pub fn review_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
-        let stroke = &event.keystroke;
-        let Some(draft) = self.reviewing.as_mut() else { return };
-        if stroke.key == "v" && stroke.modifiers.platform {
-            if let Some(pasted) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                // Each link pasted lands on a line of its own.
-                let pasted = pasted.split_whitespace().collect::<Vec<_>>().join("\n");
-                let mid_line = draft.cursor > 0 && draft.chars[draft.cursor - 1].c != '\n';
-                draft.insert(&if mid_line && draft.selection().is_none() { format!("\n{pasted}") } else { pasted });
-            }
-            return cx.notify();
+        if self.reviewing.is_none() {
+            return;
         }
-        match textbox::key(draft, event, cx) {
+        match field::key(event) {
             Typed::Cancel => self.reviewing = None,
             Typed::Submit => return self.start_review(cx),
             Typed::Edited => {}
@@ -331,7 +323,7 @@ impl BoardView {
     /// Queue the links for review, which makes their tasks.
     /// The tabs are opened by [`Self::drain_reviews`] as places come free.
     pub fn start_review(&mut self, cx: &mut Context<Self>) {
-        let found = links(&self.reviewing.as_ref().map(Draft::text).unwrap_or_default());
+        let found = links(&self.reviewing.as_ref().map(Field::text).unwrap_or_default());
         if found.is_empty() {
             return self.say("that is not a GitHub pull request link", cx);
         }
@@ -352,7 +344,7 @@ impl BoardView {
     pub fn review_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let draft = self.reviewing.as_ref()?;
         let text = &draft.text();
-        let lines = self.textbox("review", draft, |view| view.reviewing.as_mut(), cx);
+        let lines = draft.lines("review");
         let p = self.palette;
         let count = links(text).len();
         let note: SharedString = match count {
@@ -364,72 +356,53 @@ impl BoardView {
         };
         Some(
             div()
-                .id("review-shade")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
+                .id("review-box")
                 .flex()
-                .items_center()
-                .justify_center()
-                .bg(gpui::rgba(0x04060cbd))
-                .occlude()
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.reviewing = None;
-                    cx.notify();
-                }))
+                .flex_col()
+                .gap(px(12.))
+                .w(px(560.))
+                .px(px(22.))
+                .py(px(18.))
+                .rounded(px(13.))
+                .border_1()
+                .border_color(p.accent_dk)
+                .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
+                .shadow_lg()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(crate::card::lettering("review a pull request".to_string(), 13., &p))
                 .child(
                     div()
-                        .id("review-box")
+                        .debug_selector(|| "review-input".to_string())
+                        .px(px(10.))
+                        .py(px(8.))
+                        .min_h(px(34.))
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(p.accent)
+                        .bg(gpui::Rgba { a: 0.35, ..BLACK })
+                        .font_family(MONO)
+                        .text_size(px(12.))
                         .flex()
                         .flex_col()
-                        .gap(px(12.))
-                        .w(px(560.))
-                        .px(px(22.))
-                        .py(px(18.))
-                        .rounded(px(13.))
-                        .border_1()
-                        .border_color(p.accent_dk)
-                        .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
-                        .shadow_lg()
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(crate::card::lettering("review a pull request".to_string(), 13., &p))
+                        .gap(px(3.))
+                        .id("review-text")
+                        .max_h(px(380.))
+                        .overflow_y_scroll()
+                        .children(lines),
+                )
+                .child(div().text_size(px(12.)).text_color(p.ink_faint).child(note))
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.))
+                        .child(self.button("review-cancel", "cancel  esc").on_click(cx.listener(|view, _, _, cx| {
+                            view.reviewing = None;
+                            cx.notify();
+                        })))
                         .child(
-                            div()
-                                .debug_selector(|| "review-input".to_string())
-                                .px(px(10.))
-                                .py(px(8.))
-                                .min_h(px(34.))
-                                .rounded(px(7.))
-                                .border_1()
-                                .border_color(p.accent)
-                                .bg(gpui::Rgba { a: 0.35, ..BLACK })
-                                .font_family(MONO)
-                                .text_size(px(12.))
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .id("review-text")
-                                .max_h(px(380.))
-                                .overflow_y_scroll()
-                                .children(lines),
-                        )
-                        .child(div().text_size(px(12.)).text_color(p.ink_faint).child(note))
-                        .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .gap(px(8.))
-                                .child(self.button("review-cancel", "cancel  esc").on_click(cx.listener(
-                                    |view, _, _, cx| {
-                                        view.reviewing = None;
-                                        cx.notify();
-                                    },
-                                )))
-                                .child(
-                                    self.gold("review-go", "review  \u{2318}\u{21b5}")
-                                        .on_click(cx.listener(|view, _, _, cx| view.start_review(cx))),
-                                ),
+                            self.gold("review-go", "review  \u{2318}\u{21b5}")
+                                .on_click(cx.listener(|view, _, _, cx| view.start_review(cx))),
                         ),
                 )
                 .into_any_element(),

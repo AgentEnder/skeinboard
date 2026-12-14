@@ -68,6 +68,8 @@ The board writes an idle agent's correction into the record, so the file and the
 
 Uncommitted or unpushed work in the task's worktree keeps the card **in motion** while an agent is working on it. With no agent on it, the card goes to **your move** and says how much work is stranded. Commits are not counted as unpushed while the task holds an open PR of yours that no sweep has read yet, because a branch pushed by another tool leaves no trace in the worktree and only the PR can say what it holds.
 
+A worktree can also fall behind its PR, when CI, a reviewer or another machine pushes to the branch. The card then says **its worktree lacks the newest commits on** the PR. Each sweep and refetch tells the task's live agent to fetch and integrate them, once for each commit that arrives. An agent waiting on a question is told on a later sweep. The check compares the time of the PR's last commit with the worktree's history, so it runs no fetch. A worktree whose own head is on no remote is left alone, because a branch rewritten here and not yet pushed looks the same. So is one whose head was made after the PR's last commit, which is what a rebase pushed from the worktree looks like until the next refetch.
+
 ### Notifications
 
 The app raises a macOS notification each time a task moves into **your move**. The notification names the task and the first reason on its card. Several tasks that arrive together share one notification.
@@ -205,7 +207,7 @@ A card carries only the buttons that apply to it.
 | **close issue**                                             | the task is not reproducible and its issue is open                                                                                              | shows a comment to edit, then closes the issue                  |
 | **✕ failed**                                                | the last action on the task failed                                                                                                              | opens the details, with the error at the top                    |
 
-While an action runs, its button shows three pulsing dots and takes no presses. It shows a tick when the action works.
+While an action runs, its button shows a spinner and takes no presses. It shows a tick when the action works.
 
 **mark ready** and **approve ci** write to GitHub, so they take two presses. The first press turns the button into **confirm?**. A second press within six seconds runs it, and `esc` disarms it.
 
@@ -246,7 +248,7 @@ What an agent's tab shows depends on where the agent runs.
 
 The tab of an agent that is **gone** shows no terminal. When the agent left a session, the tab lists the multiplexers and a **Resume in** button. The multiplexer new agents open in is picked first. Pick another to bring the agent back there.
 
-A right click on an agent's tab opens a menu for that agent.
+A right click on an agent's tab opens a menu for that agent, and so does the **⋯** that takes the place of the tab's dot while the pointer is over the tab.
 
 | Item                      | Does                                                                      |
 | ------------------------- | ------------------------------------------------------------------------- |
@@ -254,6 +256,9 @@ A right click on an agent's tab opens a menu for that agent.
 | **open in herdr**         | brings an agent in another multiplexer to the front there                 |
 | **resume in builtin**     | reopens a gone agent in its session, in the multiplexer picked on its tab |
 | **detach from this task** | takes the agent off the task and leaves its terminal open                 |
+| **add another agent…**    | opens the form that starts one more agent on the task                     |
+
+**+ new agent** under the tabs opens the same form. Pick the kind of agent, give it a role, and say what it should do.
 
 On a terminal tab, every key typed without `cmd` goes to the terminal's program, except `esc`. Three `cmd` keys go to it too, as they do in a Mac terminal. `cmd-backspace` deletes to the start of the line, and `cmd-left` and `cmd-right` go to the line's ends. `esc` closes the details on every tab and the program does not hear it. `shift-esc` sends the program its escape.
 
@@ -411,11 +416,11 @@ Message text is drawn as the markdown it is, with headings, lists, code blocks, 
 
 Between the messages, a quiet line marks each thing that happened to the task. Examples are `CI failed on owner/repo#12`, `CI passed`, `received review feedback`, `new commits`, `changes requested`, `approved`, `merged` and `the agent stopped to ask`. A line with **↗** opens the PR or issue when pressed. The store records these as it writes each task, in `<store>/timeline/<task>.jsonl`, so a thread has them from the day this was installed and not before.
 
-While a task's agent is at work, its row in the list has three pulsing dots, and the thread says what the agent is on under its messages, as in `✻ Claude is running Bash`. The words are `is thinking`, `is typing`, `is running <tool>`, `is waiting on a command` and `is waiting on background work`, which is an agent whose own turn has ended while its subagents run. The last is for an agent that ended its turn with a background command still out, which otherwise reads as idle. A task with several agents at work has a line for each, with its job, as in `◎ Codex (review) is running shell`. The inbox reads this from the end of the agent's session every two seconds, for Claude and for Codex.
+While a task's agent is at work, its row in the list has a spinner, and the thread says what the agent is on under its messages, as in `✻ Claude is running Bash`. The words are `is thinking`, `is typing`, `is running <tool>`, `is waiting on a command` and `is waiting on background work`, which is an agent whose own turn has ended while its subagents run. The last is for an agent that ended its turn with a background command still out, which otherwise reads as idle. A task with several agents at work has a line for each, with its job, as in `◎ Codex (review) is running shell`. The inbox reads this from the end of the agent's session every two seconds, for Claude and for Codex.
 
 While review comments wait on a task, the thread has two buttons under its messages. A button you press shows dots until its work is sent, and once an agent has the feedback the buttons give way to a line that says so. **address feedback** starts an agent on what the reviewers said, and **not review feedback** sets the comments aside. Both do what the same items in the task's menu do.
 
-While you scroll the list or a thread, a handle on its right edge shows where you are in it, and it fades out when you stop. Scrolling past either end pulls the list or the thread a little way, and it goes back when you let go.
+While you scroll the list or a thread, a handle on its right edge shows where you are in it, and it fades out when you stop. Scrolling past either end pulls the list or the thread a little way, and it goes back when you let go. The board's columns do the same.
 
 A table in a message is drawn as a grid. A drag selects text across paragraphs, table cells and messages, and cmd-c copies it. The thread of somebody else's open PR opens with a line saying a review is requested, from the PR's author.
 
@@ -436,7 +441,7 @@ The header has the **+ new task** and **review a pr** buttons, the search box, t
 
 While an agent waits on an answer from you, the header shows **? 1 question**. [Agents](./agents.md#an-agent-asks-you-a-question) covers the form it opens.
 
-While an agent waits on your read of a draft, the header shows **✎ 1 draft to read**. [Agents](./agents.md#an-agent-shows-you-a-draft) covers the window it opens. When the draft's task has its details, its terminal or its thread open, the draft takes the right half of the window and the task keeps the left, so you can read what the agent said beside what it wrote. A draft opens beside its task by itself once, and escape puts it away.
+While an agent waits on your read of a draft, the header shows **✎ 1 draft to read**. [Agents](./agents.md#an-agent-shows-you-a-draft) covers the window it opens. When the draft's task has its details, its terminal or its thread open, the draft takes the right half of the window and the task keeps the left, so you can read what the agent said beside what it wrote. A draft opens beside its task by itself once, and escape puts it away. Drag the seam between the two to give either more room.
 
 Six things appear in the header only when they apply.
 

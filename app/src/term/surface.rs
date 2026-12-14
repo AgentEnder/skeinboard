@@ -7,7 +7,7 @@ use alacritty_terminal::vte::ansi::CursorShape;
 use gpui::prelude::*;
 use gpui::{
     App, Bounds, ClipboardItem, Context, Entity, FocusHandle, FontStyle, FontWeight, KeyDownEvent, Modifiers,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent,
     StrikethroughStyle, TextRun, UnderlineStyle, Window, canvas, div, fill, font, outline, point, px, size,
 };
 
@@ -152,7 +152,7 @@ impl Surface {
     }
 
     fn on_press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus);
+        window.focus(&self.focus.clone(), cx);
         if let Some(session) = self.session.clone() {
             if self.report(&session, button_of(event.button), Act::Press, event.position, &event.modifiers)
                 || event.button != MouseButton::Left
@@ -192,7 +192,7 @@ impl Surface {
         }
     }
 
-    fn on_wheel(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         let Some(session) = self.session.clone() else { return };
         let moved = match event.delta {
@@ -284,7 +284,7 @@ fn paint(
                 strikethrough: run.strike.then(|| StrikethroughStyle { thickness: px(1.), color: Some(color) }),
             };
             let shaped = window.text_system().shape_line(run.text.clone().into(), px(FONT_SIZE), &[style], None);
-            let _ = shaped.paint(at(run.col, row), m.line, window, cx);
+            let _ = shaped.paint(at(run.col, row), m.line, gpui::TextAlign::Left, None, window, cx);
         }
     }
 
@@ -330,7 +330,7 @@ impl Render for Surface {
             .debug_selector(|| "terminal".to_string())
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
-            .on_scroll_wheel(cx.listener(Self::on_wheel))
+            .on_scroll(cx.listener(Self::on_wheel))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_press))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_press))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_press))

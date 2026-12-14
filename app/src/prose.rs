@@ -2,12 +2,23 @@
 //! line or on the words selected, edits made in place and kept as
 //! suggestions, and a verdict the agent is waiting for.
 
-use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
+use std::cell::RefCell;
+use std::ops::Range;
+use std::rc::Rc;
+
+use gpui::component::input::{
+    Editor, EditorState, InputEvent, LineDecoration, LineDecorationCollection, LineDecorationProvider,
+};
+use gpui::component::scroll::ScrollableElement as _;
+use gpui::{
+    AnyElement, App, Context, Entity, EntityId, FocusHandle, Focusable, Hsla, SharedString, Subscription, Window, div,
+    linear_color_stop, linear_gradient, prelude::*, px,
+};
+use similar::{Algorithm, DiffOp, capture_diff_slices};
 use skbd_ops::preview::{self, Answer, Edit, Note, Preview};
 
 use crate::card::MONO;
-use crate::draft::{Ch, Draft, Mark};
-use crate::textbox::{self, Typed};
+use crate::field::{self, Typed};
 use crate::theme::{BLACK, CLEAR, mix};
 use crate::{BoardView, cli, notice};
 
@@ -17,97 +28,178 @@ const QUOTED: usize = 400;
 /// A draft that waits for a verdict, with what has been noted on it so far.
 pub struct Reading {
     pub preview: Preview,
-    /// The draft's text, with each edit made to it marked as a suggestion.
-    pub text: Draft,
+    /// The draft as the agent wrote it.
+    original: String,
+    /// The draft as it stands in the editor. Where it differs is a suggestion.
+    pub text: String,
+    /// `text` was changed from outside the editor, which has yet to be told.
+    stale: bool,
+    editor: Option<Editing>,
     pub notes: Vec<Note>,
     /// The note being written.
     pub writing: Option<Writing>,
 }
 
+/// The kit's editor over a draft, and the lines it tints.
+struct Editing {
+    state: Entity<EditorState>,
+    marks: Rc<Marks>,
+    _heard: Subscription,
+    _tints: LineDecorationCollection,
+}
+
+/// The rows of the editor that carry an edit or a note, and their tints.
+#[derive(Default)]
+struct Marks {
+    rows: RefCell<Vec<(usize, Hsla)>>,
+}
+
+impl LineDecorationProvider for Marks {
+    fn line_decorations(&self, rows: Range<usize>, _: &App) -> Vec<LineDecoration> {
+        let marked = self.rows.borrow();
+        let shown = marked.iter().filter(|(row, _)| rows.contains(row));
+        shown.map(|(row, tint)| LineDecoration::new(*row).with_background(*tint)).collect()
+    }
+}
+
 pub struct Writing {
     pub lines: Option<(usize, usize)>,
     pub quote: Option<String>,
-    pub draft: Draft,
+    pub draft: crate::field::Field,
+}
+
+/// A stretch the person changed: the lines of the agent's draft, and the lines
+/// that stand there now. Both count from 0 and stop before their end.
+#[derive(Debug, Clone, PartialEq)]
+struct Hunk {
+    old: Range<usize>,
+    new: Range<usize>,
+}
+
+/// Where `text` differs from `original`, line by line. A line that was added
+/// belongs to the line above it, and one that was deleted joins the line below.
+fn hunks(original: &str, text: &str) -> Vec<Hunk> {
+    let (old, new): (Vec<&str>, Vec<&str>) = (original.split('\n').collect(), text.split('\n').collect());
+    let mut found: Vec<Hunk> = Vec::new();
+    for op in capture_diff_slices(Algorithm::Myers, &old, &new) {
+        if matches!(op, DiffOp::Equal { .. }) {
+            continue;
+        }
+        let (mut was, mut now) = (op.old_range(), op.new_range());
+        let above = was.start > 0 && now.start > 0;
+        let below = was.end < old.len() && now.end < new.len();
+        if (was.is_empty() && above) || (now.is_empty() && !below && above) {
+            was.start -= 1;
+            now.start -= 1;
+        } else if (was.is_empty() || now.is_empty()) && below {
+            was.end += 1;
+            now.end += 1;
+        }
+        match found.last_mut() {
+            Some(last) if last.old.end > was.start || last.new.end > now.start => {
+                last.old.end = last.old.end.max(was.end);
+                last.new.end = last.new.end.max(now.end);
+            }
+            _ => found.push(Hunk { old: was, new: now }),
+        }
+    }
+    found
 }
 
 impl Reading {
     fn of(preview: Preview) -> Self {
-        let text = Draft::plain(preview.text.trim_end_matches('\n'));
-        Reading { text: Draft { cursor: 0, tracked: true, ..text }, preview, notes: Vec::new(), writing: None }
-    }
-
-    /// The line of the agent's draft a place in the text is on, counted from 1.
-    /// Lines the person added are not counted.
-    fn line_of(&self, at: usize) -> usize {
-        let before = &self.text.chars[..at.min(self.text.chars.len())];
-        1 + before.iter().filter(|ch| ch.c == '\n' && ch.mark != Mark::Added).count()
-    }
-
-    /// The stretches of text between line ends the person left alone, each
-    /// with the edit made in it. A stretch nobody touched is left out.
-    fn edited_spans(&self) -> Vec<(std::ops::Range<usize>, Edit)> {
-        let chars = &self.text.chars;
-        let mut spans = Vec::new();
-        let mut start = 0;
-        for end in 0..=chars.len() {
-            if end < chars.len() && !(chars[end].c == '\n' && chars[end].mark == Mark::Kept) {
-                continue;
-            }
-            let span = &chars[start..end];
-            if span.iter().any(|ch| ch.mark != Mark::Kept) {
-                let text = |skip: Mark| span.iter().filter(|ch| ch.mark != skip).map(|ch| ch.c).collect::<String>();
-                let lines = (self.line_of(start), self.line_of(end));
-                spans.push((start..end, Edit { lines, old: text(Mark::Added), new: text(Mark::Removed) }));
-            }
-            start = end + 1;
+        let original = preview.text.trim_end_matches('\n').to_string();
+        Reading {
+            text: original.clone(),
+            original,
+            preview,
+            stale: false,
+            editor: None,
+            notes: Vec::new(),
+            writing: None,
         }
-        spans
+    }
+
+    /// The line of the agent's draft that row `row` of the editor belongs to, counted from 1.
+    fn line_of(&self, row: usize) -> usize {
+        let mut moved = 0isize;
+        for hunk in hunks(&self.original, &self.text) {
+            if row < hunk.new.start {
+                break;
+            }
+            if row < hunk.new.end {
+                let last = hunk.old.end.saturating_sub(1).max(hunk.old.start);
+                return (hunk.old.start + (row - hunk.new.start)).min(last) + 1;
+            }
+            moved = hunk.old.end as isize - hunk.new.end as isize;
+        }
+        (row as isize + moved).max(0) as usize + 1
     }
 
     pub fn edits(&self) -> Vec<Edit> {
-        self.edited_spans().into_iter().map(|(_, edit)| edit).collect()
+        let (old, new): (Vec<&str>, Vec<&str>) = (self.original.split('\n').collect(), self.text.split('\n').collect());
+        let edit = |hunk: Hunk| Edit {
+            lines: (hunk.old.start + 1, hunk.old.end.max(hunk.old.start + 1)),
+            old: old[hunk.old].join("\n"),
+            new: new[hunk.new].join("\n"),
+        };
+        hunks(&self.original, &self.text).into_iter().map(edit).collect()
     }
 
     /// Put one edit back to what the agent wrote.
     fn revert(&mut self, at: usize) {
-        let Some((span, _)) = self.edited_spans().into_iter().nth(at) else { return };
-        let was = self.text.chars[span.clone()].iter().filter(|ch| ch.mark != Mark::Added);
-        let restored: Vec<Ch> = was.map(|ch| Ch { mark: Mark::Kept, ..ch.clone() }).collect();
-        self.text.chars.splice(span, restored);
-        self.text.anchor = None;
-        self.text.cursor = self.text.cursor.min(self.text.chars.len());
+        let Some(hunk) = hunks(&self.original, &self.text).into_iter().nth(at) else { return };
+        let old: Vec<&str> = self.original.split('\n').collect();
+        let mut new: Vec<&str> = self.text.split('\n').collect();
+        new.splice(hunk.new, old[hunk.old].iter().copied());
+        self.text = new.join("\n");
+        self.stale = true;
+    }
+
+    /// Stand in for typing: the draft as the editor would hold it after an edit.
+    #[cfg(feature = "pictures")]
+    pub fn suggest(&mut self, text: &str) {
+        self.text = text.to_string();
+        self.stale = true;
     }
 
     /// The draft with every edit made.
     fn suggested(&self) -> String {
-        let text: String = self.text.chars.iter().filter(|ch| ch.mark != Mark::Removed).map(|ch| ch.c).collect();
-        format!("{text}\n")
+        format!("{}\n", self.text)
     }
 
-    /// For each line on screen, the line of the agent's draft it belongs to,
-    /// and whether it is where that line starts.
-    fn rows(&self) -> Vec<(usize, bool)> {
-        let mut rows = vec![(1, true)];
-        for (at, ch) in self.text.chars.iter().enumerate().filter(|(_, ch)| ch.c == '\n') {
-            rows.push((self.line_of(at + 1), ch.mark != Mark::Added));
+    /// The rows of the editor to tint: the ones an edit changed, and the ones a note points at.
+    fn tints(&self, edited: Hsla, noted: Hsla) -> Vec<(usize, Hsla)> {
+        let mut rows: Vec<(usize, Hsla)> = Vec::new();
+        for hunk in hunks(&self.original, &self.text) {
+            rows.extend(hunk.new.map(|row| (row, edited)));
+        }
+        let pointed = |line: usize| self.notes.iter().any(|n| n.lines.is_some_and(|(a, b)| line >= a && line <= b));
+        for row in 0..self.text.split('\n').count() {
+            if pointed(self.line_of(row)) && !rows.iter().any(|(marked, _)| *marked == row) {
+                rows.push((row, noted));
+            }
         }
         rows
     }
 
-    /// Where a new note points: the lines the selection touches, or the
-    /// cursor's line. Words selected inside those lines are carried as a quote.
-    pub fn anchor(&self) -> ((usize, usize), Option<String>) {
-        let Some((from, to)) = self.text.selection() else {
-            let line = self.line_of(self.text.cursor);
-            return ((line, line), None);
-        };
-        let chars = &self.text.chars;
+    /// Where a new note points when `selected` is what the editor has selected:
+    /// the lines the selection touches, or the cursor's line. Words selected
+    /// inside those lines are carried as a quote.
+    pub fn anchor(&self, selected: Range<usize>) -> ((usize, usize), Option<String>) {
+        let text = self.text.as_str();
+        let (from, to) = (selected.start.min(text.len()), selected.end.min(text.len()));
+        let line = |at: usize| self.line_of(text[..at].matches('\n').count());
+        if from >= to {
+            return ((line(from), line(from)), None);
+        }
+        let bytes = text.as_bytes();
         // A selection that ends at the start of a line does not reach into it.
-        let end = if chars[to - 1].c == '\n' { to - 1 } else { to };
-        let lines = (self.line_of(from), self.line_of(end.max(from)));
-        let whole = (from == 0 || chars[from - 1].c == '\n')
-            && (to == chars.len() || chars[to - 1].c == '\n' || chars[to].c == '\n');
-        let quote: String = chars[from..to].iter().map(|ch| ch.c).take(QUOTED).collect();
+        let end = if bytes[to - 1] == b'\n' { to - 1 } else { to };
+        let lines = (line(from), line(end.max(from)));
+        let whole = (from == 0 || bytes[from - 1] == b'\n')
+            && (to == text.len() || bytes[to - 1] == b'\n' || bytes[to] == b'\n');
+        let quote: String = text[from..to].chars().take(QUOTED).collect();
         (lines, (!whole && !quote.trim().is_empty()).then(|| quote.trim().to_string()))
     }
 }
@@ -122,14 +214,41 @@ fn place(lines: Option<(usize, usize)>) -> String {
 }
 
 impl BoardView {
-    fn reading_now(&self) -> Option<&Reading> {
+    pub(crate) fn reading_now(&self) -> Option<&Reading> {
         let id = self.reading.as_ref()?;
         self.drafts.iter().find(|draft| &draft.preview.id == id)
     }
 
-    fn reading_mut(&mut self) -> Option<&mut Reading> {
+    pub(crate) fn reading_mut(&mut self) -> Option<&mut Reading> {
         let id = self.reading.as_ref()?;
         self.drafts.iter_mut().find(|draft| &draft.preview.id == id)
+    }
+
+    /// The task whose details or thread is open, when one is.
+    fn task_open(&self) -> Option<&str> {
+        self.detail.as_deref().or(self.inbox_at.as_deref().filter(|_| self.inbox))
+    }
+
+    /// Whether the draft being read shows beside its task's details or thread,
+    /// so what the agent said can be read with it.
+    pub fn draft_beside(&self) -> bool {
+        let task = self.reading_now().and_then(|reading| reading.preview.task.as_deref());
+        task.is_some() && task == self.task_open()
+    }
+
+    /// Open the draft that waits on the open task, beside it. Opening the task
+    /// always does. A draft that arrives while its task is open does so `once`,
+    /// so one put away with escape stays away.
+    pub fn show_draft_beside(&mut self, once: bool) {
+        if self.reading.is_some() {
+            return;
+        }
+        let Some(task) = self.task_open().map(str::to_string) else { return };
+        let waits = |draft: &&Reading| draft.preview.task.as_deref() == Some(task.as_str());
+        let Some(id) = self.drafts.iter().find(waits).map(|draft| draft.preview.id.clone()) else { return };
+        if self.drafts_shown.insert(id.clone()) || !once {
+            self.reading = Some(id);
+        }
     }
 
     /// Bring the drafts in step with the store. What was noted on a draft that
@@ -167,11 +286,16 @@ impl BoardView {
         if self.reading.is_some() && self.reading_now().is_none() {
             self.reading = None;
         }
+        self.drafts_shown.retain(|id| self.drafts.iter().any(|draft| &draft.preview.id == id));
+        self.show_draft_beside(true);
     }
 
     pub fn open_draft(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.drafts.iter().any(|draft| draft.preview.id == id) {
-            self.close_overlays();
+        if let Some(draft) = self.drafts.iter().find(|draft| draft.preview.id == id) {
+            // A draft of the task that is open stays beside it.
+            if draft.preview.task.as_deref().is_none_or(|task| Some(task) != self.task_open()) {
+                self.close_overlays();
+            }
             self.reading = Some(id.to_string());
             self.audio.play("press");
         }
@@ -199,9 +323,14 @@ impl BoardView {
     /// Start a note where the selection is, or on the whole draft.
     fn note_draft(&mut self, whole: bool, cx: &mut Context<Self>) {
         let Some(reading) = self.reading_mut() else { return };
-        let (lines, quote) =
-            if whole { (None, None) } else { Some(reading.anchor()).map(|(l, q)| (Some(l), q)).unwrap() };
-        reading.writing = Some(Writing { lines, quote, draft: Draft::default() });
+        let selected = reading.editor.as_ref().map(|editing| editing.state.read(cx).selected_range());
+        let (lines, quote) = match (whole, selected) {
+            (false, Some(selected)) => {
+                Some(reading.anchor(selected.start..selected.end)).map(|(l, q)| (Some(l), q)).unwrap()
+            }
+            _ => (None, None),
+        };
+        reading.writing = Some(Writing { lines, quote, draft: crate::field::Field::default() });
         cx.notify();
     }
 
@@ -252,6 +381,17 @@ impl BoardView {
                 cli::log("action", &format!("{verdict}: the draft \"{title}\", with {with}"));
                 self.audio.play("act");
                 self.say(format!("{verdict}: {title}"), cx);
+                let (dir, id) = (cli::store_dir(), told.id.clone());
+                let unread = move || preview::read(&dir, &id).is_some();
+                let (dir, task, term) = (cli::store_dir(), told.task.clone(), told.term.clone());
+                // The command that showed the draft timed out or was stopped, so its agent is told here.
+                let text = move || {
+                    preview::discard(&dir, &told.id);
+                    let applied = told.from.as_deref().and_then(|draft| preview::leave_suggested(&told, draft));
+                    let report = preview::report(&preview::Outcome::Answered(Box::new(told)), applied.as_deref());
+                    format!("Your `skbd preview` command stopped waiting before I decided. My decision:\n\n{report}")
+                };
+                self.send_unread(task, term, unread, text, cx);
             }
             Err(err) => {
                 cli::log("action", &format!("FAILED: answering the draft \"{title}\": {err}"));
@@ -275,12 +415,13 @@ impl BoardView {
         if self.reading_now().is_some_and(marked) { "changes" } else { "approved" }
     }
 
+    /// The editor and the note's box edit themselves. The keys that come up here end something.
     pub fn prose_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let mods = stroke.modifiers;
         let Some(reading) = self.reading_mut() else { return };
-        if let Some(writing) = reading.writing.as_mut() {
-            match textbox::key(&mut writing.draft, event, cx) {
+        if reading.writing.is_some() {
+            match field::key(event) {
                 Typed::Cancel => reading.writing = None,
                 Typed::Submit => return self.keep_note(cx),
                 Typed::Edited => {}
@@ -290,8 +431,7 @@ impl BoardView {
         if mods.platform && stroke.key == "k" {
             return self.note_draft(mods.shift, cx);
         }
-        // Every other key edits the text, and the edit is kept as a suggestion.
-        match textbox::key(&mut reading.text, event, cx) {
+        match field::key(event) {
             Typed::Cancel => self.reading = None,
             Typed::Submit => {
                 let verdict = self.verdict_now();
@@ -302,14 +442,66 @@ impl BoardView {
         cx.notify();
     }
 
-    pub fn prose_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The editor reported an edit to the draft it holds.
+    fn draft_edited(&mut self, id: EntityId, text: String, cx: &mut Context<Self>) {
+        let edited =
+            |draft: &&mut Reading| draft.editor.as_ref().is_some_and(|editing| editing.state.entity_id() == id);
+        if let Some(reading) = self.drafts.iter_mut().find(edited) {
+            reading.text = text;
+            reading.stale = false;
+        }
+        cx.notify();
+    }
+
+    /// Give the open draft its editor, and keep the editor's text and tints in step.
+    /// What comes back is the editor's focus, for when the draft has the keyboard.
+    pub fn tend_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<(EntityId, FocusHandle)> {
+        let p = self.palette;
+        let reading = self.reading_mut()?;
+        if reading.editor.is_none() {
+            let text = reading.text.clone();
+            let state = cx.new(|cx| {
+                let mut state = EditorState::new(window, cx).soft_wrap(true).line_number(true).folding(false);
+                state.set_value(text, window, cx);
+                state
+            });
+            let heard = cx.subscribe_in(&state, window, |view, state, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let text = state.read(cx).value().to_string();
+                    view.draft_edited(state.entity_id(), text, cx);
+                }
+            });
+            let marks = Rc::new(Marks::default());
+            let tints = state.update(cx, |state, cx| state.create_line_decorations_collection(marks.clone(), cx));
+            reading.editor = Some(Editing { state, marks, _heard: heard, _tints: tints });
+            reading.stale = false;
+        }
+        let stale = std::mem::take(&mut reading.stale);
+        let rows = reading.tints(mix(p.good, CLEAR, 0.14).into(), mix(p.mine, CLEAR, 0.16).into());
+        let (text, editing) = (reading.text.clone(), reading.editor.as_ref()?);
+        if stale {
+            editing.state.update(cx, |state, cx| state.set_value(text, window, cx));
+        }
+        if *editing.marks.rows.borrow() != rows {
+            *editing.marks.rows.borrow_mut() = rows;
+            editing.state.update(cx, |_, cx| cx.notify());
+        }
+        Some((editing.state.entity_id(), editing.state.read(cx).focus_handle(cx)))
+    }
+
+    /// The draft being read. Beside its task it is a pane on the right half, drawn when `float`
+    /// is none. Alone it floats in a kit dialog, and is drawn when `float` holds the window's size.
+    pub fn prose_layer(&self, float: Option<gpui::Size<gpui::Pixels>>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let reading = self.reading_now()?;
         let p = self.palette;
-        let text_lines = self.textbox("draft", &reading.text, |view| view.reading_mut().map(|r| &mut r.text), cx);
-        let note_lines = reading.writing.as_ref().map(|writing| {
-            let of: textbox::DraftOf = |view| view.reading_mut().and_then(|r| r.writing.as_mut()).map(|w| &mut w.draft);
-            (place(writing.lines), writing.quote.clone(), self.textbox("draft-note", &writing.draft, of, cx))
-        });
+        let beside = self.draft_beside();
+        if self.reading_now().is_some() && float.is_some() == beside {
+            return None;
+        }
+        let note_lines = reading
+            .writing
+            .as_ref()
+            .map(|writing| (place(writing.lines), writing.quote.clone(), writing.draft.lines("draft-note")));
         let note_card = |at: usize, note: &Note| {
             let id = format!("draft-note-{at}");
             div()
@@ -359,13 +551,6 @@ impl BoardView {
                         })),
                 )
         };
-        let whole: Vec<AnyElement> = reading
-            .notes
-            .iter()
-            .enumerate()
-            .filter(|(_, note)| note.lines.is_none())
-            .map(|(at, note)| note_card(at, note).into_any_element())
-            .collect();
         let edits = reading.edits();
         let edit_card = |at: usize, edit: &Edit| {
             div()
@@ -392,40 +577,15 @@ impl BoardView {
                         })),
                 )
         };
-        let rows = reading.rows();
-        let mut body: Vec<AnyElement> = Vec::new();
-        for (row, line) in text_lines.into_iter().enumerate() {
-            let (number, starts) = rows.get(row).copied().unwrap_or((0, false));
-            // What points at a line of the draft sits under the last line on screen that belongs to it.
-            let closes = rows.get(row + 1).is_none_or(|(next, _)| *next != number);
-            let noted = reading.notes.iter().any(|n| n.lines.is_some_and(|(a, b)| number >= a && number <= b));
-            body.push(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(10.))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(34.))
-                            .text_size(px(11.))
-                            .text_color(if noted { p.mine } else { p.ink_faint })
-                            .flex()
-                            .justify_end()
-                            .child(SharedString::from(if starts { number.to_string() } else { String::new() })),
-                    )
-                    .child(div().flex_1().child(line))
-                    .into_any_element(),
-            );
-            if !closes {
-                continue;
-            }
-            let here =
-                reading.notes.iter().enumerate().filter(|(_, n)| n.lines.is_some_and(|(_, last)| last == number));
-            body.extend(here.map(|(at, note)| note_card(at, note).into_any_element()));
-            let changed = edits.iter().enumerate().filter(|(_, edit)| edit.lines.1 == number);
-            body.extend(changed.map(|(at, edit)| edit_card(at, edit).into_any_element()));
-        }
+        // The notes and the edits read under the editor, in the order of the draft.
+        let mut marks: Vec<AnyElement> = Vec::new();
+        marks.extend(reading.notes.iter().enumerate().map(|(at, note)| note_card(at, note).into_any_element()));
+        marks.extend(edits.iter().enumerate().map(|(at, edit)| edit_card(at, edit).into_any_element()));
+        let editor = reading.editor.as_ref().map(|editing| {
+            // The editor takes a set height, so it fills a box pinned to the frame's edges.
+            let editor = Editor::new(&editing.state).appearance(false).h(gpui::relative(1.));
+            div().absolute().inset_0().font_family(MONO).text_size(px(12.)).child(editor)
+        });
         let verdict = self.verdict_now();
         let hint = if reading.writing.is_some() {
             "\u{2318}\u{21b5} keep the note  \u{00b7}  esc drops it".to_string()
@@ -449,153 +609,180 @@ impl BoardView {
                 view.answer_draft(verdict, cx);
             })
         };
+        let over_details = self.detail.is_some();
+        let draft = div()
+            .id("draft-box")
+            .debug_selector(|| "draft-box".to_string())
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .map(|b| match float {
+                Some(window) => b.w_full().max_h(px(f32::from(window.height) * 0.9)),
+                None => b.size_full(),
+            })
+            .px(px(22.))
+            .py(px(18.))
+            .rounded(px(13.))
+            .border_1()
+            .border_color(p.accent_dk)
+            .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
+            .shadow_lg()
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(crate::card::lettering("draft to read".to_string(), 13., &p))
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .text_color(p.ink)
+                            .child(SharedString::from(reading.preview.title.clone())),
+                    )
+                    .child(div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(from))),
+            )
+            .children(reading.preview.on_accept.as_ref().map(|what| {
+                div()
+                    .debug_selector(|| "draft-on-accept".to_string())
+                    .px(px(10.))
+                    .py(px(6.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(mix(p.mine, CLEAR, 0.5))
+                    .text_size(px(12.))
+                    .text_color(p.ink)
+                    .child(SharedString::from(format!("Approving lets the agent {what}.")))
+            }))
+            .child(
+                div()
+                    .id("draft-text")
+                    .debug_selector(|| "draft-text".to_string())
+                    .flex_1()
+                    .min_h(px(160.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(p.line)
+                    .bg(gpui::Rgba { a: 0.35, ..BLACK })
+                    .text_color(p.ink)
+                    .relative()
+                    .overflow_hidden()
+                    .children(editor),
+            )
+            .when(!marks.is_empty(), |draft| {
+                draft.child(
+                    div()
+                        .id("draft-marks")
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .max_h(px(170.))
+                        .overflow_y_scrollbar()
+                        .children(marks),
+                )
+            })
+            .children(note_lines.map(|(place, quote, lines)| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(p.ink_faint)
+                            .child(SharedString::from(format!("note on {place}"))),
+                    )
+                    .children(quote.map(|quote| {
+                        div()
+                            .text_size(px(11.))
+                            .text_color(p.ink_dim)
+                            .child(SharedString::from(format!("\u{201c}{quote}\u{201d}")))
+                    }))
+                    .child(
+                        div()
+                            .id("draft-note-text")
+                            .debug_selector(|| "draft-note-input".to_string())
+                            .px(px(10.))
+                            .py(px(8.))
+                            .min_h(px(54.))
+                            .max_h(px(160.))
+                            .rounded(px(7.))
+                            .border_1()
+                            .border_color(p.accent)
+                            .bg(gpui::Rgba { a: 0.35, ..BLACK })
+                            .font_family(MONO)
+                            .text_size(px(12.))
+                            .text_color(p.ink)
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .overflow_y_scroll()
+                            .children(lines),
+                    )
+            }))
+            .child(div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(hint)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(self.button("draft-discard", "discard").on_click(cx.listener(|view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.discard_draft(cx);
+                    })))
+                    .child(self.button("draft-add-note", "note  \u{2318}K").on_click(cx.listener(|view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.note_draft(false, cx);
+                    })))
+                    .child(div().flex_1())
+                    .child(
+                        self.button("draft-later", "later  esc")
+                            .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
+                    )
+                    .child(self.button("draft-reject", "reject").on_click(answer("rejected")))
+                    .child(self.button("draft-changes", "ask for changes").on_click(answer("changes")))
+                    .child(self.gold("draft-approve", "approve").on_click(answer("approved"))),
+            );
+        if float.is_some() {
+            return Some(draft.into_any_element());
+        }
         Some(
             div()
                 .id("draft-shade")
+                .debug_selector(|| "draft-shade".to_string())
                 .absolute()
                 .top_0()
-                .left_0()
-                .size_full()
+                .right_0()
+                .h_full()
+                .w(gpui::relative(1. - self.split))
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(gpui::rgba(0x04060cbd))
+                .pt(px(54.))
+                .pb(px(36.))
+                .px(px(10.))
+                // Over a task's details the backdrop is darkened on that half, so it is on this one too.
+                .when(over_details, |shade| shade.bg(gpui::rgba(0x04060cbd)))
                 .occlude()
                 .on_click(cx.listener(move |view, _, _, cx| close(view, cx)))
+                // The kit's handle on the seam drags the split between the task and its draft.
+                .on_drag_move(cx.listener(|view, moved: &gpui::DragMoveEvent<Seam>, window, cx| {
+                    // The task keeps room for its fields, and the draft for its row of buttons.
+                    let wide = window.viewport_size().width;
+                    let at = moved.event.position.x.clamp(px(420.), (wide - px(640.)).max(px(420.)));
+                    view.split = at / wide;
+                    cx.notify();
+                }))
+                // It runs between the header and the footer, as the panes do.
                 .child(
-                    div()
-                        .id("draft-box")
-                        .debug_selector(|| "draft-box".to_string())
-                        .flex()
-                        .flex_col()
-                        .gap(px(10.))
-                        .w(px(860.))
-                        .max_h(gpui::relative(0.9))
-                        .px(px(22.))
-                        .py(px(18.))
-                        .rounded(px(13.))
-                        .border_1()
-                        .border_color(p.accent_dk)
-                        .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
-                        .shadow_lg()
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(crate::card::lettering("draft to read".to_string(), 13., &p))
-                        .child(
-                            div()
-                                .flex()
-                                .items_baseline()
-                                .gap(px(10.))
-                                .child(
-                                    div()
-                                        .text_size(px(14.))
-                                        .text_color(p.ink)
-                                        .child(SharedString::from(reading.preview.title.clone())),
-                                )
-                                .child(
-                                    div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(from)),
-                                ),
-                        )
-                        .children(reading.preview.on_accept.as_ref().map(|what| {
-                            div()
-                                .debug_selector(|| "draft-on-accept".to_string())
-                                .px(px(10.))
-                                .py(px(6.))
-                                .rounded(px(6.))
-                                .border_1()
-                                .border_color(mix(p.mine, CLEAR, 0.5))
-                                .text_size(px(12.))
-                                .text_color(p.ink)
-                                .child(SharedString::from(format!("Approving lets the agent {what}.")))
-                        }))
-                        .child(
-                            div()
-                                .id("draft-text")
-                                .debug_selector(|| "draft-text".to_string())
-                                .flex_1()
-                                .min_h(px(160.))
-                                .px(px(10.))
-                                .py(px(8.))
-                                .rounded(px(7.))
-                                .border_1()
-                                .border_color(p.line)
-                                .bg(gpui::Rgba { a: 0.35, ..BLACK })
-                                .font_family(MONO)
-                                .text_size(px(12.))
-                                .text_color(p.ink)
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .overflow_y_scroll()
-                                .children(whole)
-                                .children(body),
-                        )
-                        .children(note_lines.map(|(place, quote, lines)| {
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(4.))
-                                .child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(p.ink_faint)
-                                        .child(SharedString::from(format!("note on {place}"))),
-                                )
-                                .children(quote.map(|quote| {
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(p.ink_dim)
-                                        .child(SharedString::from(format!("\u{201c}{quote}\u{201d}")))
-                                }))
-                                .child(
-                                    div()
-                                        .id("draft-note-text")
-                                        .debug_selector(|| "draft-note-input".to_string())
-                                        .px(px(10.))
-                                        .py(px(8.))
-                                        .min_h(px(54.))
-                                        .max_h(px(160.))
-                                        .rounded(px(7.))
-                                        .border_1()
-                                        .border_color(p.accent)
-                                        .bg(gpui::Rgba { a: 0.35, ..BLACK })
-                                        .font_family(MONO)
-                                        .text_size(px(12.))
-                                        .text_color(p.ink)
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(3.))
-                                        .overflow_y_scroll()
-                                        .children(lines),
-                                )
-                        }))
-                        .child(div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(hint)))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(self.button("draft-discard", "discard").on_click(cx.listener(
-                                    |view, _, _, cx| {
-                                        cx.stop_propagation();
-                                        view.discard_draft(cx);
-                                    },
-                                )))
-                                .child(self.button("draft-add-note", "note  \u{2318}K").on_click(cx.listener(
-                                    |view, _, _, cx| {
-                                        cx.stop_propagation();
-                                        view.note_draft(false, cx);
-                                    },
-                                )))
-                                .child(div().flex_1())
-                                .child(
-                                    self.button("draft-later", "later  esc")
-                                        .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
-                                )
-                                .child(self.button("draft-reject", "reject").on_click(answer("rejected")))
-                                .child(self.button("draft-changes", "ask for changes").on_click(answer("changes")))
-                                .child(self.gold("draft-approve", "approve").on_click(answer("approved"))),
-                        ),
+                    div().absolute().left_0().top(px(54.)).bottom(px(36.)).w(px(0.)).child(
+                        gpui::component::resizable::resize_handle::<Seam, Seam>("draft-seam", gpui::Axis::Horizontal)
+                            .inside(gpui::component::resizable::HandleEdge::Leading)
+                            .on_drag(Seam, |seam, _, _, cx| cx.new(|_| seam.clone()))
+                            .on_click(|_, _, cx| cx.stop_propagation()),
+                    ),
                 )
+                .child(draft)
                 .into_any_element(),
         )
     }
@@ -605,58 +792,54 @@ impl BoardView {
 mod tests {
     use super::*;
 
-    fn reading(text: &str, select: Option<(usize, usize)>) -> Reading {
-        let mut reading = Reading::of(Preview { text: text.into(), ..Preview::default() });
-        if let Some((from, to)) = select {
-            reading.text.move_to(from, false);
-            reading.text.move_to(to, true);
-        }
-        reading
+    fn reading(text: &str) -> Reading {
+        Reading::of(Preview { text: text.into(), ..Preview::default() })
     }
 
     #[test]
     fn a_note_points_at_the_lines_the_selection_touches() {
-        let text = "first line\nsecond line\nthird\n";
+        let reading = reading("first line\nsecond line\nthird\n");
         // With nothing selected it is the cursor's line.
-        assert_eq!(reading(text, None).anchor(), ((1, 1), None));
+        assert_eq!(reading.anchor(0..0), ((1, 1), None));
         // Words inside a line are quoted.
-        assert_eq!(reading(text, Some((11, 17))).anchor(), ((2, 2), Some("second".to_string())));
+        assert_eq!(reading.anchor(11..17), ((2, 2), Some("second".to_string())));
         // Whole lines are not, and a selection that stops at a line's start does not reach into it.
-        assert_eq!(reading(text, Some((0, 23))).anchor(), ((1, 2), None));
+        assert_eq!(reading.anchor(0..23), ((1, 2), None));
         // A selection across lines names every line it touches.
-        assert_eq!(reading(text, Some((6, 14))).anchor(), ((1, 2), Some("line\nsec".to_string())));
+        assert_eq!(reading.anchor(6..14), ((1, 2), Some("line\nsec".to_string())));
         assert_eq!(place(Some((1, 2))), "lines 1-2");
     }
 
     #[test]
     fn edits_are_kept_as_suggestions_against_the_lines_they_change() {
-        let mut reading = reading("first line\nsecond line\nthird", None);
-        // Typing over a selection strikes the old words and adds the new after them.
-        reading.text.move_to(11, false);
-        reading.text.move_to(17, true);
-        reading.text.insert("2nd");
-        assert_eq!(reading.text.text(), "first line\nsecond2nd line\nthird");
+        let mut reading = reading("first line\nsecond line\nthird");
         // A line added under the last one belongs to the last one.
-        reading.text.move_to(usize::MAX, false);
-        reading.text.insert("\nfourth");
+        reading.text = "first line\n2nd line\nthird\nfourth".into();
         let edits = reading.edits();
         assert_eq!(edits[0], Edit { lines: (2, 2), old: "second line".into(), new: "2nd line".into() });
         assert_eq!(edits[1], Edit { lines: (3, 3), old: "third".into(), new: "third\nfourth".into() });
         assert_eq!(reading.suggested(), "first line\n2nd line\nthird\nfourth\n");
-        // The gutter keeps the agent's own line numbers.
-        assert_eq!(reading.rows(), [(1, true), (2, true), (3, true), (3, false)]);
-
+        // A note keeps pointing at the agent's own lines, whatever was added above it.
+        assert_eq!((0..4).map(|row| reading.line_of(row)).collect::<Vec<_>>(), [1, 2, 3, 3]);
         // Putting both back leaves the draft as it came.
         reading.revert(1);
         reading.revert(0);
         assert!(reading.edits().is_empty());
-        assert_eq!(reading.text.text(), "first line\nsecond line\nthird");
-
+        assert_eq!(reading.text, "first line\nsecond line\nthird");
         // Deleting a whole line is one edit across it and the line it joins.
-        reading.text.move_to(0, false);
-        reading.text.move_to(11, true);
-        reading.text.backspace();
+        reading.text = "second line\nthird".into();
         let joined = Edit { lines: (1, 2), old: "first line\nsecond line".into(), new: "second line".into() };
         assert_eq!(reading.edits(), [joined]);
+        assert_eq!(reading.line_of(1), 3);
+    }
+}
+
+/// What a drag of the seam between a task and its draft carries. It draws nothing.
+#[derive(Clone)]
+struct Seam;
+
+impl gpui::Render for Seam {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui::Empty
     }
 }

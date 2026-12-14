@@ -2,6 +2,7 @@
 //! writes go through `skbd config`, which owns the file and checks each value.
 
 use anyhow::{Context as _, Result};
+use gpui::component::scroll::ScrollableElement as _;
 use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
 use serde::Deserialize;
 use skbd_ops::edit::{self, PromptChange};
@@ -9,8 +10,8 @@ use skbd_ops::plugins;
 use skbd_ops::view;
 
 use crate::card::MONO;
-use crate::draft::Draft;
-use crate::textbox::{self, Typed};
+use crate::field::Field;
+use crate::field::{self, Typed};
 use crate::theme::{BLACK, CLEAR, mix};
 use crate::{BoardView, cli};
 
@@ -154,7 +155,7 @@ pub struct Config {
     pub known: Vec<String>,
     /// The setting being typed into, and what has been typed. A brief's
     /// instructions are held as `prompt:<brief>`.
-    pub editing: Option<(String, Draft)>,
+    pub editing: Option<(String, Field)>,
     /// Why the last save was refused.
     pub error: Option<String>,
     /// Each repo's checkout. `None` until the machine has been looked over.
@@ -291,7 +292,7 @@ impl BoardView {
 
     pub fn config_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
         let Some(config) = self.configuring.as_mut() else { return };
-        let Some((key, draft)) = config.editing.as_mut() else {
+        let Some((key, _)) = config.editing.as_mut() else {
             if event.keystroke.key == "escape" {
                 self.configuring = None;
             }
@@ -301,7 +302,7 @@ impl BoardView {
         if event.keystroke.key == "enter" && !key.starts_with("prompt:") {
             return self.save_config(cx);
         }
-        match textbox::key(draft, event, cx) {
+        match field::key(event) {
             Typed::Cancel => {
                 config.editing = None;
                 config.error = None;
@@ -323,7 +324,8 @@ impl BoardView {
             let flipped = if row.value == Some(serde_json::Value::Bool(true)) { "false" } else { "true" };
             return self.write_config(key.to_string(), Some(flipped.to_string()), cx);
         }
-        config.editing = Some((key.to_string(), Draft::plain(&row.text())));
+        let field = if key.starts_with("prompt:") { Field::area(&row.text()) } else { Field::line(&row.text()) };
+        config.editing = Some((key.to_string(), field));
         config.error = None;
         self.audio.play("press");
         cx.notify();
@@ -360,7 +362,7 @@ impl BoardView {
             Some(_) => return,
             None => String::new(),
         };
-        config.editing = Some((key, Draft::plain(&text)));
+        config.editing = Some((key, Field::area(&text)));
         config.error = None;
         self.audio.play("press");
         cx.notify();
@@ -425,7 +427,7 @@ impl BoardView {
             return;
         }
         let pinned = config.checkouts.iter().flatten().find(|repo| repo.slug == slug).and_then(|r| r.base_ref.clone());
-        config.editing = Some((key, Draft::plain(&pinned.unwrap_or_default())));
+        config.editing = Some((key, Field::line(&pinned.unwrap_or_default())));
         config.error = None;
         self.audio.play("press");
         cx.notify();
@@ -504,7 +506,7 @@ impl BoardView {
     /// Open the line a folder or the address of a repository is typed into.
     fn ask_where_plugins_are(&mut self, cx: &mut Context<Self>) {
         let Some(config) = self.configuring.as_mut() else { return };
-        config.editing = Some((FROM.to_string(), Draft::plain("")));
+        config.editing = Some((FROM.to_string(), Field::line("")));
         (config.error, config.removing) = (None, None);
         self.audio.play("press");
         cx.notify();
@@ -618,7 +620,7 @@ impl BoardView {
         self.plugin_job("Removing\u{2026}".to_string(), job, cx);
     }
 
-    pub fn config_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub fn config_layer(&self, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let config = self.configuring.as_ref()?;
         let p = self.palette;
         let close = |view: &mut Self, cx: &mut Context<Self>| {
@@ -651,113 +653,95 @@ impl BoardView {
         };
         Some(
             div()
-                .id("config-shade")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
+                .id("config-box")
                 .flex()
-                .items_center()
-                .justify_center()
-                .bg(gpui::rgba(0x04060cbd))
-                .occlude()
-                .on_click(cx.listener(move |view, _, _, cx| close(view, cx)))
+                .flex_col()
+                .w_full()
+                .h(px(f32::from(viewport.height) * 0.86))
+                .rounded(px(13.))
+                .border_1()
+                .border_color(p.accent_dk)
+                .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
+                .shadow_lg()
+                .overflow_hidden()
+                .on_click(|_, _, cx| cx.stop_propagation())
                 .child(
                     div()
-                        .id("config-box")
                         .flex()
-                        .flex_col()
-                        .w(px(980.))
-                        .max_w(gpui::relative(0.94))
-                        .h(gpui::relative(0.86))
-                        .rounded(px(13.))
-                        .border_1()
-                        .border_color(p.accent_dk)
-                        .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
-                        .shadow_lg()
-                        .overflow_hidden()
-                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .items_center()
+                        .gap(px(12.))
+                        .px(px(22.))
+                        .py(px(14.))
+                        .border_b_1()
+                        .border_color(p.line)
+                        .child(crate::card::lettering("settings".to_string(), 13., &p))
                         .child(
                             div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .font_family(MONO)
+                                .text_size(px(11.))
+                                .text_color(p.ink_faint)
+                                .child(SharedString::from(config.file.clone())),
+                        )
+                        .child(
+                            self.button("config-close", "close  esc")
+                                .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(px(176.))
                                 .flex()
-                                .items_center()
-                                .gap(px(12.))
-                                .px(px(22.))
+                                .flex_col()
+                                .gap(px(3.))
+                                .px(px(10.))
                                 .py(px(14.))
-                                .border_b_1()
+                                .border_r_1()
                                 .border_color(p.line)
-                                .child(crate::card::lettering("settings".to_string(), 13., &p))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(0.))
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .font_family(MONO)
-                                        .text_size(px(11.))
-                                        .text_color(p.ink_faint)
-                                        .child(SharedString::from(config.file.clone())),
-                                )
-                                .child(
-                                    self.button("config-close", "close  esc")
-                                        .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
-                                ),
+                                .bg(gpui::Rgba { a: 0.18, ..BLACK })
+                                .children(tabs),
                         )
                         .child(
                             div()
-                                .flex()
                                 .flex_1()
-                                .min_h(px(0.))
+                                .min_w(px(0.))
+                                .flex()
+                                .flex_col()
+                                .gap(px(10.))
+                                .px(px(20.))
+                                .py(px(16.))
                                 .child(
                                     div()
-                                        .flex_none()
-                                        .w(px(176.))
                                         .flex()
                                         .flex_col()
                                         .gap(px(3.))
-                                        .px(px(10.))
-                                        .py(px(14.))
-                                        .border_r_1()
-                                        .border_color(p.line)
-                                        .bg(gpui::Rgba { a: 0.18, ..BLACK })
-                                        .children(tabs),
+                                        .child(div().text_size(px(16.)).text_color(p.ink).child(title))
+                                        .child(div().text_size(px(12.)).text_color(p.ink_dim).child(about)),
                                 )
                                 .child(
                                     div()
-                                        .flex_1()
-                                        .min_w(px(0.))
+                                        .id("config-rows")
                                         .flex()
                                         .flex_col()
-                                        .gap(px(10.))
-                                        .px(px(20.))
-                                        .py(px(16.))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .flex_col()
-                                                .gap(px(3.))
-                                                .child(div().text_size(px(16.)).text_color(p.ink).child(title))
-                                                .child(div().text_size(px(12.)).text_color(p.ink_dim).child(about)),
-                                        )
-                                        .child(
-                                            div()
-                                                .id("config-rows")
-                                                .flex()
-                                                .flex_col()
-                                                .flex_1()
-                                                .min_h(px(0.))
-                                                .gap(px(4.))
-                                                .overflow_y_scroll()
-                                                .children(pane),
-                                        )
-                                        .children(config.error.as_ref().map(|error| {
-                                            div()
-                                                .text_size(px(12.))
-                                                .text_color(p.bad)
-                                                .child(SharedString::from(error.clone()))
-                                        }))
-                                        .child(div().text_size(px(11.)).text_color(p.ink_faint).child(hint)),
-                                ),
+                                        .flex_1()
+                                        .min_h(px(0.))
+                                        .gap(px(4.))
+                                        .overflow_y_scrollbar()
+                                        .children(pane),
+                                )
+                                .children(config.error.as_ref().map(|error| {
+                                    div().text_size(px(12.)).text_color(p.bad).child(SharedString::from(error.clone()))
+                                }))
+                                .child(div().text_size(px(11.)).text_color(p.ink_faint).child(hint)),
                         ),
                 )
                 .into_any_element(),
@@ -795,12 +779,7 @@ impl BoardView {
                 .flex_col()
                 .font_family(MONO)
                 .text_size(px(12.))
-                .children(self.textbox(
-                    "plugin-from",
-                    draft,
-                    |view| view.configuring.as_mut().and_then(|c| c.editing.as_mut()).map(|(_, draft)| draft),
-                    cx,
-                )),
+                .children(draft.lines("plugin-from")),
             None => div()
                 .flex()
                 .items_center()
@@ -1056,7 +1035,7 @@ impl BoardView {
             let forget = (repo.from == "checkouts").then(|| {
                 let slug = slug.clone();
                 small(self, format!("checkout-forget-{slug}"), "forget")
-                    .tooltip(crate::overlay::tip("take this repo out of checkouts, with the ref it pins", &p))
+                    .tooltip(crate::overlay::tip("take this repo out of checkouts, with the ref it pins"))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.write_checkout(&slug, None, cx);
@@ -1075,12 +1054,7 @@ impl BoardView {
                     .flex()
                     .flex_col()
                     .min_w(px(160.))
-                    .children(self.textbox(
-                        "checkout-base",
-                        draft,
-                        |view| view.configuring.as_mut().and_then(|c| c.editing.as_mut()).map(|(_, draft)| draft),
-                        cx,
-                    )),
+                    .children(draft.lines("checkout-base")),
                 (None, Some(pinned), _) => {
                     div().text_color(p.accent_lt).child(SharedString::from(format!("{pinned}  (pinned)")))
                 }
@@ -1270,12 +1244,7 @@ impl BoardView {
                 .flex()
                 .flex_col()
                 .text_color(p.ink)
-                .children(self.textbox(
-                    "prompt",
-                    draft,
-                    |view| view.configuring.as_mut().and_then(|c| c.editing.as_mut()).map(|(_, draft)| draft),
-                    cx,
-                )),
+                .children(draft.lines("prompt")),
             (None, Some(serde_json::Value::String(text))) => {
                 div().text_color(p.accent_lt).overflow_hidden().line_clamp(4).child(SharedString::from(text.clone()))
             }
@@ -1341,7 +1310,7 @@ impl BoardView {
                         self.button(SharedString::from(format!("prompt-clear-{}", brief.key)), "clear")
                             .px(px(6.))
                             .py(px(2.))
-                            .tooltip(crate::overlay::tip("take these instructions out of the file", &p))
+                            .tooltip(crate::overlay::tip("take these instructions out of the file"))
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 cx.stop_propagation();
                                 view.write_prompt(clear.clone(), None, cx);
@@ -1369,12 +1338,7 @@ impl BoardView {
                 .bg(gpui::Rgba { a: 0.35, ..BLACK })
                 .flex()
                 .flex_col()
-                .children(self.textbox(
-                    "config",
-                    draft,
-                    |view| view.configuring.as_mut().and_then(|c| c.editing.as_mut()).map(|(_, draft)| draft),
-                    cx,
-                )),
+                .children(draft.lines("config")),
             (None, None) => div().text_color(p.ink_faint).child("(unset)"),
             (None, Some(_)) => div()
                 .text_color(if row.from == "fallback" { p.ink_dim } else { p.accent_lt })
@@ -1421,7 +1385,7 @@ impl BoardView {
                         self.button(SharedString::from(format!("config-reset-{}", row.key)), "reset")
                             .px(px(6.))
                             .py(px(2.))
-                            .tooltip(crate::overlay::tip("take this setting out of the file", &p))
+                            .tooltip(crate::overlay::tip("take this setting out of the file"))
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 cx.stop_propagation();
                                 view.write_config(reset.clone(), None, cx);

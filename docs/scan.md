@@ -6,7 +6,7 @@ A sweep reads your open work from GitHub and Linear, works out which issues, tic
 
 The board sweeps once as it opens and every five minutes after. To sweep now, press `g`, press the **scan** button in the header, or pick **Board > Scan GitHub and Linear** (`shift-cmd-r`).
 
-The **scan** button shows three pulsing dots while a sweep runs. When a sweep you asked for ends, the board shows one line with what changed.
+The **scan** button shows a spinner while a sweep runs. When a sweep you asked for ends, the board shows one line with what changed.
 
 ```text
 new 1 updated 37 merged 0 files written 3

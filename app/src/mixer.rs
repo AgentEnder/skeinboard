@@ -6,16 +6,18 @@
 
 use std::collections::HashMap;
 
+use gpui::component::scroll::ScrollableElement as _;
+use gpui::component::slider::{Slider, SliderEvent, SliderState};
 use gpui::{
-    AnyElement, Bounds, Context, DispatchPhase, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, SharedString, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, relative,
+    AnyElement, Context, FontWeight, MouseButton, Pixels, SharedString, div, linear_color_stop, linear_gradient,
+    prelude::*, px,
 };
 
 use crate::BoardView;
 use crate::card::{MONO, lettering};
 use crate::overlay::tip;
 use crate::settings::Settings;
-use crate::theme::{BLACK, alpha, mix};
+use crate::theme::{BLACK, alpha};
 
 pub const MASTER_SFX: &str = "mix:master:sfx";
 pub const MASTER_MUSIC: &str = "mix:master:music";
@@ -104,14 +106,7 @@ impl Mix {
     }
 }
 
-/// The level bar being dragged: its channel and where the bar is.
-pub type Sliding = (String, Bounds<Pixels>);
-
 const BAR_WIDTH: f32 = 190.;
-
-fn level_at(bar: Bounds<Pixels>, at: Point<Pixels>) -> u8 {
-    (((at.x - bar.left()) / bar.size.width).clamp(0., 1.) * 100.).round() as u8
-}
 
 /// One row of the panel.
 struct Strip {
@@ -133,57 +128,51 @@ impl BoardView {
         cx.notify();
     }
 
-    fn slide(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some((key, bar)) = self.sliding.clone() else { return };
-        let channel = self.audio.mix().channel(&key);
-        let level = level_at(bar, at);
-        if channel.level != level {
-            self.set_channel(&key, Channel { level, ..channel }, cx);
+    /// Every channel the panel has a row for.
+    fn mix_keys(&self) -> Vec<String> {
+        let effects = self.audio.sounds().into_iter().map(|name| sfx_key(&name));
+        let tracks =
+            self.pack.iter().flat_map(|pack| pack.manifest.music.iter().map(|track| music_key(&pack.id, &track.src)));
+        let mut keys = vec![MASTER_SFX.to_string(), MASTER_MUSIC.to_string()];
+        for key in effects.chain(tracks) {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        keys
+    }
+
+    /// Give each channel of the open panel a slider, and let them go when it closes.
+    pub fn tend_sliders(&mut self, cx: &mut Context<Self>) {
+        if !self.mixing {
+            return self.sliders.clear();
+        }
+        for key in self.mix_keys() {
+            if self.sliders.contains_key(&key) {
+                continue;
+            }
+            let level = f32::from(self.audio.mix().channel(&key).level);
+            let state = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(level));
+            let moved = key.clone();
+            let heard = cx.subscribe(&state, move |view, _, event: &SliderEvent, cx| {
+                let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
+                let channel = view.audio.mix().channel(&moved);
+                let level = value.start().round().clamp(0., 100.) as u8;
+                if channel.level != level {
+                    view.set_channel(&moved, Channel { level, ..channel }, cx);
+                }
+            });
+            self.sliders.insert(key, (state, heard));
         }
     }
 
-    fn level_bar(&self, strip: &Strip, channel: Channel) -> gpui::Div {
-        let p = self.palette;
+    fn level_bar(&self, strip: &Strip) -> gpui::Div {
         let name = format!("mix-level-{}", strip.id);
-        let (view, key) = (self.this.clone(), strip.key.clone());
-        let fill = if channel.on && strip.live { mix(p.accent, p.line, 0.75) } else { p.ink_faint };
-        div()
-            .debug_selector(move || name)
-            .relative()
-            .flex_none()
-            .w(px(BAR_WIDTH))
-            .h(px(12.))
-            .rounded(px(6.))
-            .bg(alpha(BLACK, 0.4))
-            .border_1()
-            .border_color(p.line)
-            .overflow_hidden()
-            .cursor_pointer()
-            .child(div().h_full().w(relative(f32::from(channel.level) / 100.)).bg(fill))
-            .child(
-                // The bar's place is known only at paint, so the press is taken there.
-                canvas(
-                    |_, _, _| {},
-                    move |bar, _, window, _| {
-                        let shown = window.content_mask().bounds;
-                        window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-                            let inside = bar.contains(&event.position) && shown.contains(&event.position);
-                            if phase != DispatchPhase::Bubble || event.button != MouseButton::Left || !inside {
-                                return;
-                            }
-                            view.update(cx, |view, cx| {
-                                view.sliding = Some((key.clone(), bar));
-                                view.slide(event.position, cx);
-                            })
-                            .ok();
-                        });
-                    },
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
+        let bar = div().debug_selector(move || name).flex_none().w(px(BAR_WIDTH));
+        match self.sliders.get(&strip.key) {
+            Some((state, _)) => bar.child(Slider::new(state)),
+            None => bar,
+        }
     }
 
     fn strip(&self, strip: Strip, cx: &mut Context<Self>) -> AnyElement {
@@ -203,11 +192,15 @@ impl BoardView {
             .text_size(px(12.))
             .text_color(if heard { p.ink } else { p.ink_faint })
             .child(
-                self.switch(format!("mix-on-{}", strip.id), channel.on, if channel.on { "on" } else { "off" })
-                    .w(px(64.))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.set_channel(&key, Channel { on: !channel.on, ..channel }, cx);
-                    })),
+                self.switch(
+                    format!("mix-on-{}", strip.id),
+                    channel.on,
+                    if channel.on { "on" } else { "off" },
+                    None,
+                    cx,
+                    move |view, cx| view.set_channel(&key, Channel { on: !channel.on, ..channel }, cx),
+                )
+                .w(px(64.)),
             )
             .child(
                 div()
@@ -232,10 +225,10 @@ impl BoardView {
                     .px(px(7.))
                     .py(px(3.))
                     .text_size(px(9.))
-                    .tooltip(tip("play it at this level", &p))
+                    .tooltip(tip("play it at this level"))
                     .on_click(cx.listener(move |view, _, _, _| view.audio.play(&name)))
             }))
-            .child(self.level_bar(&strip, channel))
+            .child(self.level_bar(&strip))
             .child(
                 div()
                     .flex_none()
@@ -317,7 +310,6 @@ impl BoardView {
         let pack_name = self.pack.as_ref().map(|pack| pack.manifest.name.clone()).unwrap_or_default();
         let close = |view: &mut Self, cx: &mut Context<Self>| {
             view.mixing = false;
-            view.sliding = None;
             cx.notify();
         };
 
@@ -356,10 +348,15 @@ impl BoardView {
                             .child(SharedString::from(pack_name)),
                     )
                     .child(
-                        self.switch("mixer-sound", !muted, if muted { "muted" } else { "on" })
-                            .ml_auto()
-                            .tooltip(tip("sound effects and music \u{2014} press m", &p))
-                            .on_click(cx.listener(|view, _, _, cx| view.toggle_mute(cx))),
+                        self.switch(
+                            "mixer-sound",
+                            !muted,
+                            if muted { "muted" } else { "on" },
+                            Some("sound effects and music \u{2014} press m"),
+                            cx,
+                            |view, cx| view.toggle_mute(cx),
+                        )
+                        .ml_auto(),
                     ),
             )
             .child(
@@ -372,7 +369,7 @@ impl BoardView {
                     .gap(px(4.))
                     .px(px(20.))
                     .pb(px(14.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(heading("MASTER"))
                     .children(rows(
                         vec![
@@ -406,52 +403,9 @@ impl BoardView {
                     .child(
                         self.gold("mixer-done", "done").on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
                     ),
-            )
-            .child(
-                // A drag follows the pointer wherever it goes, until the button comes up.
-                canvas(|_, _, _| {}, {
-                    let view = self.this.clone();
-                    move |_, _, window, _| {
-                        let dragged = view.clone();
-                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                            if phase != DispatchPhase::Bubble {
-                                return;
-                            }
-                            dragged
-                                .update(cx, |view, cx| {
-                                    if event.dragging() {
-                                        view.slide(event.position, cx);
-                                    } else {
-                                        view.sliding = None;
-                                    }
-                                })
-                                .ok();
-                        });
-                        window.on_mouse_event(move |_: &MouseUpEvent, _, _, cx| {
-                            view.update(cx, |view, _| view.sliding = None).ok();
-                        });
-                    }
-                })
-                .absolute()
-                .size_0(),
             );
 
-        Some(
-            div()
-                .id("mixer-shade")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(gpui::rgba(0x04060cbd))
-                .occlude()
-                .on_mouse_down(MouseButton::Left, cx.listener(move |view, _, _, cx| close(view, cx)))
-                .child(panel)
-                .into_any_element(),
-        )
+        Some(panel.into_any_element())
     }
 }
 
@@ -537,13 +491,5 @@ mod tests {
         assert_eq!(mix.channel(MASTER_SFX), Channel::default());
         assert_eq!(mix.channel(MASTER_MUSIC), Channel { level: 100, on: true });
         let _ = std::fs::remove_file(&file);
-    }
-
-    #[test]
-    fn a_press_on_the_bar_reads_as_a_level() {
-        let bar = Bounds::new(gpui::point(px(100.), px(10.)), gpui::size(px(200.), px(12.)));
-        let at = |x: f32| level_at(bar, gpui::point(px(x), px(16.)));
-        assert_eq!((at(100.), at(150.), at(300.)), (0, 25, 100));
-        assert_eq!((at(20.), at(900.)), (0, 100), "a drag past either end stops there");
     }
 }

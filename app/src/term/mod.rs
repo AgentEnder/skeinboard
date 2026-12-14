@@ -75,13 +75,18 @@ fn shown_of(t: &TermInfo) -> (&str, &str, Option<&str>, Option<i32>) {
 }
 
 /// A button in a strip of tabs.
-pub fn tab_button(id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::Stateful<gpui::Div> {
+pub fn tab_button(id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
+    tab_row(id).child(label.into())
+}
+
+/// What hovering a terminal's tab is told to its children by.
+pub const TAB: &str = "term-tab";
+
+fn tab_row(id: impl Into<SharedString>) -> gpui::base::Button {
     let id: SharedString = id.into();
     let name = id.to_string();
-    div()
-        .id(id)
+    crate::kit::button(id)
         .debug_selector(move || name)
-        .flex()
         .flex_none()
         .items_center()
         .gap(px(6.))
@@ -90,27 +95,29 @@ pub fn tab_button(id: impl Into<SharedString>, label: impl Into<SharedString>) -
         .rounded(px(5.))
         .text_size(px(11.))
         .cursor_pointer()
-        .child(label.into())
 }
 
-/// A terminal's tab: its name, then a dot and a word for its state.
+/// A terminal's tab: a dot for its state, its name, and the state in a word at the far end.
 pub fn term_tab(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     state: &'static str,
     shown: bool,
     p: &Palette,
-) -> gpui::Stateful<gpui::Div> {
+) -> gpui::base::Button {
     let dot = match state {
         "asking" => p.bad,
         "working" | "running" => p.good,
         _ => p.ink_faint,
     };
-    tab_button(id, label)
+    tab_row(id)
+        .group(TAB)
+        .relative()
         .bg(if shown { p.card_hi } else { p.card })
         .text_color(if shown { p.ink } else { p.ink_dim })
-        .child(div().size(px(7.)).rounded_full().bg(dot))
-        .child(div().text_color(p.ink_faint).child(state))
+        .child(div().flex_none().size(px(7.)).rounded_full().bg(dot))
+        .child(div().flex_1().min_w(px(0.)).truncate().child(label.into()))
+        .child(div().flex_none().text_color(p.ink_faint).child(state))
 }
 
 impl Hub {
