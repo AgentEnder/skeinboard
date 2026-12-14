@@ -285,7 +285,7 @@ mod tests {
         assert_eq!((pr.r#ref.as_str(), pr.kind.as_str()), ("github:nrwl/nx#36629", "pr"));
         let issue = ref_of_url("https://github.com/nrwl/nx/issues/36629").unwrap();
         assert_eq!(issue.kind, "issue");
-        let ticket = ref_of_url("https://linear.app/nxdev/issue/nxc-4730/some-title").unwrap();
+        let ticket = ref_of_url("https://linear.app/acme/issue/nxc-4730/some-title").unwrap();
         assert_eq!((ticket.r#ref.as_str(), ticket.kind.as_str()), ("linear:NXC-4730", "issue"));
         assert!(ref_of_url("https://github.com/nrwl/nx/discussions/1").is_none());
         assert!(ref_of_url("https://example.com").is_none());

@@ -63,7 +63,7 @@ What it rejects, and why each is cheap to decide:
 | `blocked:` label | waiting on the reporter, not on us |
 | `stale` | `schedule-stale.yml` owns that countdown |
 | `type: question / discussion` | not a defect |
-| every scope is foreign | `nx-cloud` is ocean, `console` is nx-console |
+| every scope is foreign | `nx-cloud` and `console` are fixed in other repos |
 | body under 120 chars once the `nx report` is stripped | nothing to act on |
 
 Measured on the live queue 2026-11-18: 100 assigned, 34 with an open PR, 4 scope-foreign,

@@ -25,7 +25,7 @@ pub(crate) mod tests {
                             {
                                 "identifier": "NXC-4730",
                                 "title": "ticket title",
-                                "url": "https://linear.app/nxdev/issue/NXC-4730/slug",
+                                "url": "https://linear.app/acme/issue/NXC-4730/slug",
                                 "state": { "name": "In Review", "type": "started" },
                                 "attachments": {
                                     "nodes": [

@@ -92,7 +92,7 @@ mod tests {
     fn an_id_in_another_providers_text_is_a_candidate_link() {
         let texts: BTreeMap<String, String> = [
             ("github:o/r#7", "Fixes NXC-4829, and see https://github.com/o/r/pull/5 and o/r#6. NXC-4829 again."),
-            ("linear:NXC-1", "Tracked in https://github.com/nrwl/nx/pull/38315 and nrwl/ocean#16674, after NXC-2."),
+            ("linear:NXC-1", "Tracked in https://github.com/nrwl/nx/pull/38315 and acme/api#16674, after NXC-2."),
         ]
         .into_iter()
         .map(|(r, text)| (r.to_string(), text.to_string()))
@@ -120,7 +120,7 @@ mod tests {
             found,
             [
                 pair("github:o/r#7", "linear:NXC-4829"),
-                pair("linear:NXC-1", "github:nrwl/ocean#16674"),
+                pair("linear:NXC-1", "github:acme/api#16674"),
                 pair("linear:NXC-1", "github:nrwl/nx#38315"),
             ]
         );

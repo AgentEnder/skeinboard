@@ -339,8 +339,8 @@ mod tests {
         let planned = plan(&work, &tasks);
         assert_eq!((updated(&planned), created(&planned)), (vec!["t-port-it"], Vec::<&str>::new()));
 
-        let elsewhere = [from("skbd/port-it", "github:nrwl/ocean#9")];
-        assert_eq!(created(&plan(&elsewhere, &tasks)), ["t-nrwl-ocean-9"], "the same branch name in another repo");
+        let elsewhere = [from("skbd/port-it", "github:acme/api#9")];
+        assert_eq!(created(&plan(&elsewhere, &tasks)), ["t-acme-api-9"], "the same branch name in another repo");
         let other = [from("fix/other", "github:nrwl/nx#9")];
         assert_eq!(created(&plan(&other, &tasks)), ["t-nrwl-nx-9"]);
         let theirs = [vec![Ref { theirs: true, ..from("skbd/port-it", "github:nrwl/nx#9").remove(0) }]];

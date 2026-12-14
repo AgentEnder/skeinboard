@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 const ISSUE: &str = "https://github.com/nrwl/nx/issues/36629";
 const PR: &str = "https://github.com/nrwl/nx/pull/37730";
-const TICKET: &str = "https://linear.app/nxdev/issue/NXC-4730/fix-it";
+const TICKET: &str = "https://linear.app/acme/issue/NXC-4730/fix-it";
 const NOWHERE_HERDR: (&str, &str) = ("SKBD_HERDR_BIN", "/nonexistent/herdr");
 const NOWHERE_GH: (&str, &str) = ("SKBD_GH_BIN", "/nonexistent/gh");
 const NX: (&str, &str) = ("SKBD_DEFAULT_REPO", "nrwl/nx");
@@ -636,7 +636,7 @@ fn a_ref_is_split_off_and_a_repo_gets_instructions_of_its_own() {
     s.work(&[
         "attach",
         "t-nrwl-nx-40041",
-        "https://linear.app/nxdev/issue/NXC-9041/a-follow-up",
+        "https://linear.app/acme/issue/NXC-9041/a-follow-up",
         "--title",
         "a follow-up",
     ]);
@@ -1226,6 +1226,18 @@ fn a_pane_opened_by_hand_is_adopted() {
     let id = "t-nrwl-nx-41005";
     s.work(&["new", "https://github.com/nrwl/nx/issues/41005", "--title", "tab 5"]);
     assert_eq!(in_pane(&[], &["adopt", id]).code, 1, "outside any multiplexer there is nothing to adopt");
+
+    // An agent's session in no terminal the board knows is linked as it is, and reads as gone.
+    let session = "0a1b2c3d-1111-4222-8333-444455556666";
+    let linked = in_pane(&[("CLAUDE_CODE_SESSION_ID", session)], &["adopt", id]);
+    assert!(linked.out.contains("linked to this claude session"), "{}{}", linked.out, linked.err);
+    let held = s.show(id);
+    assert_eq!(
+        (&held["agents"][0]["session"]["id"], &held["agents"][0]["mux"], held["status"].as_str()),
+        (&json!(session), &Value::Null, Some("running")),
+        "the task holds the session and no terminal"
+    );
+    s.edit(id, |text| sub(&sub(&text, r"\nagents:\n([- ] .*\n)+", "\n"), r"status: \w+", "status: triaged"));
     let adopted = in_pane(IN_PANE_3, &["adopt", id]);
     assert_eq!(
         adopted.out,

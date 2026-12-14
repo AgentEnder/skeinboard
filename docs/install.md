@@ -4,14 +4,15 @@ Skeinboard installs with Homebrew or runs from a checkout. Both build it from so
 
 ## Requirements
 
-| What                              | Needed for                                                                                    |
-| --------------------------------- | --------------------------------------------------------------------------------------------- |
-| macOS 12 or later                 | the board, which is a native macOS app                                                        |
-| A Rust toolchain (`cargo`)        | building the app and `skbd`                                                                   |
-| Xcode                             | building the app, and `swift`, `sips` and `iconutil` for its icon                             |
-| `gh`, signed in (`gh auth login`) | the GitHub side of a sweep, and the card actions that write to GitHub                         |
-| `LINEAR_TOKEN` in the environment | Linear tickets. Without it a sweep covers GitHub only and says so                             |
-| herdr, tmux or Orca               | optional. Agents run in the board's built-in terminals without one. See [Agents](./agents.md) |
+| What                                | Needed for                                                                                       |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
+| macOS 12 or later                   | the board, which is a native macOS app                                                           |
+| Rust 1.100 or later (`cargo`)       | building the app and `skbd`                                                                      |
+| the `wasm32-unknown-unknown` target | building the plugins that ship inside `skbd`. `rustup target add wasm32-unknown-unknown` adds it |
+| Xcode                               | building the app, and `swift`, `sips` and `iconutil` for its icon                                |
+| `gh`, signed in (`gh auth login`)   | the GitHub side of a sweep, and the card actions that write to GitHub                            |
+| `LINEAR_TOKEN` in the environment   | Linear tickets. Without it a sweep covers GitHub only and says so                                |
+| herdr, tmux or Orca                 | optional. Agents run in the board's built-in terminals without one. See [Agents](./agents.md)    |
 
 Skeinboard is Rust throughout and needs no Node. pnpm and Node run only the docs site, the skill's spec and the Nx task runner, so a contributor needs them and a user does not.
 
