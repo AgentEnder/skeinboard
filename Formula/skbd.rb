@@ -5,10 +5,18 @@ class Skbd < Formula
   version "0.1.0"
   license "MIT"
 
-  depends_on "rust" => :build
+  # The plugins build for wasm, and Homebrew's own Rust has no wasm target.
+  depends_on "rustup" => :build
   depends_on macos: :monterey
 
   def install
+    # The toolchain `mise.toml` pins, kept inside the build.
+    ENV["RUSTUP_HOME"] = buildpath/".rustup"
+    ENV["CARGO_HOME"] = buildpath/".cargo"
+    ENV["RUSTUP_TOOLCHAIN"] = "1.100.1"
+    system "rustup", "toolchain", "install", "1.100.1", "--profile", "minimal",
+           "--target", "wasm32-unknown-unknown", "--no-self-update"
+
     # The script builds the board and `skbd`, wraps them as an app and signs it.
     system "app/bundle"
     prefix.install "app/target/Skeinboard.app"

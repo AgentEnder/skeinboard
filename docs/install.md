@@ -31,7 +31,7 @@ brew install AgentEnder/skeinboard/skbd
 
 The tap command names the repo's address because the formula lives in the Skeinboard repo itself, in `Formula/skbd.rb`. You run it once.
 
-The install builds the board and `skbd` with `cargo`, which takes a few minutes. Homebrew brings its own Rust.
+The install builds the board and `skbd` with `cargo`, which takes about five minutes. Homebrew brings `rustup`, and the build downloads the Rust toolchain it needs into its own build directory, so a Rust you already have is left alone.
 
 | What is installed          | Where                                     |
 | -------------------------- | ----------------------------------------- |
