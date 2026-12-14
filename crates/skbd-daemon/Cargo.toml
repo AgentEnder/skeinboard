@@ -2,6 +2,7 @@
 name = "skbd-daemon"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Skeinboard's daemon: its server and terminal host."
 
 [dependencies]

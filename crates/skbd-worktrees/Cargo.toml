@@ -2,6 +2,7 @@
 name = "skbd-worktrees"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Skeinboard's worktree planning."
 
 [dependencies]

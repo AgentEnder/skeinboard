@@ -7,6 +7,7 @@ members = ["sdk", "example", "starter", "linear", "github", "claude", "codex"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [workspace.dependencies]
 extism-pdk = "1.4"

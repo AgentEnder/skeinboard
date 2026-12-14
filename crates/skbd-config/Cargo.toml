@@ -2,6 +2,7 @@
 name = "skbd-config"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Skeinboard's settings and log format."
 
 [dependencies]

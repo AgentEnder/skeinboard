@@ -4,6 +4,7 @@
 name = "skbd-plugin-sdk"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 description = "What a Skeinboard plugin written in Rust calls to reach the machine: programs, files and the environment."
 
 [dependencies]

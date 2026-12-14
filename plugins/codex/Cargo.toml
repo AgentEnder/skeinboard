@@ -4,6 +4,7 @@
 name = "skbd-plugin-codex"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 description = "Skeinboard's Codex plugin: how to start it and what its sessions say."
 
 [lib]

@@ -2,6 +2,7 @@
   "name": "skeinboard",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "A correlated board over the GitHub issues, Linear tickets and pull requests that make up one job.",
   "scripts": {
     "test": "nx run-many -t test",

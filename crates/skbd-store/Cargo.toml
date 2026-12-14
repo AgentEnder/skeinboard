@@ -2,6 +2,7 @@
 name = "skbd-store"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Skeinboard's task model, store, correlation and usage readings."
 
 [dependencies]

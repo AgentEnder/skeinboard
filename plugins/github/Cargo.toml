@@ -4,6 +4,7 @@
 name = "skbd-plugin-github"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 description = "Skeinboard's GitHub plugin: your issues and pull requests, read through gh."
 
 [lib]

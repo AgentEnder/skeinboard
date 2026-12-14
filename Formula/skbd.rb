@@ -3,6 +3,7 @@ class Skbd < Formula
   homepage "https://github.com/AgentEnder/skeinboard"
   url "https://github.com/AgentEnder/skeinboard.git", branch: "main"
   version "0.1.0"
+  license "MIT"
 
   depends_on "rust" => :build
   depends_on macos: :monterey
