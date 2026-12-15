@@ -229,7 +229,7 @@ pub(super) fn tell(ops: &Ops, argv: &[String]) -> Result<()> {
         Some(file) => std::fs::read_to_string(file)?,
         None => f.words.iter().skip(1).cloned().collect::<Vec<_>>().join(" "),
     };
-    let args = Tell { to: word(&f, 0).to_string(), text, from: owned(f.text("from")) };
+    let args = Tell { to: word(&f, 0).to_string(), text, from: owned(f.text("from")), cite: owned(f.text("cite")) };
     match agents::tell(ops, &args)? {
         Told::Sent { to, at, .. } => println!("{to} told  {at}"),
         Told::Started { to, at, resumed, .. } => {
@@ -310,6 +310,9 @@ pub(super) fn ask_user(ops: &Ops, argv: &[String]) -> Result<()> {
     eprintln!("skbd ask-user: waiting id={}  the board shows it on {task}", asked.id);
     let outcome = asks::wait(&ops.store.dir, &asked.id, std::time::Duration::from_secs_f64(limit));
     println!("{}", asks::report(&outcome));
+    if let asks::Outcome::Answered(ask) = &outcome {
+        println!("\n{}", asks::cite(&ask.id));
+    }
     Ok(())
 }
 

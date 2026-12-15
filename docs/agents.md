@@ -375,6 +375,20 @@ The message is added to the other task's record in every case, so an agent that 
 
 A message names the task it came from, which is the task whose agent ran the command. It tells the reader how to answer, that another agent wrote it, and that it does not widen the reader's task. A message is at most 4,000 characters. One with several lines, or longer than 400 characters, is written to `<store>/messages/` and the agent is told to read the file.
 
+### An approval you gave goes with the message
+
+An agent does not take another agent's word that you approved something. A message that reports an approval tells its reader that this is the sender's account, and to ask you with `skbd ask-user` when it needs your word. The card then shows the question, where a silent wait would look idle.
+
+The board can carry your word itself. Each answer you give to `skbd ask-user` is kept in `<store>/answers/`, and the agent that asked is told the answer's id. That agent sends the answer on with `--cite`:
+
+```sh
+skbd tell owner/repo#123 "The socket path design is approved, so reshape the host API." --cite q-1765792800000-4242
+```
+
+The board puts your question and answer at the top of the message, marked as the board's record, with the sender's words below. An agent can cite only an answer given to its own task. The reader still decides whether your answer covers its own change, and asks you where it does not.
+
+Only the board's window records an answer, and no `skbd` command does. The answers are plain files in the store, though, so this guards against an agent that is mistaken or misled, and it does not stop one that edits the store.
+
 ## An agent asks you a question
 
 An agent that needs a decision from you asks with `skbd ask-user`, and waits for the answer.
@@ -541,6 +555,7 @@ skbd spawn t-owner-repo-123 --dry-run
 skbd agents                            # every agent of every task with its open PRs, blocked first
 skbd tell <id> "message"               # send the agent on another task a message
 skbd tell owner/repo#123 --file note.md --from <id>
+skbd tell <id> "message" --cite <answer id>   # quote an answer the person gave your task
 skbd agents --json
 skbd focus t-owner-repo-123            # bring the agent that needs you to the front
 skbd focus t-owner-repo-123 --agent 2  # bring the second agent in its list to the front

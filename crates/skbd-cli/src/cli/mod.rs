@@ -91,7 +91,7 @@ fn usage(store: &Store) {
                                         show which multiplexer hosts new agents, or choose one;
                                         auto goes by where the board was started
   agents [--json]                       every agent of every task with its open PRs, blocked first
-  tell   <id|url|owner/repo#N> "message" [--file <path>] [--from <id>]
+  tell   <id|url|owner/repo#N> "message" [--file <path>] [--from <id>] [--cite <answer id>]
                                         send the agent on another task a message, named as from the task
                                         whose agent runs it; a task with no agent gets its agent back, or a
                                         fresh one, to read it; an agent waiting on an answer is left alone,

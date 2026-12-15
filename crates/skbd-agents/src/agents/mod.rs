@@ -35,7 +35,11 @@ fn plugins() -> PathBuf {
 /// The agents the board knows, in the order they are tried. Each is a
 /// plugin, and the ones the board is built with come first.
 pub fn names() -> Vec<String> {
-    config::manifests().into_iter().filter(|manifest| manifest.can(skbd_plugin_api::Capability::Agent)).map(|m| m.name).collect()
+    config::manifests()
+        .into_iter()
+        .filter(|manifest| manifest.can(skbd_plugin_api::Capability::Agent))
+        .map(|m| m.name)
+        .collect()
 }
 
 /// Whether text is a session id, which is the only thing a resume is given.

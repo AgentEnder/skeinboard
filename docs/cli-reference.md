@@ -195,7 +195,7 @@ Every agent of every task with its open PRs, blocked first.
 ## `skbd tell`
 
 ```text
-skbd tell <id|url|owner/repo#N> "message" [--file <path>] [--from <id>]
+skbd tell <id|url|owner/repo#N> "message" [--file <path>] [--from <id>] [--cite <answer id>]
 ```
 
 Send the agent on another task a message, named as from the task whose agent runs it; a task with no agent gets its agent back, or a fresh one, to read it; an agent waiting on an answer is left alone, and the message is kept in the task's record.

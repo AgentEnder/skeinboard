@@ -65,6 +65,8 @@ pub struct Ask {
     /// One reply for each question, once the person has answered.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replies: Option<Vec<Reply>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answered_at: Option<String>,
 }
 
 /// What a wait for an answer ended with.
@@ -143,6 +145,7 @@ pub fn put(store_dir: &Path, task: &str, term: Option<&str>, questions: Vec<Ques
         asked_at: store::now(),
         questions,
         replies: None,
+        answered_at: None,
     };
     write(store_dir, &ask)?;
     Ok(ask)
@@ -155,8 +158,34 @@ pub fn answer(store_dir: &Path, id: &str, replies: Vec<Reply>) -> Result<Ask> {
         bail!("{} question(s) want {} answer(s), and {} came", ask.id, ask.questions.len(), replies.len());
     }
     ask.replies = Some(replies);
+    ask.answered_at = Some(store::now());
     write(store_dir, &ask)?;
+    // The agent that asked takes the question down when it reads the answer.
+    // This copy stays, so the board can show the answer to another agent.
+    std::fs::create_dir_all(kept_dir(store_dir))?;
+    std::fs::write(kept_dir(store_dir).join(format!("{}.json", ask.id)), serde_json::to_string_pretty(&ask)?)?;
     Ok(ask)
+}
+
+fn kept_dir(store_dir: &Path) -> PathBuf {
+    store_dir.join("answers")
+}
+
+/// A question the person answered, as the board recorded it.
+pub fn answered(store_dir: &Path, id: &str) -> Option<Ask> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let ask: Ask =
+        serde_json::from_str(&std::fs::read_to_string(kept_dir(store_dir).join(format!("{id}.json"))).ok()?).ok()?;
+    (ask.id == id && ask.replies.is_some()).then_some(ask)
+}
+
+/// How an agent passes an answer on as the person's own words.
+pub fn cite(id: &str) -> String {
+    format!(
+        "To pass this answer to another task's agent as the person's own words: skbd tell <task> \"...\" --cite {id}"
+    )
 }
 
 /// Take a question down. An agent still waiting on it is told it was cancelled.
@@ -193,7 +222,12 @@ pub fn report(outcome: &Outcome) -> String {
         Outcome::TimedOut => return format!("skbd ask-user: status=timeout\n{LATER}"),
         Outcome::Answered(ask) => ask,
     };
-    let mut out = vec!["skbd ask-user: status=answered".to_string()];
+    format!("skbd ask-user: status=answered\n{}", exchange(ask))
+}
+
+/// Each question with its answer, a blank line before each.
+pub fn exchange(ask: &Ask) -> String {
+    let mut out = Vec::new();
     let replies = ask.replies.clone().unwrap_or_default();
     for (question, reply) in ask.questions.iter().zip(replies) {
         out.push(String::new());
@@ -300,6 +334,12 @@ mod tests {
             ]
             .join("\n")
         );
+
+        // The answer outlives the question, for the board to show another agent.
+        assert!(read(tmp.path(), &ask.id).is_none());
+        let kept = answered(tmp.path(), &ask.id).unwrap();
+        assert!(kept.answered_at.is_some() && exchange(&kept).contains("Q: Which base?\nA: master"));
+        assert!(answered(tmp.path(), "../asks/x").is_none() && answered(tmp.path(), "q-none").is_none());
         assert!(!file_of(tmp.path(), &ask.id).exists(), "an answer that was read is cleared away");
     }
 

@@ -161,7 +161,10 @@ impl BoardView {
         let (dir, id) = (cli::store_dir(), ask.id.clone());
         let text = move || {
             asks::discard(&dir, &id);
-            format!("Your `skbd ask-user` command stopped waiting before I answered. My answers:\n\n{answers}")
+            let cite = asks::cite(&id);
+            format!(
+                "Your `skbd ask-user` command stopped waiting before I answered. My answers:\n\n{answers}\n\n{cite}"
+            )
         };
         self.send_unread(Some(ask.task), ask.term, unread, text, cx);
     }

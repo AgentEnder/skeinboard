@@ -1988,6 +1988,25 @@ fn an_agent_tells_the_agent_on_another_task() {
     assert!(sent.contains("I moved parse() into utils.ts"));
     assert!(sent.contains(r#"skbd tell t-nrwl-nx-41001 "...""#), "and how to answer");
     assert!(body("t-nrwl-nx-41002").contains("I moved parse() into utils.ts"), "the record keeps it");
+    assert!(sent.contains("the board attached no answer of theirs"), "an approval it reports is only its word: {sent}");
+
+    // The board quotes an answer the person gave the sending task, and only that task's.
+    let answers = s.path("store").join("answers");
+    std::fs::create_dir_all(&answers).unwrap();
+    for (id, task) in [("q-1", "t-nrwl-nx-41001"), ("q-2", "t-nrwl-nx-41005")] {
+        let kept = json!({ "id": id, "task": task, "askedAt": "2026-12-15T10:00:00.000Z",
+            "answeredAt": "2026-12-15T10:05:00.000Z",
+            "questions": [{ "question": "Reshape the host API?" }], "replies": [{ "picked": ["yes"] }] });
+        std::fs::write(answers.join(format!("{id}.json")), kept.to_string()).unwrap();
+    }
+    let cited = run(IN_PANE_1, &["tell", "41002", "the design is approved", "--cite", "q-1"]);
+    assert_eq!(cited.out.trim(), "t-nrwl-nx-41002 told  herdr tab w1:t2", "{}", cited.err);
+    let note = body("t-nrwl-nx-41002");
+    let (board, theirs) = (note.find("From the board").unwrap(), note.find("the design is approved").unwrap());
+    assert!(board < theirs && note.contains("Q: Reshape the host API?\nA: yes"), "{note}");
+    let other = run(IN_PANE_1, &["tell", "41002", "approved", "--cite", "q-2"]);
+    assert!(other.err.contains("q-2 answered t-nrwl-nx-41005, and you are on t-nrwl-nx-41001"), "{}", other.err);
+    assert!(run(IN_PANE_1, &["tell", "41002", "approved", "--cite", "q-9"]).err.contains("no answer q-9 is kept"));
 
     // An agent waiting on its person is not typed at, and neither is a task with no agent.
     std::fs::write(&log, "").unwrap();
