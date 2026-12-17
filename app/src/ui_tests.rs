@@ -1660,6 +1660,63 @@ fn a_draft_beside_a_terminal_tab_shares_the_keyboard_with_it(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_new_draft_opens_beside_its_agents_terminal_unless_another_task_is_open(cx: &mut TestAppContext) {
+    use skbd_ops::preview::{self, Preview};
+    let store = Fixture::new("draft-opens");
+    three_agents(&store);
+    let (view, cx) = open(cx);
+    let lead = seed(&view, cx, "lead", Some("working"));
+    let shown = seed(&view, cx, "second", Some("working"));
+    let source = store.dir.join("body.md");
+    std::fs::write(&source, "first line\n").unwrap();
+    // The agent in the second terminal puts a draft up.
+    let put_up = |cx: &mut VisualTestContext| {
+        let asked = store.run(|ops| preview::ask(ops, &source, Some("PR body"), None));
+        let sent = Preview { task: Some("t-o-r-1".into()), term: Some("term-second".into()), ..asked };
+        let file = preview::dir(&store.dir).join(format!("{}.json", sent.id));
+        std::fs::write(file, serde_json::to_string(&sent).unwrap()).unwrap();
+        view.update(cx, |v, cx| v.reload(cx));
+        cx.run_until_parked();
+        sent.id
+    };
+    let answered = |cx: &mut VisualTestContext, id: &str| {
+        preview::discard(&store.dir, id);
+        view.update(cx, |v, cx| {
+            v.close_detail();
+            v.reload(cx);
+        });
+        cx.run_until_parked();
+    };
+
+    // On the bare board it opens beside that terminal, and keys typed then go to neither agent.
+    let first = put_up(cx);
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.reading.as_deref(), Some(first.as_str()));
+        assert_eq!((v.detail.as_deref(), v.detail_tab.as_deref()), (Some("t-o-r-1"), Some("term-second")));
+    });
+    cx.simulate_keystrokes("j");
+    assert!(typed(&lead).is_empty() && typed(&shown).is_empty());
+    view.read_with(cx, |v, _| assert!(v.draft_has_keys()));
+    answered(cx, &first);
+
+    // With another task open it waits in the header.
+    view.update(cx, |v, cx| v.open_detail("t-o-r-2", cx));
+    cx.run_until_parked();
+    let second = put_up(cx);
+    view.read_with(cx, |v, _| assert!(v.reading.is_none() && v.detail.as_deref() == Some("t-o-r-2")));
+    answered(cx, &second);
+
+    // So it does while something is being typed.
+    cx.simulate_keystrokes("/");
+    put_up(cx);
+    view.read_with(cx, |v, _| assert!(v.filtering && v.reading.is_none() && v.detail.is_none()));
+    // Asked for from the header, it opens beside the terminal as well.
+    cx.simulate_keystrokes("escape");
+    click(cx, "drafts");
+    view.read_with(cx, |v, _| assert_eq!(v.detail_tab.as_deref(), Some("term-second")));
+}
+
+#[gpui::test]
 fn keys_move_between_the_tabs_of_the_details(cx: &mut TestAppContext) {
     let store = Fixture::new("tab-keys");
     three_agents(&store);

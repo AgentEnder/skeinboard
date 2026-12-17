@@ -375,6 +375,8 @@ impl BoardView {
         let waiting = preview::waiting(&cli::store_dir());
         let known = |id: &str| self.drafts.iter().any(|draft| draft.preview.id == id);
         let fresh: Vec<&Preview> = waiting.iter().filter(|preview| !known(&preview.id)).collect();
+        let news = |preview: &&&Preview| preview.task.as_deref().is_some_and(|task| self.shown_task(task).is_some());
+        let opens = fresh.iter().find(news).filter(|_| self.drafts_read && self.at_rest(cx)).map(|p| p.id.clone());
         if let (Some(first), true) = (fresh.first(), self.drafts_read) {
             self.audio.play("alert");
             if self.notices {
@@ -406,25 +408,63 @@ impl BoardView {
         }
         self.drafts_shown.retain(|id| self.drafts.iter().any(|draft| &draft.preview.id == id));
         self.show_draft_beside(true);
+        if let Some(id) = opens {
+            self.place_draft(&id, cx);
+        }
     }
 
-    /// Open a draft beside its task: the task's thread when the inbox is open, and its
-    /// details otherwise. A draft with no task on the board floats alone.
+    /// Whether the board is showing with nothing open over it and nothing being typed,
+    /// so a draft that arrives takes nobody away from anything.
+    fn at_rest(&self, cx: &gpui::App) -> bool {
+        let busy = self.task_open().is_some()
+            || self.reading.is_some()
+            || self.composing.is_some()
+            || self.reviewing.is_some()
+            || self.launching.is_some()
+            || self.adding.is_some()
+            || self.creating.is_some()
+            || self.working_in.is_some()
+            || self.choosing.is_some()
+            || self.closing.is_some()
+            || self.configuring.is_some()
+            || self.answering.is_some()
+            || self.menu.is_some()
+            || self.agent_menu.is_some()
+            || self.filter_menu
+            || self.filtering
+            || self.picking
+            || self.mixing
+            || self.help
+            || self.terminals.read(cx).open;
+        !busy
+    }
+
     pub fn open_draft(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.place_draft(id, cx);
+        self.audio.play("press");
+    }
+
+    /// Open a draft beside its task: the task's thread when the inbox is open, and the
+    /// terminal of the agent that wrote it otherwise, or the details when none runs.
+    /// A draft with no task on the board floats alone.
+    fn place_draft(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(draft) = self.drafts.iter().find(|draft| draft.preview.id == id) else { return };
+        let term = draft.preview.term.clone();
         let task = draft.preview.task.clone().filter(|task| self.shown_task(task).is_some());
         if task.is_none() || task.as_deref() != self.task_open() {
             self.close_overlays();
             match &task {
                 Some(task) if self.inbox => self.open_thread(task, cx),
-                Some(task) => self.open_detail(task, cx),
+                Some(task) => {
+                    self.open_detail(task, cx);
+                    self.show_agent_tab(term.as_deref(), cx);
+                }
                 None => {}
             }
         }
         self.reading = Some(id.to_string());
         self.drafts_shown.insert(id.to_string());
         self.drafting = true;
-        self.audio.play("press");
         cx.notify();
     }
 

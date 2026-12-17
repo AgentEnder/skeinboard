@@ -115,6 +115,17 @@ impl BoardView {
         self.show_tab(Some(term.to_string()), cx);
     }
 
+    /// Show the tab of the running terminal `term` in the open details, or of the first one
+    /// that runs. The details stay on their own tab when there is none.
+    pub fn show_agent_tab(&mut self, term: Option<&str>, cx: &mut Context<Self>) {
+        let tabs = self.detail_tabs(cx);
+        let mut running = tabs.iter().filter(|tab| tab.term.is_some() && tab.state != "ended");
+        let wanted = running.clone().find(|tab| tab.term.as_deref() == term).or_else(|| running.next());
+        if let Some(key) = wanted.map(|tab| tab.key.clone()) {
+            self.show_tab(Some(key), cx);
+        }
+    }
+
     /// The built-in terminal the open tab shows, when it shows one.
     pub fn tab_terminal(&self, cx: &App) -> Option<String> {
         let key = self.detail_tab.as_ref()?;
