@@ -5,9 +5,7 @@
 use std::collections::HashMap;
 
 use gpui::component::scroll::ScrollableElement;
-use gpui::component::text::{TextView, TextViewStyle};
-use gpui::component::theme::ActiveTheme;
-use gpui::{AnyElement, Context, FontWeight, HighlightStyle, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 use skbd_ops::thread::{self, Entry, From};
 use skbd_ops::timeline::{self, Event};
 
@@ -567,32 +565,7 @@ impl BoardView {
 
     /// A message's text, drawn as the markdown it is. Its text can be selected and copied.
     fn written(&self, n: usize, text: &str, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette;
-        let code = gpui::StyleRefinement::default()
-            .px(px(9.))
-            .py(px(6.))
-            .rounded(px(5.))
-            .bg(gpui::Rgba { a: 0.3, ..BLACK })
-            .font_family(MONO)
-            .text_size(px(11.));
-        let style = TextViewStyle {
-            paragraph_gap: gpui::rems(0.35),
-            heading_base_font_size: px(13.),
-            highlight_theme: cx.theme().highlight_theme.clone(),
-            code_block: code,
-            table_head: gpui::StyleRefinement::default().bg(gpui::Rgba { a: 0.22, ..BLACK }),
-            inline_code: HighlightStyle {
-                color: Some(p.accent_lt.into()),
-                background_color: Some(mix(p.accent, CLEAR, 0.12).into()),
-                ..Default::default()
-            },
-            is_dark: true,
-            ..TextViewStyle::default()
-        };
-        TextView::markdown(SharedString::from(format!("message-text-{n}")), text.to_string())
-            .style(style)
-            .selectable(true)
-            .into_any_element()
+        self.markdown(format!("message-text-{n}"), text.to_string(), px(13.), cx).into_any_element()
     }
 
     /// One message. `lead` is the first of a run from one sender, and only it names the sender.

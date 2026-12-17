@@ -22,6 +22,30 @@ fn job<T>(done: cli::Done<T>) -> T {
     done.unwrap_or_else(|failure| panic!("{failure}"))
 }
 
+/// The draft in the pictures, with one of each thing a body tends to hold.
+const BODY: &str = "## Current Behavior
+
+This change make the daemon start 40% faster, because the **graph** is read from `.nx/workspace-data` once.
+See [the issue](https://github.com/o/r/issues/4).
+
+## Expected Behavior
+
+- The watcher starts before the first scan.
+- A cold start reads each file once.
+
+```rust
+let graph = read(&store)?;
+```
+
+| Run | Before | After |
+| --- | --- | --- |
+| cold | 4.1 s | 2.4 s |
+
+<!-- Please link the issue being fixed. -->
+
+Fixes #4
+";
+
 /// Four tasks, one of them running with a note and one with a PR, and a draft that waits.
 fn fill() -> String {
     for (n, title) in ["first issue", "second issue", "third issue", "reviewed issue"].iter().enumerate() {
@@ -39,7 +63,7 @@ fn fill() -> String {
     job(cli::run(|ops| edit::attach(ops, &pr)));
     job(cli::run(|ops| edit::note(ops, "t-o-r-2", NOTE)));
     let body = cli::store_dir().join("body.md");
-    std::fs::write(&body, "first line\nsecond line\nthird\n").expect("the store is writable");
+    std::fs::write(&body, BODY).expect("the store is writable");
     job(cli::run(|ops| preview::ask(ops, &body, Some("PR body"), Some("post it as you")))).id
 }
 
@@ -109,9 +133,33 @@ pub fn draw(args: &[String]) {
             "draft-edited",
             Box::new(|v, cx| {
                 if let Some(reading) = v.reading_mut() {
-                    reading.suggest("first line\n2nd line\nthird\nfourth");
-                    let note = preview::Note { lines: Some((1, 1)), quote: None, text: "tighten this".into() };
-                    reading.notes.push(note);
+                    reading.set_text(BODY.trim_end().replace("This change make", "This change makes"));
+                    let note = |lines, quote: Option<&str>, text: &str| preview::Note {
+                        lines: Some(lines),
+                        quote: quote.map(str::to_string),
+                        text: text.into(),
+                    };
+                    reading.notes.push(note((3, 3), Some("40% faster"), "Which benchmark? Cite it or drop the claim."));
+                    reading.notes.push(note((8, 8), None, "Say what happens to a file that is already open."));
+                }
+                cx.notify();
+            }),
+        ),
+        (
+            "draft-writing",
+            Box::new(|v, cx| {
+                if let Some(reading) = v.reading_mut() {
+                    reading.picked = Some((4, 4, "each file once".into()));
+                    reading.at = 4;
+                }
+                v.note_draft(false, cx);
+            }),
+        ),
+        (
+            "draft-editing",
+            Box::new(|v, cx| {
+                if let Some(reading) = v.reading_mut() {
+                    reading.start_edit(3);
                 }
                 cx.notify();
             }),

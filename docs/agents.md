@@ -445,22 +445,25 @@ An agent that has written something for another person to read can put it in fro
 skbd preview /tmp/pr-body.md --title "PR body for owner/repo#12" --on-accept "post it as you"
 ```
 
-The board plays its alert, sends a notification and shows **✎ 1 draft to read** in the header. Press it to open the draft. The text opens in an editor with line numbers.
+The board plays its alert, sends a notification and shows **✎ 1 draft to read** in the header. Press it to open the draft. The text shows as rendered markdown, with the line number of each block beside it. A block is a paragraph, a heading, a list item, a table or a piece of code. An HTML comment shows as it is written, because markdown would hide it.
 
-You can edit the text in place. An edit is a suggestion and does not change the agent's file. A line you changed is tinted green, and a line a note points at is tinted too. Each edit is listed under the text with **× put back**, which returns its lines to what the agent wrote.
+Your notes sit under the block they point at, and so does the box you write one in. An edit opens the block's markdown in place. It is a suggestion and does not change the agent's file. A block you changed has a green bar and **× put back**, which returns it to what the agent wrote. A block with a note has an amber bar.
 
-| To                            | Do this                                                                              |
-| ----------------------------- | ------------------------------------------------------------------------------------ |
-| suggest an edit               | click in the text and type, delete or paste                                          |
-| note on a line                | click the line, then press `cmd-k` or **note**                                       |
-| note on some words            | drag across them, or hold `shift` with the arrow keys, then press `cmd-k`            |
-| note on the whole draft       | press `shift-cmd-k`                                                                  |
-| keep the note you are writing | press `cmd-enter`. `esc` drops it                                                    |
-| take a note back              | press the **×** on it                                                                |
-| put the draft away for now    | press `esc` or **later**. The agent keeps waiting, and your notes and edits are kept |
-| give your verdict             | press **approve**, **ask for changes** or **reject**                                 |
+| To                                | Do this                                                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------ |
+| move between blocks               | press `↑` and `↓`, or `k` and `j`                                                    |
+| note on a block                   | press **+** beside it, or `c`                                                        |
+| note on some words                | drag across them, then press `c` or **+**. `cmd-k` does the same                     |
+| note on the whole draft           | press `shift-cmd-k` or **note on all**                                               |
+| suggest an edit                   | press **✎** beside the block, or `e`                                                 |
+| take a block out                  | edit it and leave it empty                                                           |
+| change a note you kept            | click it                                                                             |
+| keep the note or the edit in hand | press `cmd-enter`. `esc` drops it                                                    |
+| take a note back                  | press the **×** on it                                                                |
+| put the draft away for now        | press `esc` or **later**. The agent keeps waiting, and your notes and edits are kept |
+| give your verdict                 | press **approve**, **ask for changes** or **reject**                                 |
 
-`cmd-enter` gives the verdict the draft has earned so far. That is **approve** when there are no notes or edits, and **ask for changes** when there are any. When the agent passed `--on-accept`, the draft says what approving lets the agent do, above the text. **discard** takes the draft down with no verdict.
+With no box open, `cmd-enter` gives the verdict the draft has earned so far. That is **approve** when there are no notes or edits, and **ask for changes** when there are any. When the agent passed `--on-accept`, the draft says what approving lets the agent do, above the text. A note or an edit still open when you press a verdict goes with it. **discard** takes the draft down with no verdict.
 
 The command prints the outcome on its first line, then the notes and the edits. Each note sits under the lines of the draft it points at, with the words you selected quoted. Each edit shows the lines it replaces with `-` and the new lines with `+`. When there are edits, the command also writes the whole draft with every edit made to a file beside the draft, named `<file>.suggested`.
 

@@ -700,8 +700,8 @@ skbd preview /tmp/draft.md --title "PR body for owner/repo#12" --on-accept "post
 ```
 
 It blocks until they decide, for up to `--wait` (4h), so run it in the background and read its
-output when it ends. The board shows the draft in a window where they note on lines or on the
-words they select, and edit the text in place as suggestions. **The first line of stdout is the
+output when it ends. The board shows the draft as rendered markdown, where they note on a block or on
+the words they select, and edit a block in place as a suggestion. **The first line of stdout is the
 outcome:**
 
 | first line | what to do |
@@ -985,6 +985,7 @@ What each file is for:
 | `card.rs`, `overlay.rs` | a card; the menu, help, done list and Slack draft that float over the board |
 | `throb.rs` | a button's busy state: the kit's spinner over its unseen words, so its size does not change |
 | `field.rs`, `linked.rs` | the text boxes, which are the kit's input and textarea. A `Field` keeps the text and its kit state, and `tend_fields` gives the keyboard to the box that should have it. `linked.rs` is the Slack draft's box, where a link is one piece |
+| `prose.rs`, `blocks.rs` | the draft an agent put up for a read, with its notes, edits and verdict; cutting markdown into the blocks it is drawn and noted on by, and the board's markdown style |
 | `slack.rs` | which PRs go in the Slack draft. The draft lists every PR of yours in review as a row you click to put in or take out, with when you last asked about it. Copying records that time per PR in the settings file under `asked:<owner/repo#N>`, and a PR asked about within the last day starts unpicked. It is copied as text with `[words](address)` links, which Slack turns into links on paste |
 | `state.rs`, `derive.rs`, `menu.rs` | filters, sort and selection; ages and PR state words; what a card's menu offers. No window needed, so these carry the tests |
 | `theme.rs`, `picker.rs`, `icons.rs` | packs and their colours; the theme picker; pixel-art, spinning and animated icons |

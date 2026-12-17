@@ -8037,6 +8037,7 @@ dependencies = [
  "futures",
  "gpui-kit",
  "image",
+ "markdown",
  "matroska-demuxer",
  "notify 8.2.2",
  "objc",

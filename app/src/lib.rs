@@ -3,6 +3,7 @@
 mod asking;
 mod audio;
 mod backdrop;
+mod blocks;
 mod card;
 mod checkout;
 mod cli;
@@ -1728,7 +1729,7 @@ impl BoardView {
             return self.compose_key(event, window, cx);
         }
         if self.reading.is_some() {
-            return self.prose_key(event, cx);
+            return self.prose_key(event, window, cx);
         }
         if self.reviewing.is_some() {
             return self.review_key(event, cx);

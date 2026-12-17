@@ -2035,7 +2035,7 @@ fn a_draft_put_up_for_a_read_is_noted_on_and_answered(cx: &mut TestAppContext) {
 
     // An agent puts a draft up, and the header says one waits.
     let source = store.dir.join("body.md");
-    std::fs::write(&source, "first line\nsecond line\nthird\n").unwrap();
+    std::fs::write(&source, "first line\n\nsecond line\n\nthird\n").unwrap();
     let asked = store.run(|ops| preview::ask(ops, &source, Some("PR body"), Some("post it as you")));
     view.update(cx, |v, cx| v.reload(cx));
     cx.run_until_parked();
@@ -2044,14 +2044,31 @@ fn a_draft_put_up_for_a_read_is_noted_on_and_answered(cx: &mut TestAppContext) {
     bounds(cx, "draft-on-accept");
     view.read_with(cx, |v, _| assert_eq!(v.reading.as_deref(), Some(asked.id.as_str())));
 
-    // Typing edits the draft, and the edit is kept as a suggestion beside what the agent wrote.
-    cx.simulate_input("A ");
-    // Shift-arrows select, and cmd-k starts a note on what is selected.
-    cx.simulate_keystrokes(
-        "left left down shift-right shift-right shift-right shift-right shift-right shift-right cmd-k",
-    );
+    // `e` opens the block's source where the block was, and the edit is kept as a suggestion.
+    cx.simulate_keystrokes("e");
+    cx.run_until_parked();
+    bounds(cx, "draft-edit-input");
+    cx.simulate_input(" of two");
+    cx.simulate_keystrokes("cmd-enter");
+    // A drag over some words is what `c` notes on, in a box under their block.
+    let words = bounds(cx, "draft-body-1");
+    let (from, to) = (words.origin + point(px(12.), px(9.)), words.origin + point(px(50.), px(9.)));
+    cx.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, Some(gpui::MouseButton::Left), Modifiers::none());
+    cx.simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("c");
+    cx.run_until_parked();
+    let (row, next, writing) =
+        (bounds(cx, "draft-block-1"), bounds(cx, "draft-block-2"), bounds(cx, "draft-note-input"));
+    assert!(writing.top() >= row.bottom() && writing.bottom() <= next.top(), "{row:?} {writing:?} {next:?}");
     cx.simulate_input("which one?");
     cx.simulate_keystrokes("cmd-enter");
+    // The mark beside a block notes on all of it.
+    click(cx, "draft-note-2");
+    cx.run_until_parked();
+    cx.simulate_input("cut this");
+    click(cx, "draft-keep");
     // Shift-cmd-k starts a note on the whole draft, and esc drops one being written.
     cx.simulate_keystrokes("shift-cmd-k");
     cx.simulate_input("close");
@@ -2059,19 +2076,28 @@ fn a_draft_put_up_for_a_read_is_noted_on_and_answered(cx: &mut TestAppContext) {
     cx.simulate_input("never mind");
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    bounds(cx, "draft-note-1");
-    bounds(cx, "draft-edit-0");
+    bounds(cx, "draft-card-1");
+    bounds(cx, "draft-changed-0");
     view.read_with(cx, |v, _| {
         let reading = &v.drafts[0];
         let edits: Vec<_> = reading.edits().into_iter().map(|e| (e.lines, e.old, e.new)).collect();
-        assert_eq!(edits, [((1, 1), "first line".to_string(), "A first line".to_string())]);
-        let noted: Vec<_> = reading.notes.iter().map(|n| (n.lines, n.quote.as_deref(), n.text.as_str())).collect();
-        assert_eq!(noted, [(None, None, "close"), (Some((2, 2)), Some("second"), "which one?")]);
+        assert_eq!(edits, [((1, 1), "first line".to_string(), "first line of two".to_string())]);
+        let noted: Vec<_> = reading.notes.iter().map(|n| (n.lines, n.text.as_str())).collect();
+        assert_eq!(noted, [(None, "close"), (Some((3, 3)), "which one?"), (Some((5, 5)), "cut this")]);
+        let quote = reading.notes[1].quote.as_deref().expect("the words are quoted");
+        assert!("second line".contains(quote) && quote != "second line", "{quote}");
     });
+
+    // A press on a kept note opens it again, and esc leaves it as it was.
+    click(cx, "draft-card-1");
+    cx.run_until_parked();
+    cx.simulate_input(" or both");
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert_eq!(v.drafts[0].notes[1].text, "which one?"));
 
     // Esc puts the draft away without answering, and it is still there to come back to.
     cx.simulate_keystrokes("escape");
-    view.read_with(cx, |v, _| assert!(v.reading.is_none() && v.drafts[0].notes.len() == 2));
+    view.read_with(cx, |v, _| assert!(v.reading.is_none() && v.drafts[0].notes.len() == 3));
     click(cx, "drafts");
 
     // With notes or edits on it, cmd-enter asks for changes, and whoever waits is told.
@@ -2079,9 +2105,9 @@ fn a_draft_put_up_for_a_read_is_noted_on_and_answered(cx: &mut TestAppContext) {
     view.read_with(cx, |v, _| assert!(v.reading.is_none() && v.drafts.is_empty()));
     let told: Preview = preview::read(&store.dir, &asked.id).unwrap();
     assert_eq!(told.verdict.as_deref(), Some("changes"));
-    assert_eq!(told.notes.len(), 2);
+    assert_eq!(told.notes.len(), 3);
     assert_eq!(told.edits.len(), 1);
-    assert_eq!(told.suggested.as_deref(), Some("A first line\nsecond line\nthird\n"));
+    assert_eq!(told.suggested.as_deref(), Some("first line of two\n\nsecond line\n\nthird\n"));
 }
 
 #[gpui::test]

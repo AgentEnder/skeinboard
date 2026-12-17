@@ -185,7 +185,7 @@ enum Holder {
     Config,
     Say,
     Filter,
-    /// The draft being read, whose editor is no box of the board's.
+    /// A block of the draft being read.
     Draft,
     /// The Slack draft, which holds links as well as text.
     Compose,
@@ -211,7 +211,8 @@ impl BoardView {
             return Some(if composer.linking.is_some() { Holder::Link } else { Holder::Compose });
         }
         if let Some(reading) = self.reading_now() {
-            return Some(if reading.writing.is_some() { Holder::Note } else { Holder::Draft });
+            let edits = reading.editing.is_some().then_some(Holder::Draft);
+            return if reading.writing.is_some() { Some(Holder::Note) } else { edits };
         }
         if self.reviewing.is_some() {
             return Some(Holder::Review);
@@ -258,14 +259,18 @@ impl BoardView {
             Holder::Config => self.configuring.as_mut()?.editing.as_mut().map(|(_, field)| field),
             Holder::Say => Some(&mut self.inbox_say),
             Holder::Filter => Some(&mut self.filter_draft),
-            Holder::Draft | Holder::Compose => None,
+            Holder::Draft => self.reading_mut()?.editing.as_mut().map(|editing| &mut editing.draft),
+            Holder::Compose => None,
             Holder::Link => self.composing.as_mut().and_then(|composer| composer.linking.as_mut()),
         }
     }
 
     fn fields(&mut self) -> impl Iterator<Item = &mut Field> {
         let asked = self.asks.iter_mut().flat_map(|asking| asking.typed.iter_mut());
-        let notes = self.drafts.iter_mut().filter_map(|draft| draft.writing.as_mut().map(|writing| &mut writing.draft));
+        let notes = self.drafts.iter_mut().flat_map(|draft| {
+            let writing = draft.writing.as_mut().map(|writing| &mut writing.draft);
+            writing.into_iter().chain(draft.editing.as_mut().map(|editing| &mut editing.draft))
+        });
         asked
             .chain(notes)
             .chain(self.launching.as_mut().map(|(_, field)| field))
@@ -302,9 +307,7 @@ impl BoardView {
         let before = self.fielded;
         let board =
             self.focus.is_focused(window) || self.sheet_focus.is_focused(window) || window.focused(cx).is_none();
-        let draft = self.tend_draft(window, cx);
         let held = match holder {
-            Some(Holder::Draft) => draft,
             Some(Holder::Compose) => self.composing.as_mut().and_then(|composer| {
                 composer.draft.wake(window, cx);
                 composer.draft.id().zip(composer.draft.focus_handle(cx))
