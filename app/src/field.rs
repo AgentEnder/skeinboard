@@ -204,13 +204,14 @@ impl BoardView {
         if self.launching.is_some() && self.detail_tab.is_some() {
             return launch;
         }
-        if self.detail_tab.is_some() {
+        let reading = self.reading_now().filter(|_| self.draft_has_keys());
+        if self.detail_tab.is_some() && reading.is_none() {
             return None;
         }
         if let Some(composer) = &self.composing {
             return Some(if composer.linking.is_some() { Holder::Link } else { Holder::Compose });
         }
-        if let Some(reading) = self.reading_now() {
+        if let Some(reading) = reading {
             let edits = reading.editing.is_some().then_some(Holder::Draft);
             return if reading.writing.is_some() { Some(Holder::Note) } else { edits };
         }

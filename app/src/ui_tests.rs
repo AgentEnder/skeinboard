@@ -1622,6 +1622,44 @@ fn focusing_an_agent_opens_its_tab_and_typing_reaches_only_its_terminal(cx: &mut
 }
 
 #[gpui::test]
+fn a_draft_beside_a_terminal_tab_shares_the_keyboard_with_it(cx: &mut TestAppContext) {
+    use skbd_ops::preview;
+    let store = Fixture::new("draft-tab");
+    three_agents(&store);
+    let (view, cx) = open(cx);
+    let lead = seed(&view, cx, "lead", Some("working"));
+    let source = store.dir.join("body.md");
+    std::fs::write(&source, "first line\n").unwrap();
+    store.run(|ops| preview::ask(ops, &source, Some("PR body"), None));
+    view.update(cx, |v, cx| v.reload(cx));
+    cx.run_until_parked();
+    view.update(cx, |v, _| v.drafts[0].preview.task = Some("t-o-r-1".into()));
+    view.update(cx, |v, cx| v.open_terminal("t-o-r-1", "term-lead", cx));
+    cx.run_until_parked();
+
+    // The tab has the keyboard until the draft is pressed, and keeps showing after.
+    cx.simulate_input("ls");
+    assert_eq!(typed(&lead), b"ls");
+    click(cx, "draft-note-0");
+    cx.run_until_parked();
+    cx.simulate_input("why?");
+    cx.simulate_keystrokes("cmd-enter");
+    cx.run_until_parked();
+    assert_eq!(typed(&lead), b"ls", "the note is not typed at the agent");
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.drafts[0].notes[0].text, "why?");
+        assert_eq!(v.detail_tab.as_deref(), Some("term-lead"));
+    });
+
+    // Escape puts the draft away, and the terminal has the keyboard again.
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    cx.simulate_input("x");
+    assert_eq!(typed(&lead), b"lsx");
+    view.read_with(cx, |v, _| assert!(v.reading.is_none() && v.detail_tab.is_some()));
+}
+
+#[gpui::test]
 fn keys_move_between_the_tabs_of_the_details(cx: &mut TestAppContext) {
     let store = Fixture::new("tab-keys");
     three_agents(&store);
@@ -2010,18 +2048,61 @@ fn a_draft_of_the_task_that_is_open_shows_beside_it(cx: &mut TestAppContext) {
     cx.run_until_parked();
     view.read_with(cx, |v, _| assert!(v.reading.is_none() && v.detail.as_deref() == Some(task.as_str())));
 
-    // Asked for from the header, it comes back beside the details. With no task open it has the window.
-    view.update(cx, |v, cx| v.open_draft(&asked.id, cx));
+    // Asked for from the header with nothing open, it opens its task's details beside it.
+    view.update(cx, |v, cx| {
+        v.close_detail();
+        cx.notify();
+    });
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert!(v.detail.is_some()));
+    click(cx, "drafts");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(v.detail.as_deref() == Some(task.as_str()) && v.draft_beside()));
     assert!(bounds(cx, "draft-shade").origin.x > px(200.));
+
+    // Closing the task puts its draft away, so it is never left over the board.
+    view.update(cx, |v, cx| {
+        v.close_detail();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(v.reading.is_none()));
+
+    // With the inbox open it is the task's thread that has the left half.
+    click(cx, "inbox");
     view.update(cx, |v, cx| {
         v.reading = None;
-        v.close_detail();
+        v.inbox_at = None;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    click(cx, "drafts");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert!(v.inbox && v.detail.is_none() && v.draft_beside());
+        assert_eq!(v.inbox_at.as_deref(), Some(task.as_str()));
+    });
+    assert!(bounds(cx, "draft-shade").origin.x > px(200.));
+
+    // A press on the reply box types there, and a press on the draft takes the keys back.
+    click(cx, "thread-say");
+    cx.run_until_parked();
+    cx.simulate_input("soon");
+    view.read_with(cx, |v, _| assert_eq!(v.inbox_say.text(), "soon"));
+    click(cx, "draft-note-0");
+    cx.run_until_parked();
+    cx.simulate_input("why?");
+    cx.simulate_keystrokes("cmd-enter");
+    view.read_with(cx, |v, _| {
+        assert_eq!((v.inbox_say.text(), v.drafts[0].notes[0].text.as_str()), ("soon", "why?"));
+    });
+
+    // A draft from no task on the board floats in the middle of the window.
+    view.update(cx, |v, cx| {
+        v.toggle_inbox(cx);
+        v.drafts[0].preview.task = None;
         v.open_draft(&asked.id, cx);
     });
     cx.run_until_parked();
-    // Alone it floats in the middle of the window.
     let (draft, window) = (bounds(cx, "draft-box"), cx.update(|window, _| window.viewport_size()));
     assert!((draft.center().x - window.width / 2.).abs() < px(2.));
 }

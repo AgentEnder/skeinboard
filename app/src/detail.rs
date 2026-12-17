@@ -130,6 +130,7 @@ impl BoardView {
             self.terminals.update(cx, |pane, cx| pane.hide(cx));
         }
         self.detail_tab = tab;
+        self.drafting = false;
         self.refocus = true;
         cx.notify();
     }
@@ -1000,6 +1001,7 @@ impl BoardView {
                 .px(px(10.))
                 .bg(gpui::rgba(0x04060cbd))
                 .occlude()
+                .capture_any_mouse_down(cx.listener(|view, _, _, cx| view.press_draft(false, cx)))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.close_detail();
                     cx.notify();

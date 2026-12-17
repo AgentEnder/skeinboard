@@ -441,7 +441,7 @@ The header has the **+ new task** and **review a pr** buttons, the search box, t
 
 While an agent waits on an answer from you, the header shows **? 1 question**. [Agents](./agents.md#an-agent-asks-you-a-question) covers the form it opens.
 
-While an agent waits on your read of a draft, the header shows **✎ 1 draft to read**. [Agents](./agents.md#an-agent-shows-you-a-draft) covers the window it opens. When the draft's task has its details, its terminal or its thread open, the draft takes the right half of the window and the task keeps the left, so you can read what the agent said beside what it wrote. A draft opens beside its task by itself once, and escape puts it away. Drag the seam between the two to give either more room.
+While an agent waits on your read of a draft, the header shows **✎ 1 draft to read**. [Agents](./agents.md#an-agent-shows-you-a-draft) covers the window it opens. The draft takes the right half of the window and its task keeps the left, so you can read what the agent said beside what it wrote. With the inbox open, the left half is the task's thread. Otherwise it is the task's details, whose tabs show its agents' terminals. A draft from no task on the board has a window of its own. A draft opens by itself once when its task is open, and escape puts it away. Closing the task puts it away too. Press either half to type there. Drag the seam between the two to give either more room.
 
 Six things appear in the header only when they apply.
 

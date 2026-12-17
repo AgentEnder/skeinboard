@@ -143,6 +143,10 @@ struct BoardView {
     drafts_shown: std::collections::HashSet<String>,
     /// The draft that is open.
     reading: Option<String>,
+    /// The draft was pressed last, so it has the keyboard over the task beside it.
+    drafting: bool,
+    /// Whether the draft had the keyboard in the last frame.
+    draft_held: bool,
     /// Tasks whose agent finished at the last load, waiting to be refetched.
     handed_back: Vec<String>,
     /// When this build was written, and whether the file has been replaced since.
@@ -375,6 +379,8 @@ impl BoardView {
             drafts_read: false,
             drafts_shown: Default::default(),
             reading: None,
+            drafting: false,
+            draft_held: false,
             notices: !settings.is("notices", "off"),
             handed_back: Vec::new(),
             built: built_at(),
@@ -1708,7 +1714,7 @@ impl BoardView {
             self.refocus |= self.launching.is_none();
             return;
         }
-        if self.detail_tab.is_some() {
+        if self.detail_tab.is_some() && !self.draft_has_keys() {
             if event.keystroke.modifiers.platform && event.keystroke.key == "j" {
                 self.close_detail();
                 cx.notify();
@@ -1728,7 +1734,7 @@ impl BoardView {
         if self.composing.is_some() {
             return self.compose_key(event, window, cx);
         }
-        if self.reading.is_some() {
+        if self.draft_has_keys() {
             return self.prose_key(event, window, cx);
         }
         if self.reviewing.is_some() {
@@ -2981,6 +2987,7 @@ impl Render for BoardView {
             self.detail_tab = None;
             self.refocus = true;
         }
+        self.tend_draft();
         self.tend_menus(window, cx);
         self.tend_toast(window, cx);
         self.tend_help(window, cx);
@@ -2988,7 +2995,10 @@ impl Render for BoardView {
         self.tend_sliders(cx);
         self.tend_fields(window, cx);
         if std::mem::take(&mut self.refocus) {
-            let on_terminal = self.tab_terminal(cx).is_some() && self.answering.is_none() && self.launching.is_none();
+            let on_terminal = self.tab_terminal(cx).is_some()
+                && self.answering.is_none()
+                && self.launching.is_none()
+                && !self.draft_has_keys();
             let to = if !self.sheets.is_empty() {
                 self.sheet_focus.clone()
             } else if on_terminal {

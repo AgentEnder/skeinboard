@@ -316,13 +316,48 @@ impl BoardView {
     /// so what the agent said can be read with it.
     pub fn draft_beside(&self) -> bool {
         let task = self.reading_now().and_then(|reading| reading.preview.task.as_deref());
-        task.is_some() && task == self.task_open()
+        task.is_some_and(|task| self.task_open() == Some(task) && self.shown_task(task).is_some())
+    }
+
+    /// Whether keys go to the draft. Beside its task, a terminal or a reply being typed
+    /// there keeps them until the draft is pressed.
+    pub fn draft_has_keys(&self) -> bool {
+        let replying = self.detail.is_none() && self.inbox && self.inbox_typing;
+        let elsewhere = self.detail_tab.is_some() || replying;
+        self.reading_now().is_some() && (self.drafting || !elsewhere || !self.draft_beside())
+    }
+
+    /// A press landed in the draft, or in the task beside it, and takes the keyboard there.
+    pub fn press_draft(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on {
+            self.answering = None;
+        }
+        self.drafting = on;
+        cx.notify();
+    }
+
+    /// Put away a draft whose task is no longer the one that is open. It never floats
+    /// over another task, and only a draft with no task on the board stands alone.
+    fn drop_stray_draft(&mut self) {
+        let task = self.reading_now().and_then(|reading| reading.preview.task.as_deref());
+        if task.is_some_and(|task| self.task_open() != Some(task) && self.shown_task(task).is_some()) {
+            self.reading = None;
+        }
+    }
+
+    /// Before each frame: drop a stray draft, and move the keyboard when it changed sides.
+    pub fn tend_draft(&mut self) {
+        self.drop_stray_draft();
+        self.drafting &= self.reading.is_some();
+        let has = self.draft_has_keys();
+        self.refocus |= std::mem::replace(&mut self.draft_held, has) != has;
     }
 
     /// Open the draft that waits on the open task, beside it. Opening the task
     /// always does. A draft that arrives while its task is open does so `once`,
     /// so one put away with escape stays away.
     pub fn show_draft_beside(&mut self, once: bool) {
+        self.drop_stray_draft();
         if self.reading.is_some() {
             return;
         }
@@ -373,15 +408,23 @@ impl BoardView {
         self.show_draft_beside(true);
     }
 
+    /// Open a draft beside its task: the task's thread when the inbox is open, and its
+    /// details otherwise. A draft with no task on the board floats alone.
     pub fn open_draft(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(draft) = self.drafts.iter().find(|draft| draft.preview.id == id) {
-            // A draft of the task that is open stays beside it.
-            if draft.preview.task.as_deref().is_none_or(|task| Some(task) != self.task_open()) {
-                self.close_overlays();
+        let Some(draft) = self.drafts.iter().find(|draft| draft.preview.id == id) else { return };
+        let task = draft.preview.task.clone().filter(|task| self.shown_task(task).is_some());
+        if task.is_none() || task.as_deref() != self.task_open() {
+            self.close_overlays();
+            match &task {
+                Some(task) if self.inbox => self.open_thread(task, cx),
+                Some(task) => self.open_detail(task, cx),
+                None => {}
             }
-            self.reading = Some(id.to_string());
-            self.audio.play("press");
         }
+        self.reading = Some(id.to_string());
+        self.drafts_shown.insert(id.to_string());
+        self.drafting = true;
+        self.audio.play("press");
         cx.notify();
     }
 
@@ -549,7 +592,9 @@ impl BoardView {
         }
         let text = self.draft_text(reading, cx);
         let verdict = self.verdict_now();
-        let hint = if reading.writing.is_some() {
+        let hint = if !self.draft_has_keys() {
+            "press here to give the draft the keyboard".to_string()
+        } else if reading.writing.is_some() {
             "\u{2318}\u{21b5} keep the note  \u{00b7}  esc drops it".to_string()
         } else if reading.editing.is_some() {
             "\u{2318}\u{21b5} keep the edit  \u{00b7}  esc drops it".to_string()
@@ -665,6 +710,7 @@ impl BoardView {
                 // Over a task's details the backdrop is darkened on that half, so it is on this one too.
                 .when(over_details, |shade| shade.bg(gpui::rgba(0x04060cbd)))
                 .occlude()
+                .capture_any_mouse_down(cx.listener(|view, _, _, cx| view.press_draft(true, cx)))
                 .on_click(cx.listener(move |view, _, _, cx| close(view, cx)))
                 // The kit's handle on the seam drags the split between the task and its draft.
                 .on_drag_move(cx.listener(|view, moved: &gpui::DragMoveEvent<Seam>, window, cx| {

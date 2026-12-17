@@ -1012,6 +1012,7 @@ impl BoardView {
         };
         div()
             .debug_selector(|| "inbox-view".to_string())
+            .capture_any_mouse_down(cx.listener(|view, _, _, cx| view.press_draft(false, cx)))
             .flex()
             .flex_1()
             .min_h(px(0.))
