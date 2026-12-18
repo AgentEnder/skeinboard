@@ -29,7 +29,7 @@ impl BoardView {
         }
         let kinds = skbd_agents::agents::names();
         // The second opinion is most often another kind of agent than the first.
-        let lead = self.task(id).and_then(|t| t.herdr()).and_then(|h| h.kind.clone());
+        let lead = self.shown_task(id).and_then(|t| t.herdr()).and_then(|h| h.kind.clone());
         let kind = kinds.iter().position(|kind| Some(kind) != lead.as_ref()).unwrap_or(0);
         self.fresh = true;
         self.adding = Some(Adding { kinds, kind, role: String::new(), naming: true });
@@ -101,7 +101,7 @@ impl BoardView {
         let (id, draft) = self.launching.as_ref()?;
         let lines = draft.lines("launch");
         let p = self.palette;
-        let task = self.task(id);
+        let task = self.shown_task(id);
         let live = !self.fresh && task.is_some_and(|t| t.herdr().is_some_and(|h| h.status.is_some()));
         let gone = !self.fresh && !live && task.is_some_and(crate::menu::resumable);
         let title = task.map(|t| t.title.clone()).unwrap_or_default();

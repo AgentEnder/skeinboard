@@ -916,6 +916,9 @@ pub enum Spawned {
 pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
     let mut task = ops.must_read_task_id(Some(&args.id))?;
     let id = task.id.clone();
+    if !args.dry_run {
+        crate::edit::reopen(ops, &mut task)?;
+    }
     if args.resume {
         match resume_agent(ops, &mut task, args) {
             Err(Error::Mux(mux::Error::NoSession { .. })) => {
@@ -1306,12 +1309,7 @@ pub fn review(ops: &Ops, url: &str, order: usize, args: &Review) -> Result<Revie
         });
     }
     let mut task = task_for(ops, url)?;
-    // The board shows no finished task, so the review would wait on it unseen.
-    if store::is_terminal(&task.front.status) {
-        let was = std::mem::replace(&mut task.front.status, "triaged".to_string());
-        ops.save(&mut task)?;
-        ops.did(format!("{} reopened for a review, was {was}", task.id));
-    }
+    crate::edit::reopen(ops, &mut task)?;
     // Queued, the board opens the tab when fewer than three reviews are working.
     if args.queue {
         task.front.request = Some(Request {

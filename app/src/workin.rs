@@ -75,13 +75,13 @@ impl BoardView {
     /// Whether "work it" on this task asks for its repos first. It does when
     /// the work is about to start for the first time.
     pub fn asks_repos(&self, id: &str) -> bool {
-        let Some(t) = self.task(id) else { return false };
+        let Some(t) = self.shown_task(id) else { return false };
         let fresh = t.worktree.is_none() && t.herdr().is_none() && !menu::resumable(t);
         self.can_spawn && fresh && matches!(t.job.as_str(), "issue" | "ticket")
     }
 
     pub fn open_work_in(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(t) = self.task(id) else { return };
+        let Some(t) = self.shown_task(id) else { return };
         let own = own_repo(t);
         // A ticket names no repo, so the usual one is offered.
         let usual = self.board.default_repo.clone().filter(|repo| self.board.repos.contains(repo));

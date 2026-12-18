@@ -543,11 +543,26 @@ pub struct Requested {
 ///
 /// The board does not run the action itself. A click records the ask here,
 /// and a drainer the user started acts on it.
+/// Put a finished task back on the board, for work that was just asked of it.
+///
+/// The board shows no finished task and starts nothing queued on one, and a
+/// sweep closes its agent. The next scan sets the status from the task's PRs.
+pub(crate) fn reopen(ops: &Ops, task: &mut Task) -> Result<()> {
+    if !store::is_terminal(&task.front.status) {
+        return Ok(());
+    }
+    let was = std::mem::replace(&mut task.front.status, "triaged".to_string());
+    ops.save(task)?;
+    ops.did(format!("{} reopened, was {was}", task.id));
+    Ok(())
+}
+
 pub fn request(ops: &Ops, id: &str, action: &str, by: &str) -> Result<Requested> {
     if !QUEUED.contains(&action) {
         bail!("request needs an action — one of {}", QUEUED.join(", "));
     }
     let mut task = ops.must_read(Some(id))?;
+    reopen(ops, &mut task)?;
     task.front.request = Some(Request {
         action: action.to_string(),
         at: Some(store::now()),

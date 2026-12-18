@@ -1953,6 +1953,33 @@ fn a_task_is_renamed_from_its_menu_and_takes_its_issues_title_back_when_emptied(
 }
 
 #[gpui::test]
+fn an_agent_asked_for_on_a_finished_task_puts_the_task_back_on_the_board(cx: &mut TestAppContext) {
+    let store = Fixture::new("done-agent");
+    store.set("t-o-r-1", "dismissed", None);
+    store.set("t-o-r-2", "dismissed", None);
+    let (view, cx) = open(cx);
+    let back = |cx: &mut VisualTestContext, id: &str| {
+        cx.run_until_parked();
+        view.update(cx, |v, cx| v.reload(cx));
+        cx.run_until_parked();
+        view.read_with(cx, |v, _| v.task(id).is_some())
+    };
+
+    // With no agents to start, the work is queued, and the board shows what waits.
+    view.update(cx, |v, cx| v.run_menu("t-o-r-1", crate::menu::Action::Work, cx));
+    assert!(back(cx, "t-o-r-1"));
+    assert_eq!(store.status("t-o-r-1"), "triaged");
+
+    // A resume is heard from the details of a task in the done drawer.
+    view.update(cx, |v, cx| {
+        v.can_spawn = true;
+        v.run_menu("t-o-r-2", crate::menu::Action::Resume, cx);
+        assert!(v.starting.contains_key("t-o-r-2"), "the press starts the agent");
+    });
+    assert!(back(cx, "t-o-r-2"));
+}
+
+#[gpui::test]
 fn keys_move_between_the_tabs_of_the_details(cx: &mut TestAppContext) {
     let store = Fixture::new("tab-keys");
     three_agents(&store);

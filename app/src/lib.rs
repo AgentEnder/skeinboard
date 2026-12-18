@@ -1490,7 +1490,7 @@ impl BoardView {
         beside: Option<(String, Option<String>)>,
         cx: &mut Context<Self>,
     ) {
-        let Some(t) = self.task(id) else { return };
+        let Some(t) = self.shown_task(id) else { return };
         let id = t.id.clone();
         let live = !fresh && t.herdr().is_some_and(|h| h.status.is_some());
         if !self.can_spawn {
@@ -1645,7 +1645,7 @@ impl BoardView {
         let id = id.to_string();
         let token = self.linear_token.clone();
         let task = id.clone();
-        let worktree = self.task(&id).and_then(|t| t.worktree.clone());
+        let worktree = self.shown_task(&id).and_then(|t| t.worktree.clone());
         self.act_on(&task, "refetch", format!("refetched {id}"), cx, move || {
             // A refetch reads the task's worktree again too, and not what was remembered of it.
             if let Some(dir) = &worktree {

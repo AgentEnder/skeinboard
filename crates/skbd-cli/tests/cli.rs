@@ -1389,6 +1389,10 @@ fn an_idle_agent_is_closed_and_comes_back_in_its_session() {
     assert!(back.out.contains(&format!("{id} resumed claude session {sid}")), "and says so");
     assert_eq!(s.show(id)["agents"][0]["mux"]["paneId"], "w1:p9", "the task follows the new tab");
     assert_eq!(s.show(id)["status"], "triaged", "and keeps its status");
+    s.work(&["set", id, "dismissed"]);
+    assert_eq!(s.show(id)["status"], "dismissed");
+    in_pane(&[], &["spawn", id, "--resume"]);
+    assert_eq!(s.show(id)["status"], "triaged", "resuming a finished task's agent puts the task back on the board");
 
     s.work(&["new", "https://github.com/nrwl/nx/issues/41011", "--title", "tab 11"]);
     let fresh = in_pane(&[], &["spawn", "t-nrwl-nx-41011", "--resume", "--dry-run"]).out;
