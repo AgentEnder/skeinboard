@@ -1306,6 +1306,12 @@ pub fn review(ops: &Ops, url: &str, order: usize, args: &Review) -> Result<Revie
         });
     }
     let mut task = task_for(ops, url)?;
+    // The board shows no finished task, so the review would wait on it unseen.
+    if store::is_terminal(&task.front.status) {
+        let was = std::mem::replace(&mut task.front.status, "triaged".to_string());
+        ops.save(&mut task)?;
+        ops.did(format!("{} reopened for a review, was {was}", task.id));
+    }
     // Queued, the board opens the tab when fewer than three reviews are working.
     if args.queue {
         task.front.request = Some(Request {

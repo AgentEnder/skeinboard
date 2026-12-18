@@ -11,7 +11,7 @@ Press `R`, or the **review a pr** button in the header. **Board > Review a Pull 
 1. Paste one GitHub PR link per line. An `owner/repo#N` ref works too. The box starts with any PR links on the clipboard.
 2. Press `cmd-enter`, or **review**, to queue them. `esc` cancels.
 
-For each link the board finds the task that holds the PR, or makes one, and queues a review on it. A task made from a bare link reads its PR from GitHub first, so the card has a title, an author and a CI state from the start.
+For each link the board finds the task that holds the PR, or makes one, and queues a review on it. A task you finished or dismissed comes back to the board. A task made from a bare link reads its PR from GitHub first, so the card has a title, an author and a CI state from the start.
 
 A card that already holds somebody else's open PR has a **review pr** button, which starts the review straight away. The card shows `⧖ review queued 2/4` while a review waits its turn, with its place among the reviews waiting, and **cancel review** takes it out of the queue.
 

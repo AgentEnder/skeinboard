@@ -872,6 +872,13 @@ fn a_review_makes_a_task_for_each_link() {
     assert_eq!(s.show("t-nrwl-nx-40002")["status"], "triaged", "and the task is not claimed yet");
     s.work(&["request", "t-nrwl-nx-40002", "--clear"]);
     assert_eq!(s.show("t-nrwl-nx-40002")["request"], Value::Null, "a queued review can be taken back");
+
+    s.work(&["set", "t-nrwl-nx-40002", "dismissed"]);
+    assert_eq!(s.work(&["review", pr, "--queue"]).code, 0);
+    let back = s.show("t-nrwl-nx-40002");
+    assert_eq!(back["status"], "triaged", "a review asked of a finished task puts it back on the board");
+    assert_eq!(back["request"]["action"], "review", "with the review queued on it");
+    assert_eq!(count(&s), before + 2, "and no second task for the pr");
 }
 
 /// Run git in a throwaway repo, with nothing read from the machine's settings.
