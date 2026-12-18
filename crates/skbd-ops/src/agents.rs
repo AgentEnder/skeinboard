@@ -254,6 +254,13 @@ fn rebase_prs(front: &Front) -> Vec<String> {
     front.open_prs().filter(|r| !r.read_only).map(|r| strip_github(&r.r#ref).to_string()).collect()
 }
 
+/// The PRs a restack of this task covers: each open one that sits on another open PR and takes a push.
+fn stacked_prs(ops: &Ops, front: &Front) -> Vec<String> {
+    let stack = ops.stack();
+    let stacked = front.open_prs().filter(|r| !r.read_only && stack.base_of.contains_key(&r.r#ref));
+    stacked.map(|r| strip_github(&r.r#ref).to_string()).collect()
+}
+
 fn where_of(ops: &Ops, block: &MuxBlock) -> Result<String> {
     Ok(ops.mux.where_(block)?)
 }
@@ -954,7 +961,7 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
             action,
             &Ask {
                 id: &id,
-                prs: &rebase_prs(front),
+                prs: &if action == "restack" { stacked_prs(ops, front) } else { rebase_prs(front) },
                 front: Some(front),
                 url,
                 say: filled(&args.say).unwrap_or_default(),

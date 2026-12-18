@@ -105,6 +105,32 @@ pub fn owed(t: &Task, step: &str) -> bool {
     t.next.as_deref() == Some(step) && !working
 }
 
+/// What to do about a task that is to be told to restack.
+#[derive(Debug, PartialEq)]
+pub enum Restack {
+    /// Tell its agent now.
+    Go,
+    /// Its agent is busy, or the board owes it another step first.
+    Wait,
+    /// There is nothing left to restack, or it is not the board's to move.
+    Drop,
+}
+
+/// Whether `t` can be told to restack on the task `under` it, which pushed.
+pub fn restack_of(t: Option<&Task>, under: &str) -> Restack {
+    let Some(t) = t else { return Restack::Drop };
+    let on_it = t.stack.as_ref().is_some_and(|stack| stack.on.iter().any(|link| link.id == under));
+    let takes_a_push = t.prs.iter().any(|r| r.is_open() && !r.theirs && !r.read_only);
+    if !on_it || !takes_a_push || t.held || t.lane == "done" {
+        return Restack::Drop;
+    }
+    let busy = t.agents.iter().any(|a| matches!(a.status.as_deref(), Some("working" | "blocked")));
+    if busy || crate::derive::moving(t) || t.request.is_some() || t.next.is_some() {
+        return Restack::Wait;
+    }
+    Restack::Go
+}
+
 /// An agent for `id` on one job.
 fn job(id: &str, action: &str) -> Spawn {
     Spawn { id: id.to_string(), action: Some(action.to_string()), ..Spawn::default() }
@@ -122,6 +148,57 @@ impl BoardView {
         }
         let (waiting, working) = &self.review_queue;
         wait_of(waiting.iter().position(|id| *id == t.id), waiting.len(), *working, self.can_spawn)
+    }
+
+    /// Keep each PR's last commit from when an agent took its task up, which
+    /// is what a push is measured against once the agent lets go.
+    pub(crate) fn note_runs(&mut self) {
+        let lanes = crate::model::COLUMNS.iter().chain(&["done"]);
+        let tasks: Vec<&Task> = lanes.flat_map(|lane| self.board.lane(lane)).collect();
+        self.ran.retain(|id, _| tasks.iter().any(|t| t.id == *id));
+        for t in tasks.into_iter().filter(|t| crate::derive::moving(t)) {
+            self.ran.entry(t.id.clone()).or_insert_with(|| crate::derive::tips(t));
+        }
+    }
+
+    /// An agent has let go of `id` and its PRs have been read again. If it
+    /// pushed, the tasks stacked on it are to be told. The `work.restack`
+    /// setting turns it off.
+    pub(crate) fn note_push(&mut self, id: &str) {
+        let Some(t) = self.task(id) else { return };
+        if crate::derive::moving(t) {
+            return;
+        }
+        let Some(before) = self.ran.remove(id) else { return };
+        let Some(t) = self.task(id) else { return };
+        if !crate::derive::pushed(&before, t) || skbd_config::config::text("work.restack").as_deref() != Some("on") {
+            return;
+        }
+        let above: Vec<String> = t.stack.iter().flat_map(|stack| &stack.under).map(|link| link.id.clone()).collect();
+        for child in above {
+            self.restacks.insert(child, id.to_string());
+        }
+    }
+
+    /// Tell each task that waits for it to restack, once its agent is free.
+    fn drain_restacks(&mut self, cx: &mut Context<Self>) {
+        if !self.can_spawn {
+            return;
+        }
+        for (id, under) in self.restacks.clone() {
+            if self.starting.contains_key(&id) {
+                continue;
+            }
+            let verdict = restack_of(self.task(&id), &under);
+            if verdict == Restack::Wait {
+                continue;
+            }
+            self.restacks.remove(&id);
+            if verdict == Restack::Go {
+                cli::log("action", &format!("{under} was pushed, so {id} on top of it is told to restack"));
+                self.spawn_agent_told(&id, "restack", None, false, cx);
+            }
+        }
     }
 
     /// Send each task whose review asked for changes back to its agent to fix
@@ -150,7 +227,6 @@ impl BoardView {
                     })
                     .await;
                 this.update(cx, |view, cx| {
-                    view.starting.remove(&id);
                     match outcome {
                         Ok(_) => cli::log("action", &format!("fixing what the review of {id} found")),
                         Err(err) => {
@@ -160,7 +236,7 @@ impl BoardView {
                             view.say(first_line(&text), cx);
                         }
                     }
-                    view.reload(cx);
+                    view.settle(&id, cx);
                 })
                 .ok();
             })
@@ -194,7 +270,6 @@ impl BoardView {
                     .spawn(async move { cli::run(|ops| agents::spawn(ops, &job(&target, "work"))) })
                     .await;
                 this.update(cx, |view, cx| {
-                    view.starting.remove(&id);
                     match outcome {
                         Ok(_) => cli::log("action", &format!("fixing CI on {id}, which a sweep found failing")),
                         Err(err) => {
@@ -205,7 +280,7 @@ impl BoardView {
                             view.say(first_line(&text), cx);
                         }
                     }
-                    view.reload(cx);
+                    view.settle(&id, cx);
                 })
                 .ok();
             })
@@ -226,6 +301,7 @@ impl BoardView {
         if !self.can_spawn {
             return;
         }
+        self.drain_restacks(cx);
         self.drain_fixes(cx);
         self.drain_ci(cx);
         let tasks = crate::model::COLUMNS.iter().flat_map(|lane| self.board.lane(lane));
@@ -251,7 +327,6 @@ impl BoardView {
                 })
                 .await;
             this.update(cx, |view, cx| {
-                view.starting.remove(&id);
                 match outcome {
                     Ok(_) => {
                         cli::log("action", &format!("reviewing {id}"));
@@ -264,7 +339,7 @@ impl BoardView {
                         view.say(first_line(&text), cx);
                     }
                 }
-                view.reload(cx);
+                view.settle(&id, cx);
             })
             .ok();
         })
@@ -414,6 +489,39 @@ impl BoardView {
 mod tests {
     use super::*;
     use crate::model::{Herdr, Request};
+
+    #[test]
+    fn a_task_is_told_to_restack_once_it_is_free_and_only_if_it_is_yours_to_move() {
+        use crate::model::{Ref, Stack, StackLink};
+        let pr =
+            |theirs: bool, read_only: bool| Ref { state: Some("open".into()), theirs, read_only, ..Ref::default() };
+        let on = |under: &str| {
+            Some(Stack { on: vec![StackLink { id: under.into(), ..StackLink::default() }], ..Stack::default() })
+        };
+        let top = Task {
+            stack: on("t-under"),
+            prs: vec![pr(false, false)],
+            status: Some("pr-open".into()),
+            ..Task::default()
+        };
+        assert_eq!(restack_of(Some(&top), "t-under"), Restack::Go);
+
+        let agent = |status: &str| vec![Herdr { status: Some(status.into()), ..Herdr::default() }];
+        assert_eq!(restack_of(Some(&Task { agents: agent("idle"), ..top.clone() }), "t-under"), Restack::Go);
+        assert_eq!(restack_of(Some(&Task { agents: agent("working"), ..top.clone() }), "t-under"), Restack::Wait);
+        assert_eq!(restack_of(Some(&Task { agents: agent("blocked"), ..top.clone() }), "t-under"), Restack::Wait);
+        assert_eq!(restack_of(Some(&Task { status: Some("running".into()), ..top.clone() }), "t-under"), Restack::Wait);
+        assert_eq!(restack_of(Some(&Task { next: Some("fix".into()), ..top.clone() }), "t-under"), Restack::Wait);
+
+        assert_eq!(restack_of(None, "t-under"), Restack::Drop);
+        assert_eq!(restack_of(Some(&top), "t-other"), Restack::Drop, "it no longer sits on the task that pushed");
+        assert_eq!(restack_of(Some(&Task { held: true, ..top.clone() }), "t-under"), Restack::Drop);
+        assert_eq!(restack_of(Some(&Task { lane: "done".into(), ..top.clone() }), "t-under"), Restack::Drop);
+        let theirs = Task { prs: vec![pr(true, false)], ..top.clone() };
+        assert_eq!(restack_of(Some(&theirs), "t-under"), Restack::Drop, "somebody else's branch is theirs to move");
+        let locked = Task { prs: vec![pr(false, true)], ..top.clone() };
+        assert_eq!(restack_of(Some(&locked), "t-under"), Restack::Drop);
+    }
 
     #[test]
     fn links_are_picked_out_of_whatever_was_pasted() {

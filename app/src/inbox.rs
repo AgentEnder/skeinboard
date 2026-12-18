@@ -873,7 +873,7 @@ impl BoardView {
                     .gap(px(8.));
                 // Once an agent has the feedback, the buttons have done their work.
                 let sent = t.agents.iter().any(|a| a.status.is_some() && a.action.as_deref() == Some("address"));
-                let starting = self.starting.get(&t.id).copied() == Some("address");
+                let starting = self.is_starting(&t.id, "address");
                 if sent && !starting {
                     let told = "\u{2713} its agent has the review feedback and is addressing it";
                     return row.child(div().text_size(px(11.)).text_color(p.ink_dim).child(told));

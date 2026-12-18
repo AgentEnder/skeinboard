@@ -160,6 +160,13 @@ pub const SETTINGS: &[Setting] = &[
         "whether the board starts \"fix CI\" by itself when a PR of yours has failing checks, once for each commit: on or off",
     ),
     setting(
+        "work.restack",
+        None,
+        Kind::Text,
+        Fallback::Text("on"),
+        "whether the board tells the tasks stacked on a task to restack when its agent finishes having pushed: on or off",
+    ),
+    setting(
         "work.secondReviewer",
         None,
         Kind::Text,

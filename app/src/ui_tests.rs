@@ -1065,6 +1065,77 @@ fn waiting_comments_show_in_the_details_and_can_be_set_aside(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_push_by_a_finished_agent_queues_the_tasks_stacked_on_it(cx: &mut TestAppContext) {
+    let _store = Fixture::new("restack");
+    let (view, cx) = open(cx);
+    fn task<'a>(v: &'a mut BoardView, id: &str) -> &'a mut crate::model::Task {
+        v.board.groups.values_mut().flatten().find(|t| t.id == id).unwrap()
+    }
+
+    // An agent takes the task up, and its PR's last commit is noted.
+    view.update(cx, |v, _| {
+        let running = task(v, "t-o-r-4");
+        running.status = Some("running".into());
+        running.prs[0].state = Some("open".into());
+        running.prs[0].last_commit_at = Some("2026-12-17T09:00:00Z".into());
+        v.note_runs();
+        assert!(v.ran.contains_key("t-o-r-4"));
+
+        // Still at work, it has handed nothing back.
+        v.note_push("t-o-r-4");
+        assert!(v.restacks.is_empty() && v.ran.contains_key("t-o-r-4"));
+    });
+
+    // It pushes and lets go. A task sits on this one, and one that has since left the board did too.
+    view.update(cx, |v, _| {
+        let link = |id: &str| crate::model::StackLink { id: id.into(), ..Default::default() };
+        let done = task(v, "t-o-r-4");
+        done.status = Some("pr-open".into());
+        done.prs[0].last_commit_at = Some("2026-12-17T10:00:00Z".into());
+        done.stack = Some(crate::model::Stack { under: vec![link("t-o-r-3"), link("t-gone")], ..Default::default() });
+        v.note_push("t-o-r-4");
+        assert_eq!(v.restacks.keys().collect::<Vec<_>>(), ["t-gone", "t-o-r-3"]);
+        assert!(!v.ran.contains_key("t-o-r-4"), "one push is told of once");
+    });
+
+    // With agents up, a task that cannot be restacked leaves the queue and starts nothing.
+    view.update(cx, |v, cx| {
+        v.can_spawn = true;
+        v.drain_reviews(cx);
+        assert!(v.restacks.is_empty() && v.starting.is_empty());
+    });
+}
+
+#[gpui::test]
+fn a_start_shows_as_under_way_until_the_board_has_what_it_did(cx: &mut TestAppContext) {
+    let store = Fixture::new("settle");
+    let (view, cx) = open(cx);
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let _watching = cx.update(|_, cx| {
+        let seen = seen.clone();
+        cx.observe(&view, move |view, cx| {
+            let v = view.read(cx);
+            let status = v.task("t-o-r-4").and_then(|t| t.status.clone());
+            seen.borrow_mut().push((v.starting.contains_key("t-o-r-4"), status));
+        })
+    });
+
+    // The record moves on while the agent is starting, as a start itself moves it.
+    view.update(cx, |v, cx| {
+        v.can_spawn = true;
+        v.spawn_agent("t-o-r-4", "address", cx);
+    });
+    store.set("t-o-r-4", "needs-input", None);
+    cx.run_until_parked();
+
+    let seen = seen.borrow();
+    assert_eq!(seen.first(), Some(&(true, Some("triaged".to_string()))), "the press shows at once");
+    assert_eq!(seen.last(), Some(&(false, Some("needs-input".to_string()))), "the start ends");
+    let idle_on_the_old_board = seen.iter().any(|(busy, status)| !busy && status.as_deref() == Some("triaged"));
+    assert!(!idle_on_the_old_board, "its button was free again before the board had the result: {seen:?}");
+}
+
+#[gpui::test]
 fn text_in_the_details_is_selected_by_a_drag_and_copied(cx: &mut TestAppContext) {
     let _store = Fixture::new("select");
     let (view, cx) = open(cx);

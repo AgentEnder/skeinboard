@@ -171,11 +171,28 @@ pub fn shorten(text: &str, t: &Task) -> String {
     out
 }
 
+/// A task an agent is on, or is about to be.
+pub fn moving(t: &Task) -> bool {
+    matches!(t.status.as_deref(), Some("running" | "queued"))
+}
+
+/// When each open PR of a task last took a commit, by the PR's label.
+pub type Tips = std::collections::HashMap<String, Option<String>>;
+
+pub fn tips(t: &Task) -> Tips {
+    t.prs.iter().filter(|r| r.is_open()).map(|r| (r.label.clone(), r.last_commit_at.clone())).collect()
+}
+
+/// Whether an open PR of the task has a last commit it did not have at
+/// `before`. A rebase and an amend count, because both move the branch.
+pub fn pushed(before: &Tips, t: &Task) -> bool {
+    tips(t).iter().any(|(pr, at)| at.is_some() && before.get(pr) != Some(at))
+}
+
 /// Tasks an agent has just let go of, which hold a PR the store may show as it
 /// was before the agent pushed. A task that now waits on you is left alone,
 /// because its agent stopped to ask and pushed nothing.
 pub fn handed_back<'a>(before: impl Iterator<Item = &'a Task>, after: impl Iterator<Item = &'a Task>) -> Vec<String> {
-    let moving = |t: &Task| matches!(t.status.as_deref(), Some("running" | "queued"));
     let asking = |t: &Task| matches!(t.status.as_deref(), Some("needs-input" | "failed"));
     let was: std::collections::HashSet<&str> = before.filter(|t| moving(t)).map(|t| t.id.as_str()).collect();
     after
@@ -275,6 +292,26 @@ mod tests {
         // Nothing below it stayed, so the view sits just under the nearest card above.
         assert_eq!(scroll_anchor(&before, 2, &ids("a b")), Some((2, false)));
         assert_eq!(scroll_anchor(&before, 0, &ids("x y")), None);
+    }
+
+    #[test]
+    fn a_push_is_a_last_commit_the_pr_did_not_have_when_the_agent_started() {
+        let pr = |label: &str, at: Option<&str>, state: &str| Ref {
+            label: label.into(),
+            last_commit_at: at.map(str::to_string),
+            state: Some(state.into()),
+            ..Ref::default()
+        };
+        let task = |prs: Vec<Ref>| Task { prs, ..Task::default() };
+        let before = tips(&task(vec![pr("o/r#1", Some("10:00"), "open"), pr("o/r#2", Some("09:00"), "merged")]));
+        assert!(!pushed(&before, &task(vec![pr("o/r#1", Some("10:00"), "open")])));
+        assert!(pushed(&before, &task(vec![pr("o/r#1", Some("10:30"), "draft")])), "a new commit, or a rebase");
+        assert!(pushed(&before, &task(vec![pr("o/r#3", Some("10:30"), "open")])), "a PR opened during the run");
+        assert!(!pushed(&before, &task(vec![pr("o/r#1", None, "open")])), "a PR nobody has read yet says nothing");
+        assert!(
+            !pushed(&before, &task(vec![pr("o/r#2", Some("11:00"), "merged")])),
+            "a merged PR has no stack to move"
+        );
     }
 
     #[test]

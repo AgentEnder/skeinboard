@@ -32,6 +32,7 @@ A setting with an environment variable takes its value from the variable when th
 | `prompts` | json | `{}` |  | Your own instructions added to the briefs agents get, by owner/repo (or "*") and then by job; `skbd prompt` edits it |
 | `work.reviewRounds` | number | `5` |  | How many reviews one reviewer gives a PR in a review loop, with a fix after each, before the loop stops and asks you; the count starts again when another agent takes the review over; 0 for no loop |
 | `work.fixCi` | text | `on` |  | Whether the board starts "fix CI" by itself when a PR of yours has failing checks, once for each commit: on or off |
+| `work.restack` | text | `on` |  | Whether the board tells the tasks stacked on a task to restack when its agent finishes having pushed: on or off |
 | `work.secondReviewer` | text | `auto` |  | Who reviews once more after a review loop passes: auto for the other installed agent (codex after claude), an agent's name, or off |
 | `herdr.bin` | text | `herdr` | `SKBD_HERDR_BIN` | The herdr program |
 | `herdr.space` | text | `skeinboard` | `SKBD_HERDR_SPACE` | The herdr workspace agents open in |

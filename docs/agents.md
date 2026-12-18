@@ -38,6 +38,8 @@ A job on an issue or a ticket also starts a review loop on the PR it opens. [Rev
 
 The board starts **fix CI** by itself when a sweep finds failing checks on an open PR of yours. It happens once for each commit, so a fix that leaves the checks red is not retried until the PR has a new commit. At most two of these agents work at a time. A task in a review loop, a task with a queued review, and a task whose agent is working or asking are left alone. Set `work.fixCi` to `off` in the settings window to stop it.
 
+The board tells stacked tasks to **restack** when the PR under them moves. When an agent lets go of a task, the board reads the task's PRs again. If a PR has a last commit it did not have when the agent started, each task stacked directly on that task is sent the `restack` job. Its agent moves the task's own branch onto the new tip and pushes, which tells the tasks stacked on it in turn. A task whose agent is working or asking is told once the agent is free. A held task, a finished task and a task whose stacked PR is somebody else's or takes no push are left alone. The board has to be open when the agent finishes, because it is the board that notices. Set `work.restack` to `off` in the settings window to stop it.
+
 The board also opens queued reviews and drives review loops. [Reviews](./reviews.md) covers both.
 
 ## Tell an agent something
@@ -333,6 +335,7 @@ Each job has an action name. The name is in the tooltip of the agent's chip on t
 | --------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | `work`    | the job the task calls for. See [Start an agent on a task](#start-an-agent-on-a-task)                     |                                                          |
 | `rebase`  | rebase the task's open PRs with plain git, restack a stack bottom first, and push with a lease            | an open PR whose branch you can push to                  |
+| `restack` | move the task's own stacked PRs onto the new tip of the PR under each, and push with a lease              | an open PR you can push to that sits on another open PR  |
 | `review`  | review one PR and record a verdict. See [Reviews](./reviews.md)                                           | an open PR                                               |
 | `address` | answer the review feedback on the task's own PRs, from GitHub and from its Linear tickets                 | an open PR of yours                                      |
 | `fix`     | fix what a review of the PR found                                                                         | a `changes-needed` verdict on an open PR you can push to |

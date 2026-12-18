@@ -98,6 +98,12 @@ pub fn job_label(job: &str) -> &'static str {
     }
 }
 
+/// Whether two actions are one job to the person pressing the button. With
+/// changes requested, `work` is "address review", the same thing `address` asks.
+pub fn same_job(t: &Task, one: &str, other: &str) -> bool {
+    one == other || (t.job == "review" && matches!((one, other), ("work", "address") | ("address", "work")))
+}
+
 /// Whether the task's job is offered as a button and in the menu. A PR with
 /// nothing named to do is only "look at it", which an agent already on the
 /// task makes pointless: focus it or tell it something.
@@ -369,6 +375,15 @@ mod tests {
         assert!(labels(&held, true).contains(&"take it back".to_string()));
         let active = Task { lane: "active".into(), ..Task::default() };
         assert!(!labels(&active, true).iter().any(|l| l == "work it" || l == "waiting on the community"));
+    }
+
+    #[test]
+    fn addressing_a_review_is_the_same_job_under_either_name() {
+        let asked = Task { job: "review".into(), ..Task::default() };
+        assert!(same_job(&asked, "address", "work") && same_job(&asked, "work", "address"));
+        assert!(!same_job(&asked, "address", "rebase"));
+        let red = Task { job: "ci".into(), ..Task::default() };
+        assert!(!same_job(&red, "address", "work") && same_job(&red, "work", "work"));
     }
 
     #[test]

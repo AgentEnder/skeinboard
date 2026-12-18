@@ -440,6 +440,61 @@ fn pr_task(id: &str, front: &Front, pr: &Ref) -> String {
     .concat()
 }
 
+/// The brief for moving a task's stacked PRs onto the new tip of the PR under each.
+///
+/// It moves the task's own branches and nothing else. The branch underneath
+/// is another task's, and the agent there has just pushed it.
+fn restack_brief(places: &Places, id: &str, prs: &[String]) -> String {
+    let repo = prs.first().and_then(|p| p.split('#').next()).unwrap_or_default();
+    let name = repo.split('/').nth(1).unwrap_or("undefined");
+    let list: Vec<String> =
+        prs.iter().map(|p| format!("- https://github.com/{}", p.replacen('#', "/pull/", 1))).collect();
+    let wt = join(&[&places.worktree_root, name, "pr-<number>"]);
+    let line = |text: &str| text.to_string();
+    [
+        format!("Task {id}: the pull request under each of these has new commits. Move each onto the new tip of its base and push."),
+        line(""),
+        list.join("\n"),
+        line(""),
+        line("Use plain git and gh for all of it. Do not run brain, /rebase-pr, /rebase-conflicting-prs, a babysit scan or a workflow. Do the work yourself in this session."),
+        line("Move only the branches of the pull requests listed. The branch under each belongs to another task and its agent. Do not rebase it, push it or move it onto the default branch."),
+        line(""),
+        line("## 1. Find the base and its old tip"),
+        line(""),
+        format!(r#"For each PR run "gh pr view <number> --repo {repo} --json number,headRefName,baseRefName,headRefOid". Its base is the head branch of the PR under it. The headRefOid is the old head used below."#),
+        line(r#"Run "git fetch origin <base> <head>"."#),
+        line(r#"A PR has nothing to move when "git merge-base --is-ancestor origin/<base> origin/<head>" exits 0."#),
+        line(r#"The old tip of the base is the commit this branch was cut from. "git merge-base --fork-point origin/<base> origin/<head>" finds it when the base was rewritten. If that prints nothing, use "git merge-base origin/<base> origin/<head>"."#),
+        line(r#"Check it with "git log --oneline <old tip>..origin/<head>", which must list the commits this PR adds and no others. If it lists commits of the PR underneath, the base was rewritten, and the old tip is the last of those commits."#),
+        line(""),
+        line("## 2. Rebase"),
+        line(""),
+        format!(r#"You are already in the task's worktree, on the branch of its pull request. Never switch branches in it. Any other listed branch gets a worktree of its own at {wt}, made with "git worktree add". Reuse one that exists and is clean. If a worktree holds uncommitted changes, stop and report it."#),
+        line(""),
+        line("    git rebase --onto origin/<base> <old tip>"),
+        line(""),
+        line("The old tip matters. Without it git replays the base commits a second time."),
+        line(""),
+        line(r#"Resolve each conflict by reading both sides and keeping what both meant. Never take one side whole without reading the other. If a hunk cannot be resolved with confidence, run "git rebase --abort", leave the branch as it was, and report the hunk."#),
+        line(""),
+        line("## 3. Check each branch before pushing"),
+        line(""),
+        line(r#"- "git range-diff <old tip>..<old head> origin/<base>..HEAD" shows every commit carried over. A missing commit means stop."#),
+        line("- Build and run the tests for the files a resolution touched."),
+        line(""),
+        line("## 4. Push"),
+        line(""),
+        line("    git push --force-with-lease=<branch>:<old head> origin <branch>"),
+        line(""),
+        line("Run the pushes yourself. A push that sits with no output is waiting for an SSH signing approval, so give it time. If a push is refused, list the exact commands left to run and stop. Push nothing but the listed branches."),
+        line(""),
+        line("## 5. Record it"),
+        line(""),
+        format!(r#"Record what moved and what you resolved with "skbd note {id} ...", then run "skbd set {id} pr-open". With nothing to move on any of them, say so in the note and stop there."#),
+    ]
+    .join("\n")
+}
+
 /// The brief for rebasing a task's stale PRs with plain git.
 ///
 /// GitHub reports a stacked PR as conflicting when it conflicts with the
@@ -943,6 +998,7 @@ pub const PROMPT_BRIEFS: &[(&str, &str)] = &[
     ("work", "\"work it\" on an issue, a ticket or a PR that needs a look"),
     ("ci", "\"fix CI\""),
     ("rebase", "a rebase"),
+    ("restack", "the PR under a stacked one has new commits"),
     ("address", "review feedback from a provider is to be answered"),
     ("review", "any review"),
     ("review-mine", "a review of your PR, which in a review loop is the agent's own work"),
@@ -953,8 +1009,20 @@ pub const PROMPT_BRIEFS: &[(&str, &str)] = &[
 ];
 
 /// The names in [`PROMPT_BRIEFS`], in its order.
-pub const PROMPT_KEYS: &[&str] =
-    &["all", "work", "ci", "rebase", "address", "review", "review-mine", "review-theirs", "fix", "start", "ask"];
+pub const PROMPT_KEYS: &[&str] = &[
+    "all",
+    "work",
+    "ci",
+    "rebase",
+    "restack",
+    "address",
+    "review",
+    "review-mine",
+    "review-theirs",
+    "fix",
+    "start",
+    "ask",
+];
 
 /// Which of a repo's instructions an action's brief takes, widest first.
 ///
@@ -1046,7 +1114,7 @@ pub fn verdict_of(front: &Front) -> Option<Verdict> {
 }
 
 /// The actions the board can start an agent on.
-pub const ACTIONS: &[&str] = &["work", "rebase", "review", "ask", "address", "fix", "start"];
+pub const ACTIONS: &[&str] = &["work", "rebase", "restack", "review", "ask", "address", "fix", "start"];
 
 /// Returns a ticket's saved comments, or `None` when nobody has read them.
 pub type CommentsOf<'a> = dyn Fn(&str) -> Option<TicketComments> + 'a;
@@ -1056,7 +1124,7 @@ pub type CommentsOf<'a> = dyn Fn(&str) -> Option<TicketComments> + 'a;
 pub struct Ask<'a> {
     /// The task's id.
     pub id: &'a str,
-    /// The `owner/repo#number` of each PR a rebase covers.
+    /// The `owner/repo#number` of each PR a rebase or a restack covers.
     pub prs: &'a [String],
     /// The task's record.
     pub front: Option<&'a Front>,
@@ -1120,6 +1188,15 @@ pub fn prompt_for_in(places: &Places, action: &str, ask: &Ask) -> Result<String>
             bail!("not a pull request ref: {bad}");
         }
         return Ok(rebase_brief(places, id, ask.prs));
+    }
+    if action == "restack" {
+        if ask.prs.is_empty() {
+            bail!("{id} has no open pull request stacked on another whose branch you can push to");
+        }
+        if let Some(bad) = ask.prs.iter().find(|p| !PR_REF.is_match(p)) {
+            bail!("not a pull request ref: {bad}");
+        }
+        return Ok(restack_brief(places, id, ask.prs));
     }
     // A review is of one PR: the one named, else the task's first open one.
     if action == "review" {
@@ -1347,6 +1424,23 @@ mod tests {
     fn an_issue_job_no_longer_goes_through_the_batch_skill_which_opened_a_second_tab() {
         let brief = prompt("work", Ask { id: "t-nrwl-nx-36629", ..Ask::default() }).unwrap();
         assert!(!brief.contains("/work-assigned-issues"));
+    }
+
+    #[test]
+    fn a_restack_moves_the_tasks_own_branch_and_leaves_the_one_under_it() {
+        let prs = ["nrwl/nx#2".to_string()];
+        let brief = prompt("restack", Ask { id: "t-nrwl-nx-36629", prs: &prs, ..Ask::default() }).unwrap();
+        assert!(brief.contains("https://github.com/nrwl/nx/pull/2"));
+        assert!(brief.contains("git rebase --onto origin/<base> <old tip>"));
+        assert!(brief.contains("Do not rebase it, push it or move it onto the default branch."));
+        assert!(
+            brief.contains(r#"skbd set t-nrwl-nx-36629 pr-open"#),
+            "it reports back, or the task reads as running for good"
+        );
+        let none = prompt("restack", Ask { id: "t-nrwl-nx-36629", ..Ask::default() });
+        assert!(none.is_err(), "a task with nothing stacked is refused");
+        let bad = ["nrwl/nx#2; rm".to_string()];
+        assert!(prompt("restack", Ask { id: "t-nrwl-nx-36629", prs: &bad, ..Ask::default() }).is_err());
     }
 
     #[test]

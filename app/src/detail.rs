@@ -327,10 +327,16 @@ impl BoardView {
         .detach();
     }
 
+    /// Whether a button that starts `action` shows as busy on the task.
+    pub fn is_starting(&self, id: &str, action: &str) -> bool {
+        let Some(under_way) = self.starting.get(id) else { return false };
+        self.task(id).map_or(*under_way == action, |t| menu::same_job(t, under_way, action))
+    }
+
     /// Whether this action is the one under way on the task right now.
     fn under_way(&self, id: &str, action: &Action) -> bool {
         let Some(doing) = action.doing() else { return false };
-        self.doing.get(id) == Some(&doing) || self.starting.get(id).copied() == Some(doing.as_str())
+        self.doing.get(id) == Some(&doing) || self.is_starting(id, &doing)
     }
 
     /// A small button that runs one of the card menu's actions on the task.

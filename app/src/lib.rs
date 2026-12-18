@@ -149,6 +149,10 @@ struct BoardView {
     draft_held: bool,
     /// Tasks whose agent finished at the last load, waiting to be refetched.
     handed_back: Vec<String>,
+    /// Each task an agent is on, with its PRs' last commits from when it started.
+    ran: HashMap<String, derive::Tips>,
+    /// Tasks to be told to restack, each with the task under it that pushed.
+    restacks: std::collections::BTreeMap<String, String>,
     /// When this build was written, and whether the file has been replaced since.
     built: Option<std::time::SystemTime>,
     newer_build: bool,
@@ -383,6 +387,8 @@ impl BoardView {
             draft_held: false,
             notices: !settings.is("notices", "off"),
             handed_back: Vec::new(),
+            ran: HashMap::new(),
+            restacks: std::collections::BTreeMap::new(),
             built: built_at(),
             newer_build: false,
             seen: HashMap::new(),
@@ -912,6 +918,7 @@ impl BoardView {
                 self.note_changes(&board);
                 self.can_spawn = board.herdr.available;
                 self.board = board;
+                self.note_runs();
                 self.sync_threads(cx);
                 self.remeasure = true;
                 self.error = None;
@@ -979,9 +986,25 @@ impl BoardView {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
+        self.load(None, cx);
+    }
+
+    /// Reload after a start has ended, and only then count the task as idle.
+    ///
+    /// Until the reload the card still shows the record from before the start,
+    /// so a button freed sooner would offer the same start again.
+    fn settle(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.load(Some(id.to_string()), cx);
+    }
+
+    fn load(&mut self, started: Option<String>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let loaded = cx.background_executor().spawn(async { cli::board() }).await;
             this.update(cx, |view, cx| {
+                if let Some(id) = started {
+                    view.starting.remove(&id);
+                    view.remeasure = true;
+                }
                 view.take(loaded, cx);
                 view.refetch_handed_back(cx);
                 view.drain_reviews(cx);
@@ -1009,23 +1032,30 @@ impl BoardView {
                 let task = id.clone();
                 let worktree =
                     this.read_with(cx, |view, _| view.task(&id).and_then(|t| t.worktree.clone())).ok().flatten();
-                let outcome = cx
+                let (outcome, loaded) = cx
                     .background_executor()
                     .spawn(async move {
                         if let Some(dir) = &worktree {
                             skbd_worktrees::worktrees::forget(&cli::store_dir(), dir);
                         }
-                        cli::scan(Some(&task), token.as_deref())
+                        (cli::scan(Some(&task), token.as_deref()), cli::board())
                     })
                     .await;
                 this.update(cx, |view, cx| {
                     view.doing.remove(&id);
                     view.remeasure = true;
+                    view.take(loaded, cx);
                     match outcome {
-                        Ok(_) => cli::log("action", &format!("refetched {id} after its agent finished")),
+                        Ok(_) => {
+                            cli::log("action", &format!("refetched {id} after its agent finished"));
+                            view.note_push(&id);
+                        }
                         Err(err) => view.fail(&id, err, cx),
                     }
-                    view.reload(cx);
+                    view.refetch_handed_back(cx);
+                    view.drain_reviews(cx);
+                    view.fade_flash(cx);
+                    cx.notify();
                 })
                 .ok();
             })
@@ -1473,6 +1503,7 @@ impl BoardView {
             (false, "resume") => format!("resumed {id}'s agent"),
             (false, _) if resumed => format!("resumed {id}'s agent and sent it the job"),
             (false, "rebase") => format!("rebasing {id}"),
+            (false, "restack") => format!("restacking {id}"),
             (false, "review") => format!("reviewing {id}"),
             (false, "address") => format!("addressing the feedback on {id}"),
             (false, "ask") => format!("launched an agent for {id}"),
@@ -1507,8 +1538,6 @@ impl BoardView {
                 })
                 .await;
             this.update(cx, |view, cx| {
-                view.starting.remove(&id);
-                view.remeasure = true;
                 match outcome {
                     Ok(_) => {
                         cli::log("action", &ok);
@@ -1516,7 +1545,7 @@ impl BoardView {
                     }
                     Err(failure) => view.fail(&id, failure, cx),
                 }
-                view.reload(cx);
+                view.settle(&id, cx);
             })
             .ok();
         })
@@ -2466,7 +2495,8 @@ impl BoardView {
             let label = if self.asked(&t.id, id).is_some() { "confirm?" } else { label };
             let button = if gold { self.gold(id, label) } else { self.button(id, label) }.px(px(7.)).py(px(3.));
             let color = if gold { p.accent_lt } else { p.ink };
-            if starting == Some(id) || doing == Some(id) {
+            let busy = starting.is_some_and(|under_way| menu::same_job(t, under_way, id));
+            if busy || doing == Some(id) {
                 throb::busy(button, color)
             } else if finished == Some(id) {
                 throb::done(button, color)
