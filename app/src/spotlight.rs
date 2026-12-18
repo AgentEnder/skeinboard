@@ -1,15 +1,19 @@
 //! The command palette: type to find something to do, and enter does it.
 //!
 //! It offers what the card menu offers for the task at hand, then the menu
-//! bar's commands, then the tasks whose name matches what is typed.
+//! bar's commands, then the tasks whose name matches what is typed. A link
+//! or an id that a provider knows gets rows of its own, for the task that
+//! holds it or for making one.
 
 use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
+
+use skbd_ops::edit::{self, New, NewTask};
 
 use crate::card::MONO;
 use crate::menubar::{self, Command};
 use crate::model::Task;
 use crate::theme::{BLACK, CLEAR, mix};
-use crate::{BoardView, menu};
+use crate::{BoardView, cli, menu};
 
 /// The rows shown at once.
 const SHOWN: usize = 9;
@@ -23,6 +27,39 @@ pub struct Spotlight {
     pub text: String,
     /// The row that enter runs.
     pub at: usize,
+    /// How each provider writes its links and ids.
+    pub links: skbd_ops::Links,
+}
+
+/// What the text names when all of it is a link or an id that a provider knows.
+pub struct Linked<'a> {
+    /// The link or the id as typed, which is what making a task takes.
+    pub typed: String,
+    /// How its provider writes it, such as `o/r#7`.
+    pub label: String,
+    /// An issue or a ticket, which an agent can work.
+    pub work: bool,
+    /// A pull request, or a number on GitHub that may be one.
+    pub review: bool,
+    pub holders: Vec<&'a Task>,
+}
+
+impl<'a> Linked<'a> {
+    pub fn of(links: &skbd_ops::Links, typed: &str, tasks: &[&'a Task]) -> Option<Self> {
+        let typed = typed.trim();
+        let named = links.named(typed)?;
+        let holds = |t: &&&Task| {
+            let mut refs = t.issues.iter().chain(&t.prs);
+            refs.any(|r| format!("{}:{}", r.provider, r.label).eq_ignore_ascii_case(&named.r#ref))
+        };
+        Some(Linked {
+            typed: typed.to_string(),
+            label: named.bare().to_string(),
+            work: !named.is_pr(),
+            review: named.is_pr() || (named.is_github() && !typed.starts_with("http")),
+            holders: tasks.iter().filter(holds).copied().collect(),
+        })
+    }
 }
 
 /// What a row does.
@@ -33,6 +70,14 @@ pub enum Do {
     Board(Command),
     /// Open a task.
     Go(String),
+    /// Make a task for a link and start an agent on it.
+    Work(String),
+    /// Queue a review of a pull request, which makes its task.
+    Review(String),
+    /// Make a task for a link.
+    Track(String),
+    /// Open a link in the browser.
+    Browse(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +92,41 @@ pub struct Entry {
 fn matches(label: &str, typed: &str) -> bool {
     let label = label.to_lowercase();
     typed.to_lowercase().split_whitespace().all(|word| label.contains(word))
+}
+
+/// The rows for a link: the tasks that hold it and what the first can do,
+/// or the ways to make a task for it when none does.
+pub fn link_entries(link: &Linked, can_spawn: bool) -> Vec<Entry> {
+    let row = |label: &str, run: Do| Entry { label: label.to_string(), on: link.label.clone(), run };
+    let mut out: Vec<Entry> = Vec::new();
+    for t in &link.holders {
+        let name = if t.title.is_empty() { &t.id } else { &t.title };
+        out.push(Entry {
+            label: format!("open {name}"),
+            on: format!("holds {}", link.label),
+            run: Do::Go(t.id.clone()),
+        });
+    }
+    if let Some(t) = link.holders.first() {
+        let offered = menu::items(t, can_spawn).concat().into_iter();
+        out.extend(offered.filter(|item| item.action != menu::Action::Details).map(|item| Entry {
+            label: item.label,
+            on: t.id.clone(),
+            run: Do::Task(t.id.clone(), item.action),
+        }));
+    } else {
+        if link.work && can_spawn {
+            out.push(row("work it", Do::Work(link.typed.clone())));
+        }
+        if link.review && can_spawn {
+            out.push(row("review it", Do::Review(link.typed.clone())));
+        }
+        out.push(row("track it as a task", Do::Track(link.typed.clone())));
+    }
+    if link.typed.starts_with("http") {
+        out.push(row("open it in the browser", Do::Browse(link.typed.clone())));
+    }
+    out
 }
 
 /// The rows for what is typed. A label that starts with it comes first within its kind.
@@ -84,20 +164,81 @@ pub fn entries(
 }
 
 impl BoardView {
-    fn spotlight_entries(&self) -> Vec<Entry> {
+    pub(crate) fn spotlight_entries(&self) -> Vec<Entry> {
         let Some(open) = &self.spotlight else { return Vec::new() };
         let board = menubar::commands(&menubar::menus(&menubar::Shown::of(self)));
         let lanes = crate::model::COLUMNS.iter().chain(&["done"]);
         let tasks: Vec<&Task> = lanes.flat_map(|lane| self.board.lane(lane)).collect();
         let task = open.task.as_deref().and_then(|id| self.shown_task(id));
-        entries(task, self.can_spawn, &board, &tasks, &open.text)
+        let linked = Linked::of(&open.links, &open.text, &tasks);
+        let mut found = linked.map(|link| link_entries(&link, self.can_spawn)).unwrap_or_default();
+        found.extend(entries(task, self.can_spawn, &board, &tasks, &open.text));
+        found
+    }
+
+    /// What the line under the box says of a link that was typed.
+    fn spotlight_link(&self) -> Option<String> {
+        let open = self.spotlight.as_ref()?;
+        let lanes = crate::model::COLUMNS.iter().chain(&["done"]);
+        let tasks: Vec<&Task> = lanes.flat_map(|lane| self.board.lane(lane)).collect();
+        let link = Linked::of(&open.links, &open.text, &tasks)?;
+        Some(match link.holders.as_slice() {
+            [] => format!("No task on the board holds {}.", link.label),
+            [t] => format!("{} is held by {}", link.label, t.id),
+            many => format!("{} is held by {} tasks", link.label, many.len()),
+        })
+    }
+
+    /// Make the task for a link, or find the one that holds it, and open it.
+    /// With `work`, an agent starts on it.
+    fn track_link(&mut self, typed: String, work: bool, cx: &mut Context<Self>) {
+        let token = self.linear_token.clone();
+        cx.spawn(async move |this, cx| {
+            let job = async move {
+                let made = cli::run(|ops| edit::new(ops, &New { url: typed, ..New::default() }));
+                // A task made from a link is only a number until it is read.
+                if let Ok(NewTask::Created { id, .. }) = &made
+                    && let Err(err) = cli::scan(Some(id), token.as_deref())
+                {
+                    cli::log("action", &format!("{id} was made and could not be read yet: {err:#}"));
+                }
+                (made, cli::board())
+            };
+            let (made, loaded) = cx.background_executor().spawn(job).await;
+            this.update(cx, |view, cx| {
+                let made = match made {
+                    Ok(made) => made,
+                    Err(failure) => return view.fail("", failure, cx),
+                };
+                let fresh = matches!(made, NewTask::Created { .. });
+                let (NewTask::Held { id, .. } | NewTask::Created { id, .. }) = made;
+                cli::log(
+                    "action",
+                    &format!("{id} {} a link from the palette", if fresh { "was made for" } else { "holds" }),
+                );
+                view.take(loaded, cx);
+                if view.task(&id).is_none() {
+                    return view.say(format!("{id} holds it, and it is not on the board"), cx);
+                }
+                view.audio.play("act");
+                view.selected = Some(id.clone());
+                if work {
+                    view.spawn_agent(&id, "work", cx);
+                } else {
+                    view.open_detail(&id, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub fn open_spotlight(&mut self, cx: &mut Context<Self>) {
         let showing = self.detail.clone().or_else(|| self.inbox_at.clone().filter(|_| self.inbox));
         let task = showing.or_else(|| self.selected_task().map(|t| t.id.clone()));
         self.menu = None;
-        self.spotlight = Some(Spotlight { task, text: String::new(), at: 0 });
+        self.spotlight = Some(Spotlight { task, text: String::new(), at: 0, links: skbd_ops::Links::load() });
         self.audio.play("press");
         cx.notify();
     }
@@ -109,6 +250,10 @@ impl BoardView {
             Do::Board(command) => self.run(command, cx),
             Do::Go(id) if self.inbox => self.open_thread(&id, cx),
             Do::Go(id) => self.open_detail(&id, cx),
+            Do::Work(typed) => self.track_link(typed, true, cx),
+            Do::Review(typed) => self.queue_reviews(vec![typed], cx),
+            Do::Track(typed) => self.track_link(typed, false, cx),
+            Do::Browse(url) => cx.open_url(&url),
         }
         cx.notify();
     }
@@ -195,15 +340,18 @@ impl BoardView {
                 )
         });
         let more = found.len().saturating_sub(end);
-        let about = match open.task.as_deref().and_then(|id| self.shown_task(id)) {
-            Some(t) => format!("for {}  \u{b7}  {}", t.title, t.id),
-            None => "No task is selected, so these are the board's own commands.".to_string(),
+        let about = match (self.spotlight_link(), open.task.as_deref().and_then(|id| self.shown_task(id))) {
+            (Some(link), _) => link,
+            (None, Some(t)) => format!("for {}  \u{b7}  {}", t.title, t.id),
+            (None, None) => "No task is selected, so these are the board's own commands.".to_string(),
         };
         let nothing = found.is_empty().then(|| {
             div().px(px(10.)).text_size(px(12.)).text_color(p.ink_faint).child("Nothing matches what you typed.")
         });
-        let prompt =
-            open.text.is_empty().then(|| div().text_color(p.ink_faint).child("Type what to do, or the name of a task"));
+        let prompt = open
+            .text
+            .is_empty()
+            .then(|| div().text_color(p.ink_faint).child("Type what to do or the name of a task, or paste a link"));
         Some(
             div()
                 .id("spotlight-box")
@@ -296,5 +444,34 @@ mod tests {
             "a task is found by its id"
         );
         assert!(entries(None, true, &board, &tasks, "nothing like it").is_empty());
+    }
+
+    #[test]
+    fn a_link_offers_the_task_that_holds_it_or_the_ways_to_make_one() {
+        let t = Task { id: "t-o-r-7".into(), title: "fix the copy button".into(), ..Task::default() };
+        let link = |typed: &str, work, review, holders| Linked {
+            typed: typed.into(),
+            label: "o/r#7".into(),
+            work,
+            review,
+            holders,
+        };
+
+        let held = link_entries(&link("https://github.com/o/r/issues/7", true, false, vec![&t]), true);
+        assert_eq!(held[0].run, Do::Go("t-o-r-7".into()));
+        assert_eq!(held[0].label, "open fix the copy button");
+        assert!(held.iter().any(|entry| entry.run == Do::Task("t-o-r-7".into(), menu::Action::Refetch)));
+        assert!(!held.iter().any(|entry| matches!(entry.run, Do::Work(_) | Do::Track(_))));
+        assert_eq!(held.last().unwrap().run, Do::Browse("https://github.com/o/r/issues/7".into()));
+
+        let issue = link_entries(&link("https://github.com/o/r/issues/7", true, false, vec![]), true);
+        assert_eq!(labels(&issue), ["work it", "track it as a task", "open it in the browser"]);
+        let pr = link_entries(&link("https://github.com/o/r/pull/7", false, true, vec![]), true);
+        assert_eq!(labels(&pr), ["review it", "track it as a task", "open it in the browser"]);
+        // A bare number on GitHub may be either, and an id is no link to open.
+        let bare = link_entries(&link("o/r#7", true, true, vec![]), true);
+        assert_eq!(labels(&bare), ["work it", "review it", "track it as a task"]);
+        // With agents off, a task can still be made.
+        assert_eq!(labels(&link_entries(&link("o/r#7", true, true, vec![]), false)), ["track it as a task"]);
     }
 }

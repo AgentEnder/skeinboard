@@ -230,7 +230,7 @@ In Rust, implement `skbd_plugin_sdk::api::agent::Adapter` and export it with `sk
 
 A pull request that names `TR-7` in its description is work on that issue. Neither GitHub nor the tracker records that link, so the board finds it. It reads the description of each change in the sweep for the patterns under `ids.written`, and it puts the change and the item on one task when the sweep holds both.
 
-Each `written` entry has a regular expression in `find`. The id is the whole match unless `id` builds it from the groups, as `$1` does above. A pattern for a link also lets `skbd new <url>` and `skbd attach <id> <url>` take that link, and `"kind": "pr"` on the entry says the link is to a change. A pattern can match text that is not an id, such as `UTF-8`. That links nothing, because no item in the sweep has that id.
+Each `written` entry has a regular expression in `find`. The id is the whole match unless `id` builds it from the groups, as `$1` does above. A pattern for a link also lets `skbd new <url>`, `skbd attach <id> <url>` and the board's [command palette](./board.md) take that link, and `"kind": "pr"` on the entry says the link is to a change. A pattern can match text that is not an id, such as `UTF-8`. That links nothing, because no item in the sweep has that id.
 
 ### Filter sections
 

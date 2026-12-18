@@ -198,11 +198,24 @@ pub struct Ops {
 /// The ref a link addresses, with its kind. A link to something a plugin
 /// reports is read by the patterns its manifest gives.
 pub(crate) fn ref_of_url(url: &str) -> Option<Ref> {
-    refs::ref_of_url(url).or_else(|| {
-        let known = config::manifests();
-        let (named, kind) = skbd_scan::scan::links::written(url, &known)?;
-        Some(Ref::new(named, kind, Some(url)))
-    })
+    refs::ref_of_url(url).or_else(|| Links::load().named(url))
+}
+
+/// The patterns the plugins give for their links and ids, read once.
+pub struct Links(Vec<skbd_plugin_api::Manifest>);
+
+impl Links {
+    pub fn load() -> Self {
+        Links(config::manifests())
+    }
+
+    /// The ref that a link or an id names when a provider's pattern takes all of it.
+    pub fn named(&self, typed: &str) -> Option<Ref> {
+        refs::ref_of_url(typed).or_else(|| {
+            let (named, kind) = skbd_scan::scan::links::written(typed, &self.0)?;
+            Some(Ref::new(named, kind, Some(typed)))
+        })
+    }
 }
 
 impl Ops {

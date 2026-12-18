@@ -1117,6 +1117,50 @@ fn the_command_palette_runs_what_is_typed_for_the_task_at_hand(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn a_link_in_the_command_palette_finds_its_task_or_makes_one(cx: &mut TestAppContext) {
+    let _store = Fixture::new("spotlight-link");
+    let (view, cx) = open(cx);
+    let paste = |text: &str, cx: &mut VisualTestContext| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+        cx.simulate_keystrokes("cmd-k cmd-v");
+    };
+    let rows = |view: &Entity<BoardView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |v, _| v.spotlight_entries().into_iter().map(|entry| entry.label).collect::<Vec<_>>())
+    };
+
+    // A link to a PR that a task holds offers that task and what it can do.
+    paste("https://github.com/o/r/pull/9\n", cx);
+    let found = rows(&view, cx);
+    assert_eq!(found[0], "open reviewed issue");
+    assert!(found.contains(&"refetch".to_string()) && !found.contains(&"track it as a task".to_string()));
+    cx.simulate_keystrokes("enter");
+    view.read_with(cx, |v, _| assert_eq!(v.detail.as_deref(), Some("t-o-r-4")));
+    cx.simulate_keystrokes("escape");
+
+    // An id written the way its plugin says is read the same way.
+    paste("o/r#2", cx);
+    assert_eq!(rows(&view, cx)[0], "open second issue");
+    cx.simulate_keystrokes("escape");
+
+    // A link that nothing holds offers to make its task. Agents are off here, so there is no "work it".
+    paste("https://github.com/o/r/issues/77", cx);
+    let found = rows(&view, cx);
+    assert_eq!(found, ["track it as a task", "open it in the browser"]);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert!(v.spotlight.is_none());
+        assert_eq!(v.detail.as_deref(), Some("t-o-r-77"));
+        assert!(v.task("t-o-r-77").is_some_and(|t| t.issues.iter().any(|r| r.label == "o/r#77")));
+    });
+    cx.simulate_keystrokes("escape");
+
+    // Text that is no link gets no such rows.
+    paste("https://example.com/o/r/issues/77", cx);
+    assert!(rows(&view, cx).is_empty());
+}
+
+#[gpui::test]
 fn a_push_by_a_finished_agent_queues_the_tasks_stacked_on_it(cx: &mut TestAppContext) {
     let _store = Fixture::new("restack");
     let (view, cx) = open(cx);

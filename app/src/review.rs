@@ -403,6 +403,11 @@ impl BoardView {
             return self.say("that is not a GitHub pull request link", cx);
         }
         self.reviewing = None;
+        self.queue_reviews(found, cx);
+    }
+
+    /// Queue links that [`links`] picked out.
+    pub fn queue_reviews(&mut self, found: Vec<String>, cx: &mut Context<Self>) {
         let ok =
             if found.len() == 1 { "queued a review".to_string() } else { format!("queued {} reviews", found.len()) };
         self.act(ok, cx, move || {
