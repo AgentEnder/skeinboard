@@ -192,9 +192,11 @@ impl<M: Machine> Adapter for Claude<M> {
                 }
                 _ => return,
             };
+            // What was pasted may open with a tag of its own.
+            let tagged = text.starts_with('<') && !text.starts_with("<pasted_content");
+            let text = if agent { text } else { unwrapped(&text) };
             // A turn of tool results has no text, and Claude's own commands and interruptions are in tags or brackets.
-            let own =
-                !agent && (text.trim().is_empty() || text.starts_with('<') || text.starts_with("[Request interrupted"));
+            let own = !agent && (text.is_empty() || tagged || text.starts_with("[Request interrupted"));
             if let (Some(at), false) = (l["timestamp"].as_str(), own) {
                 out.push(Said { at: at.to_string(), agent, text });
             }
@@ -272,6 +274,20 @@ impl<M: Machine> Adapter for Claude<M> {
     }
 }
 
+/// What somebody typed, without the tags Claude puts around text that was
+/// pasted. A turn that is all paste would otherwise read as one of Claude's own.
+fn unwrapped(typed: &str) -> String {
+    let mut out = String::new();
+    let mut rest = typed;
+    while let Some(at) = [rest.find("<pasted_content"), rest.find("</pasted_content")].into_iter().flatten().min() {
+        let Some(end) = rest[at..].find('>').filter(|end| !rest[at..at + end].contains('\n')) else { break };
+        out.push_str(&rest[..at]);
+        rest = &rest[at + end + 1..];
+    }
+    out.push_str(rest);
+    out.trim().to_string()
+}
+
 #[cfg(target_arch = "wasm32")]
 skbd_plugin_sdk::export_agent!(Claude::new(skbd_plugin_sdk::Board));
 
@@ -320,13 +336,19 @@ mod tests {
             json!({ "type": "user", "timestamp": "t1", "message": { "content": "do it" } }),
             json!({ "type": "user", "timestamp": "t1", "isMeta": true, "message": { "content": "skill text" } }),
             json!({ "type": "user", "timestamp": "t1", "message": { "content": "<command-name>x</command-name>" } }),
+            json!({ "type": "user", "timestamp": "t1", "message": { "content":
+                "see\n\n<pasted_content id=\"a33e\">\nthe log\n</pasted_content id=\"a33e\">\n" } }),
+            json!({ "type": "user", "timestamp": "t1", "message": { "content":
+                "\n\n<pasted_content id=\"b1\">\n<p>all paste</p>\n</pasted_content id=\"b1\">\n" } }),
             turn("working on it", "tool_use"),
             turn("done", "end_turn"),
             json!({ "type": "custom-title", "customTitle": " first " }),
             json!({ "type": "custom-title", "customTitle": "the fix" }),
         ]);
         let said: Vec<(bool, String)> = claude.said(&file).into_iter().map(|s| (s.agent, s.text)).collect();
-        assert_eq!(said, [(false, "do it".to_string()), (true, "done".to_string())]);
+        let typed = ["do it", "see\n\n\nthe log", "<p>all paste</p>"].map(|text| (false, text.to_string()));
+        assert_eq!(said[..3], typed, "pasted text is said without the tags Claude puts around it");
+        assert_eq!(said[3..], [(true, "done".to_string())]);
         assert_eq!(claude.session_name(&file).as_deref(), Some("the fix"), "the last name given wins");
         assert_eq!(claude.activity(&file), Some(Activity::Idle));
     }

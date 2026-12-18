@@ -14,7 +14,7 @@ use skbd_store::store::Store;
 
 /// The longest message kept whole. A paste can run to thousands of lines.
 const MOST: usize = 4000;
-const SHAPE: u8 = 7;
+const SHAPE: u8 = 8;
 
 /// What was read from one session, and how big its file was then.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
