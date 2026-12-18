@@ -1244,6 +1244,7 @@ fn text_in_the_details_is_selected_by_a_drag_and_copied(cx: &mut TestAppContext)
     cx.run_until_parked();
     let selected = |cx: &mut VisualTestContext| cx.update(gpui::base::TextSelection::selected_text);
     assert_eq!(selected(cx), "second issue");
+    view.read_with(cx, |v, _| assert!(v.renaming.is_none(), "a drag selects the title and does not edit it"));
 
     // Copying leaves the details open, and a press elsewhere drops the selection.
     cx.simulate_keystrokes("cmd-c");
@@ -1916,14 +1917,14 @@ fn a_task_is_renamed_from_its_menu_and_takes_its_issues_title_back_when_emptied(
 
     // In the open details the name is edited in the header, and escape ends only the edit.
     click(cx, "card-t-o-r-1");
-    click(cx, "detail-rename");
+    click(cx, "select-detail-title");
     view.read_with(cx, |v, _| assert!(v.renaming_inline() && !v.sheets.contains_key("rename")));
     bounds(cx, "rename-inline");
     cx.simulate_input("x");
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     view.read_with(cx, |v, _| assert!(v.renaming.is_none() && v.detail.as_deref() == Some("t-o-r-1")));
-    click(cx, "detail-rename");
+    click(cx, "select-detail-title");
     cx.simulate_input("k");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();

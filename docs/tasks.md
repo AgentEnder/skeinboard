@@ -14,7 +14,7 @@ A finished task leaves the columns. Press `d`, or **done N** in the footer, to o
 
 | To                                     | Do this                                                                                                  |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| rename a task                          | press **✎ rename** beside the title in its details, or right-click the card and pick **rename…**         |
+| rename a task                          | press the title in its details, or right-click the card and pick **rename…**                             |
 | mark a task done, dismissed or triaged | right-click the card and pick **mark done**, **mark dismissed** or **mark triaged**                      |
 | set the same statuses from the details | press the status pill, then **done**, **dismissed** or **triaged**                                       |
 | say a task waits on somebody else      | pick **waiting on the community** in the card menu, or **hand to the community** in the details          |
