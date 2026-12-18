@@ -178,7 +178,9 @@ pub fn agent_outlived(before: &Front, refs: &[Ref]) -> bool {
     if before.status != "running" && before.status != "reproduced" {
         return false;
     }
-    rebase_landed(before, refs) || settled(&Front { refs: refs.to_vec(), ..before.clone() })
+    // A task somebody put back is running for as long as they say.
+    rebase_landed(before, refs)
+        || (before.reopened.is_none() && settled(&Front { refs: refs.to_vec(), ..before.clone() }))
 }
 
 /// Whether a rebase job has nothing left to do.

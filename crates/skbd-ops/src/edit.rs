@@ -546,12 +546,17 @@ pub struct Requested {
 /// Put a finished task back on the board, for work that was just asked of it.
 ///
 /// The board shows no finished task and starts nothing queued on one, and a
-/// sweep closes its agent. The next scan sets the status from the task's PRs.
+/// sweep closes its agent. A task is finished by its status, or by having
+/// nothing left open. The next scan sets the status from the task's PRs.
 pub(crate) fn reopen(ops: &Ops, task: &mut Task) -> Result<()> {
-    if !store::is_terminal(&task.front.status) {
+    if store::lane_of(Some(&task.front), &store::Stack::default()) != "done" {
         return Ok(());
     }
-    let was = std::mem::replace(&mut task.front.status, "triaged".to_string());
+    let was = task.front.status.clone();
+    if store::is_terminal(&was) {
+        task.front.status = "triaged".to_string();
+    }
+    task.front.reopened = Some(store::now());
     ops.save(task)?;
     ops.did(format!("{} reopened, was {was}", task.id));
     Ok(())

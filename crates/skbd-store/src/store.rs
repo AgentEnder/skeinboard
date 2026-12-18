@@ -854,7 +854,8 @@ pub fn lane_of(front: Option<&Front>, stack: &Stack) -> &'static str {
     }
 
     if settled(front) || passed_on(front, stack) {
-        return "done";
+        // Somebody put it back, so only they can say it is over.
+        return if front.reopened.is_some() { "mine" } else { "done" };
     }
     if left_open(front).is_empty() { "todo" } else { "mine" }
 }
@@ -1129,6 +1130,9 @@ pub fn reasons_of(front: Option<&Front>, stack: &Stack, beyond_rows: bool) -> Ve
     }
     if review_lost(front) {
         out.push("its review stopped without a verdict: review it again or stop the loop".to_string());
+    }
+    if front.reopened.is_some() && !is_terminal(&front.status) && (settled(front) || passed_on(front, stack)) {
+        out.push("put back on the board with nothing left open: mark it done when you are finished".to_string());
     }
     for (r, verdict) in verdicts_owed(front) {
         let found = if verdict == "passed" { "passed" } else { "found changes needed" };

@@ -1803,6 +1803,32 @@ fn a_base_ref_is_pinned_one_repo_at_a_time() {
 }
 
 #[test]
+fn a_finished_task_put_back_stays_on_the_board_though_its_pr_merged() {
+    let s = Sandbox::new();
+    let id = "t-o-r-7";
+    std::fs::create_dir_all(s.store().join("tasks")).unwrap();
+    let refs = "- ref: github:o/r#7\n  kind: pr\n  state: merged\n  url: https://github.com/o/r/pull/7\n";
+    std::fs::write(s.task_file(id), format!("---\nid: {id}\ntitle: x\nstatus: triaged\nrefs:\n{refs}---\n")).unwrap();
+    assert_eq!(s.card(id)["lane"], "done", "a task whose only pr merged is over");
+    s.work(&["request", id, "work"]);
+    assert_eq!(s.card(id)["lane"], "mine", "work asked of it puts it back, whatever its status");
+    s.work(&["set", id, "done"]);
+
+    s.work(&["set", id, "dismissed"]);
+    s.work(&["set", id, "triaged"]);
+    let card = s.card(id);
+    assert_eq!(card["lane"], "mine", "put back by hand, it is yours until you finish it again");
+    let reasons = card["reasons"].as_array().unwrap();
+    assert!(
+        reasons.iter().any(|r| r.as_str().unwrap().contains("put back on the board")),
+        "and the card says why: {reasons:?}"
+    );
+
+    s.work(&["set", id, "done"]);
+    assert_eq!(s.show(id)["reopened"], Value::Null, "finishing it again ends that");
+}
+
+#[test]
 fn a_running_claim_nobody_is_attached_to_gives_way_to_its_pr() {
     let s = Sandbox::new();
     let task = |id: &str, refs: &str| {

@@ -329,6 +329,12 @@ impl Ops {
     /// Write a task back, stamped as changed now.
     pub(crate) fn save(&self, task: &mut Task) -> Result<Written> {
         task.front.updated = Some(store::now());
+        // A finished task that is live again was put back by whoever is saving it.
+        if store::is_terminal(&task.front.status) {
+            task.front.reopened = None;
+        } else if task.archived {
+            task.front.reopened = Some(store::now());
+        }
         Ok(self.store.write(&task.id, &task.front, &task.body)?)
     }
 

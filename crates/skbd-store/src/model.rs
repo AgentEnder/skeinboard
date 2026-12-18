@@ -257,6 +257,9 @@ pub struct Front {
     pub reviews: BTreeMap<String, Review>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hold: Option<Hold>,
+    /// When a finished task was put back on the board. It stays there until it is finished again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reopened: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ci_fix: Option<CiFix>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -305,7 +305,7 @@ Right-click a card for its menu. Arrow keys and `enter` work inside it. An item 
 | take it back                                | the task is held                                              | releases the hold                                                                                                 |
 | rename…                                     | always                                                        | edits the task's name, in the header when its details are open. Emptied, it takes its issue's or PR's title again |
 | copy task id, copy link                     | always, and when a ref has a link                             | copies to the clipboard                                                                                           |
-| mark done, mark dismissed, mark triaged     | the task does not already have that status                    | sets the status                                                                                                   |
+| mark done, mark dismissed, mark triaged     | the task does not already have that status                    | sets the status. A finished task you put back stays in **your move** until you finish it again                    |
 
 A hold moves a task to **with others**. It lapses when one of the task's open PRs gets a new commit, so the card comes back when the other person acts.
 
