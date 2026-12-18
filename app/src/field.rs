@@ -179,6 +179,7 @@ enum Holder {
     Launch,
     Note,
     Review,
+    Rename,
     Close,
     NewTask,
     WorkIn,
@@ -198,6 +199,9 @@ impl BoardView {
     fn holder(&self) -> Option<Holder> {
         let naming = self.adding.as_ref().is_some_and(|adding| adding.naming);
         let launch = (!naming).then_some(Holder::Launch);
+        if self.renaming.is_some() {
+            return Some(Holder::Rename);
+        }
         if self.answering.is_some() && self.detail.is_some() {
             return Some(Holder::Ask);
         }
@@ -254,6 +258,7 @@ impl BoardView {
             Holder::Launch => self.launching.as_mut().map(|(_, field)| field),
             Holder::Note => self.reading_mut()?.writing.as_mut().map(|writing| &mut writing.draft),
             Holder::Review => self.reviewing.as_mut(),
+            Holder::Rename => self.renaming.as_mut().map(|(_, field)| field),
             Holder::Close => self.closing.as_mut().map(|closing| &mut closing.draft),
             Holder::NewTask => self.creating.as_mut().map(|new| &mut new.draft),
             Holder::WorkIn => self.working_in.as_mut().map(|ask| &mut ask.say),
@@ -276,6 +281,7 @@ impl BoardView {
             .chain(notes)
             .chain(self.launching.as_mut().map(|(_, field)| field))
             .chain(self.reviewing.as_mut())
+            .chain(self.renaming.as_mut().map(|(_, field)| field))
             .chain(self.closing.as_mut().map(|closing| &mut closing.draft))
             .chain(self.creating.as_mut().map(|new| &mut new.draft))
             .chain(self.working_in.as_mut().map(|ask| &mut ask.say))

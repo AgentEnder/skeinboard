@@ -284,6 +284,7 @@ impl BoardView {
         // The details would open under a dialog, with the keyboard out of sight.
         let dialog = self.composing.is_some()
             || self.reviewing.is_some()
+            || self.renaming.is_some()
             || self.launching.is_some()
             || self.creating.is_some()
             || self.closing.is_some()

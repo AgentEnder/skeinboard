@@ -420,6 +420,7 @@ impl BoardView {
             || self.reading.is_some()
             || self.composing.is_some()
             || self.reviewing.is_some()
+            || self.renaming.is_some()
             || self.launching.is_some()
             || self.adding.is_some()
             || self.creating.is_some()

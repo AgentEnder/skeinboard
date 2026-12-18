@@ -30,6 +30,7 @@ mod picker;
 pub mod pictures;
 mod popup;
 mod prose;
+mod rename;
 mod review;
 mod select;
 mod settings;
@@ -235,6 +236,7 @@ struct BoardView {
     reviewing: Option<field::Field>,
     /// The task an agent is being started for, and what it will be told.
     launching: Option<(String, field::Field)>,
+    renaming: Option<(String, field::Field)>,
     /// The agent a launch adds beside the task's live one, while one is being added.
     adding: Option<launch::Adding>,
     creating: Option<newtask::NewTask>,
@@ -441,6 +443,7 @@ impl BoardView {
             composing: None,
             reviewing: None,
             launching: None,
+            renaming: None,
             adding: None,
             creating: None,
             working_in: None,
@@ -1735,6 +1738,12 @@ impl BoardView {
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.spotlight.is_some() {
             return self.spotlight_key(event, cx);
+        }
+        // The rename box opens over anything, a terminal tab included.
+        if self.renaming.is_some() {
+            self.rename_key(event, cx);
+            self.refocus |= self.renaming.is_none();
+            return;
         }
         // A terminal tab has the keyboard, and passes on only the cmd-keys it
         // does not use. The ones that leave the tab are the only ones heard.

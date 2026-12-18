@@ -299,6 +299,7 @@ impl BoardView {
         // An open composer or review prompt keeps the board behind it as it is.
         let free = self.composing.is_none()
             && self.reviewing.is_none()
+            && self.renaming.is_none()
             && self.launching.is_none()
             && self.creating.is_none()
             && self.closing.is_none()

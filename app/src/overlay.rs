@@ -248,6 +248,7 @@ impl BoardView {
             Action::Details => self.open_detail(id, cx),
             Action::Refetch => self.refetch(id, cx),
             Action::Launch => self.open_launch(id, cx),
+            Action::Rename => self.open_rename(id, cx),
             Action::Fresh => {
                 self.open_launch(id, cx);
                 self.fresh = self.launching.is_some();
@@ -541,6 +542,7 @@ impl BoardView {
             "slack" => (most(680.), self.composer_layer(cx)),
             "review" => (most(560.), self.review_layer(cx)),
             "launch" => (most(600.), self.launch_layer(cx)),
+            "rename" => (most(560.), self.rename_layer(cx)),
             "new-task" => (most(640.), self.new_task_layer(cx)),
             "work-in" => (most(560.), self.work_in_layer(cx)),
             "checkout" => (most(680.), self.checkout_layer(cx)),
@@ -571,7 +573,7 @@ impl BoardView {
         use gpui::component::dialog::DialogEntrance;
 
         // A later name opens over an earlier one.
-        const SHEETS: [&str; 13] = [
+        const SHEETS: [&str; 14] = [
             "detail",
             "draft",
             "picker",
@@ -579,6 +581,7 @@ impl BoardView {
             "slack",
             "review",
             "launch",
+            "rename",
             "new-task",
             "work-in",
             "checkout",

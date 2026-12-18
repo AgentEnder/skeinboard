@@ -303,6 +303,7 @@ Right-click a card for its menu. Arrow keys and `enter` work inside it. An item 
 | not review feedback                         | comments are waiting                                          | sets the waiting comments aside                                                                                   |
 | waiting on the community                    | the card is in **your move**, **in review** or **to start**   | holds the task                                                                                                    |
 | take it back                                | the task is held                                              | releases the hold                                                                                                 |
+| rename…                                     | always                                                        | opens a box holding the task's name. Emptied, the task takes its issue's or PR's title again                      |
 | copy task id, copy link                     | always, and when a ref has a link                             | copies to the clipboard                                                                                           |
 | mark done, mark dismissed, mark triaged     | the task does not already have that status                    | sets the status                                                                                                   |
 

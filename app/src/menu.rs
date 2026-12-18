@@ -36,6 +36,7 @@ pub enum Action {
     /// Start another agent beside the task's live one.
     Add,
     Detach,
+    Rename,
     Hold(bool),
     CopyId,
     CopyLink(String),
@@ -197,7 +198,10 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
     }
     groups.push(work);
 
-    let mut copy = vec![item("copy task id".into(), Some("c"), Action::CopyId)];
+    let mut copy = vec![
+        item("rename\u{2026}".into(), None, Action::Rename),
+        item("copy task id".into(), Some("c"), Action::CopyId),
+    ];
     if let Some(url) = t.prs.iter().chain(&t.issues).find_map(|r| r.url.clone()) {
         copy.push(item("copy link".into(), None, Action::CopyLink(url)));
     }

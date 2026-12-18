@@ -1884,6 +1884,56 @@ fn a_new_draft_opens_beside_its_agents_terminal_unless_another_task_is_open(cx: 
 }
 
 #[gpui::test]
+fn a_task_is_renamed_from_its_menu_and_takes_its_issues_title_back_when_emptied(cx: &mut TestAppContext) {
+    let store = Fixture::new("rename");
+    let (view, cx) = open(cx);
+    let title = |cx: &mut VisualTestContext| {
+        view.update(cx, |v, cx| v.reload(cx));
+        cx.run_until_parked();
+        view.read_with(cx, |v, _| v.task("t-o-r-1").unwrap().title.clone())
+    };
+    let ask = |cx: &mut VisualTestContext| {
+        let at = title_of(cx, "card-t-o-r-1");
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        click(cx, "menu-rename\u{2026}");
+    };
+
+    // The box starts with the name the task has, and a board key typed in it is text.
+    ask(cx);
+    view.read_with(cx, |v, _| assert_eq!(v.renaming.as_ref().map(|(_, d)| d.text()), Some("first issue")));
+    cx.simulate_input(" j");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(v.renaming.is_none() && v.detail.is_none()));
+    assert_eq!(title(cx), "first issue j");
+
+    // Escape leaves the name alone.
+    ask(cx);
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(title(cx), "first issue j");
+
+    // Emptied, the task is named for its issue again.
+    store.run(|ops| {
+        edit::attach(
+            ops,
+            &Attach {
+                id: "t-o-r-1".into(),
+                url: "https://github.com/o/r/issues/1".into(),
+                title: Some("from github".into()),
+                ..Attach::default()
+            },
+        )
+    });
+    ask(cx);
+    view.update(cx, |v, _| v.renaming.as_mut().unwrap().1.set(""));
+    cx.simulate_keystrokes("cmd-enter");
+    cx.run_until_parked();
+    assert_eq!(title(cx), "from github");
+}
+
+#[gpui::test]
 fn keys_move_between_the_tabs_of_the_details(cx: &mut TestAppContext) {
     let store = Fixture::new("tab-keys");
     three_agents(&store);

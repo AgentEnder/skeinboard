@@ -279,6 +279,27 @@ pub(crate) fn agent_kind(front: &Front) -> String {
         .unwrap_or_else(agents::chosen)
 }
 
+/// A task under its new name.
+#[derive(Clone, Debug, Serialize)]
+pub struct Renamed {
+    pub id: String,
+    pub title: String,
+}
+
+/// Name a task. A scan fills in only an empty title, so the name stays.
+/// With no name given, the task takes the title of its issue or PR again.
+pub fn rename(ops: &Ops, id: &str, title: &str) -> Result<Renamed> {
+    let mut task = ops.must_read(Some(id))?;
+    let typed = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = if typed.is_empty() { skbd_scan::scan::title_of(&task.front.refs) } else { typed };
+    if title.is_empty() {
+        bail!("{} has no issue or PR to take a name from", task.id);
+    }
+    task.front.title = title.clone();
+    ops.save(&mut task)?;
+    Ok(Renamed { id: task.id, title })
+}
+
 /// The fields that were set on a task.
 #[derive(Clone, Debug, Serialize)]
 pub struct FieldsSet {
