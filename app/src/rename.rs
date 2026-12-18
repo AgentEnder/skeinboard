@@ -16,6 +16,47 @@ impl BoardView {
         cx.notify();
     }
 
+    /// Whether the name is being edited in the header of the open details, in place of the box.
+    pub fn renaming_inline(&self) -> bool {
+        self.renaming.as_ref().is_some_and(|(id, _)| self.detail.as_deref() == Some(id))
+    }
+
+    /// The header's title while it is being edited.
+    pub fn rename_inline(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let (_, draft) = self.renaming.as_ref().filter(|_| self.renaming_inline())?;
+        let p = self.palette;
+        let hint = |text: &'static str| {
+            div().flex_none().font_family(MONO).text_size(px(10.)).text_color(p.ink_faint).child(text)
+        };
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .debug_selector(|| "rename-inline".to_string())
+                        .flex_1()
+                        .min_w(px(0.))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(p.accent)
+                        .bg(gpui::Rgba { a: 0.35, ..BLACK })
+                        .children(draft.lines("rename")),
+                )
+                .child(hint("\u{21b5} rename"))
+                .child(hint("esc cancel").id("rename-inline-cancel").cursor_pointer().on_click(cx.listener(
+                    |view, _, _, cx| {
+                        view.renaming = None;
+                        cx.notify();
+                    },
+                )))
+                .into_any_element(),
+        )
+    }
+
     pub fn rename_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
         if self.renaming.is_none() {
             return;
@@ -37,7 +78,7 @@ impl BoardView {
     }
 
     pub fn rename_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (id, draft) = self.renaming.as_ref()?;
+        let (id, draft) = self.renaming.as_ref().filter(|_| !self.renaming_inline())?;
         let p = self.palette;
         let note = if draft.text().trim().is_empty() {
             "empty, it takes the title of its issue or PR again"

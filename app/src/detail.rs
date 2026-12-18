@@ -100,6 +100,9 @@ impl BoardView {
 
     /// Close the details, whichever tab is showing. The board has the keyboard again.
     pub fn close_detail(&mut self) {
+        if self.renaming_inline() {
+            self.renaming = None;
+        }
         self.answering = None;
         self.detail = None;
         self.detail_tab = None;
@@ -699,7 +702,29 @@ impl BoardView {
             foot(button.debug_selector(|| "detail-dismiss".to_string()), item, p.ink)
         });
         let now = derive::now();
-        let title = self.selectable("detail-title", t.title.clone(), cx);
+        let title = self.rename_inline(cx).unwrap_or_else(|| {
+            let rename = div()
+                .id("detail-rename")
+                .debug_selector(|| "detail-rename".to_string())
+                .flex_none()
+                .cursor_pointer()
+                .font_family(MONO)
+                .text_size(px(11.))
+                .text_color(p.ink_faint)
+                .hover(|s| s.text_color(p.accent_lt))
+                .child("\u{270e} rename")
+                .on_click(cx.listener({
+                    let id = id.to_string();
+                    move |view, _: &gpui::ClickEvent, _, cx| view.open_rename(&id, cx)
+                }));
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(div().min_w(px(0.)).child(self.selectable("detail-title", t.title.clone(), cx)))
+                .child(rename)
+                .into_any_element()
+        });
         let said: Vec<AnyElement> = t
             .feedback
             .iter()
