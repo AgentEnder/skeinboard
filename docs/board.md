@@ -322,6 +322,7 @@ Press `?` for this list in the app.
 | `b`        | rebase it                                             |
 | `f`        | focus its agent                                       |
 | `cmd-j`    | open the terminal of the agent that most needs a look |
+| `cmd-k`    | open the command palette                              |
 | `c`        | copy the task id                                      |
 | `/`        | search by text. `esc` clears                          |
 | `F`        | open the filter menu                                  |
@@ -339,6 +340,8 @@ Press `?` for this list in the app.
 | `n`        | start a new task                                      |
 | `?`        | show the keys                                         |
 | `esc`      | close whatever is open, a terminal tab too            |
+
+The command palette is a box you type in to find something to do. Press `cmd-k` or choose **Board > Command Palette…** to open it. It lists the actions of the task at hand first, then what the menu bar offers, then tasks whose title or id has the words you typed. The task at hand is the one whose details are open, or the open thread in the inbox, or the selected card. Type to narrow the list, with the words in any order. The arrows or `tab` move through it, `enter` runs the row, and `esc` or `cmd-k` closes the box. Choosing a task opens its details, or its thread when the inbox is open. While you write a Slack draft, `cmd-k` adds a link there and does not open the palette.
 
 The menu bar adds the standard macOS keys.
 
@@ -432,6 +435,8 @@ Under the thread's title is where the task stands now, which is why it sits wher
 | `r`                                            | start a message in the box. `cmd-enter` sends it, and `esc` leaves the box |
 | `enter`, `w`, `f`, `d` and the other task keys | act on the open thread's task, as on the board                             |
 | `i` or `esc`                                   | go back to the board                                                       |
+
+When the task has an open PR, the thread's title bar has a GitHub button to the left of **details** that opens the PR in the browser. With more than one open PR it opens the first.
 
 Opening a thread counts its messages as read. What you have read is kept between launches.
 

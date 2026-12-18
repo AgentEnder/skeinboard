@@ -12,6 +12,8 @@ pub enum Command {
     Scan,
     Reload,
     Find,
+    /// Open the command palette.
+    Palette,
     /// Open the filter menu, or close it.
     Filters,
     ClearFilters,
@@ -133,6 +135,7 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
                 item("Reload", Command::Reload),
                 MenuItem::separator(),
                 item("Find\u{2026}", Command::Find),
+                item("Command Palette\u{2026}", Command::Palette),
                 item(
                     match shown.filter.split_once(" \u{b7} ") {
                         Some((_, narrowed)) => format!("Filters\u{2026} ({narrowed})"),
@@ -211,6 +214,44 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
     ]
 }
 
+/// Every command the menus hold that the board itself runs, with its wording.
+/// A submenu's items take the part of its name before the colon. The window's
+/// and the app's own commands are left out, and so are the Task menu's, which
+/// the palette offers from the card menu instead.
+pub fn commands(menus: &[Menu]) -> Vec<(String, Command)> {
+    fn walk(items: &[MenuItem], under: Option<&str>, out: &mut Vec<(String, Command)>) {
+        for item in items {
+            match item {
+                MenuItem::Submenu(menu) => walk(&menu.items, menu.name.split(':').next(), out),
+                MenuItem::Action { name, action, .. } => {
+                    let Some(Run(command)) = action.as_any().downcast_ref::<Run>() else { continue };
+                    let skipped = matches!(
+                        command,
+                        Command::Quit
+                            | Command::Hide
+                            | Command::HideOthers
+                            | Command::ShowAll
+                            | Command::Minimize
+                            | Command::Zoom
+                            | Command::Close
+                            | Command::Palette
+                    );
+                    if !skipped {
+                        let label = under.map_or(name.to_string(), |under| format!("{under}: {name}"));
+                        out.push((label, command.clone()));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for menu in menus.iter().filter(|menu| menu.name != "Task") {
+        walk(&menu.items, None, &mut out);
+    }
+    out
+}
+
 /// Put the menus up, bind their keys and keep their wording in step with the board.
 pub fn install(cx: &mut App, view: &Entity<BoardView>, window: AnyWindowHandle) {
     let key = |keys: &'static str, command: Command| KeyBinding::new(keys, Run(command), None);
@@ -276,6 +317,7 @@ impl BoardView {
                 self.reload(cx);
                 self.say("reloaded", cx);
             }
+            Command::Palette if free => self.open_spotlight(cx),
             Command::Find if free => {
                 self.close_overlays();
                 self.filtering = true;

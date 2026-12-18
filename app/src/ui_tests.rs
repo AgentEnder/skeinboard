@@ -1065,6 +1065,58 @@ fn waiting_comments_show_in_the_details_and_can_be_set_aside(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn the_command_palette_runs_what_is_typed_for_the_task_at_hand(cx: &mut TestAppContext) {
+    let _store = Fixture::new("spotlight");
+    let (view, cx) = open(cx);
+
+    // Over a task's details, it offers that task's actions.
+    click(cx, "card-t-o-r-4");
+    cx.simulate_keystrokes("cmd-k");
+    bounds(cx, "spotlight-box");
+    view.read_with(cx, |v, _| assert_eq!(v.spotlight.as_ref().unwrap().task.as_deref(), Some("t-o-r-4")));
+    cx.simulate_input("copy id");
+    bounds(cx, "spotlight-row-0");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("t-o-r-4"));
+    view.read_with(cx, |v, _| assert!(v.spotlight.is_none()));
+
+    // Escape and a second cmd-k both close it, and neither runs anything.
+    cx.simulate_keystrokes("cmd-k");
+    cx.simulate_input("reload");
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(v.spotlight.is_none() && v.detail.is_some()));
+    cx.simulate_keystrokes("cmd-k cmd-k");
+    view.read_with(cx, |v, _| assert!(v.spotlight.is_none()));
+
+    // The menu bar's commands are in it under their own wording.
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(v.detail.is_none(), "escape closed the details"));
+    cx.simulate_keystrokes("cmd-k");
+    view.read_with(cx, |v, _| assert!(v.spotlight.is_some(), "cmd-k opened it on the bare board"));
+    cx.simulate_input("show inbox");
+    view.read_with(cx, |v, _| {
+        let open = v.spotlight.as_ref().expect("typing kept it open");
+        assert_eq!((open.text.as_str(), open.at), ("show inbox", 0));
+    });
+    cx.simulate_keystrokes("enter");
+    view.read_with(cx, |v, _| assert!(v.inbox && v.spotlight.is_none()));
+
+    // A task is found by its name, and in the inbox it opens as a thread.
+    cx.simulate_keystrokes("cmd-k");
+    cx.simulate_input("reviewed iss");
+    cx.simulate_keystrokes("down up enter");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert_eq!(v.inbox_at.as_deref(), Some("t-o-r-4")));
+
+    // Its open PR has a button beside the details, and a task with no PR has none.
+    bounds(cx, "btn-thread-pr");
+    view.update(cx, |v, cx| v.open_thread("t-o-r-2", cx));
+    cx.run_until_parked();
+    bounds(cx, "btn-thread-details");
+    assert!(cx.debug_bounds("btn-thread-pr").is_none());
+}
+
+#[gpui::test]
 fn a_push_by_a_finished_agent_queues_the_tasks_stacked_on_it(cx: &mut TestAppContext) {
     let _store = Fixture::new("restack");
     let (view, cx) = open(cx);

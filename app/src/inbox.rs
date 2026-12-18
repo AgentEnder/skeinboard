@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use gpui::component::Sizable as _;
 use gpui::component::scroll::ScrollableElement;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 use skbd_ops::thread::{self, Entry, From};
@@ -821,6 +822,13 @@ impl BoardView {
                     .children(term.map(|term| {
                         self.button("thread-terminal", "terminal")
                             .on_click(cx.listener(move |view, _, _, cx| view.open_terminal(&terminal, &term, cx)))
+                    }))
+                    .children(t.prs.iter().find(|r| r.is_open() && r.url.is_some()).map(|pr| {
+                        let url = pr.url.clone().unwrap_or_default();
+                        self.button("thread-pr", "")
+                            .child(gpui::component::Icon::new(gpui::component::IconName::Github).small())
+                            .tooltip(crate::overlay::tip(format!("open PR {} in the browser", pr.label)))
+                            .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
                     }))
                     .child(
                         self.button("thread-details", "details")

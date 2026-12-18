@@ -66,7 +66,7 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
     move |window, cx| gpui::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
 }
 
-pub const KEYS: [(&str, &str); 27] = [
+pub const KEYS: [(&str, &str); 28] = [
     ("j k", "move down / up the column"),
     ("h l", "move between columns"),
     ("1 \u{2013} 6", "jump to a column"),
@@ -75,6 +75,7 @@ pub const KEYS: [(&str, &str); 27] = [
     ("b", "rebase it"),
     ("f", "focus its agent: its terminal tab here, or its multiplexer"),
     ("\u{2318}J", "open the terminal of the agent that most needs a look"),
+    ("\u{2318}K", "the command palette: the task's actions, the board's commands and tasks by name"),
     ("c", "copy the task id"),
     ("right-click", "a card's menu: open, refetch, work, rebase, mark"),
     ("/", "search the cards by text; esc clears"),
@@ -544,11 +545,24 @@ impl BoardView {
             "work-in" => (most(560.), self.work_in_layer(cx)),
             "checkout" => (most(680.), self.checkout_layer(cx)),
             "close" => (most(640.), self.close_layer(cx)),
+            "spotlight" => (most(620.), self.spotlight_layer(cx)),
             "detail" => (most(720.), self.detail_layer(Some(viewport), cx)),
             "draft" => (most(860.), self.prose_layer(Some(viewport), cx)),
             _ => (most(980.), self.config_layer(viewport, cx)),
         };
         Some((wide, inside?))
+    }
+
+    /// Take the keyboard back from an overlay that is closing. The kit moves
+    /// focus as it finishes the close, to the dialog around whatever overlay
+    /// is left, and the board's keys are not heard there. So the board takes
+    /// it now and again once the kit is done.
+    fn refocus_once_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refocus = true;
+        cx.defer_in(window, |view, _, cx| {
+            view.refocus = true;
+            cx.notify();
+        });
     }
 
     /// Keep each open overlay in the kit's dialog, which gives it the backdrop and holds focus inside.
@@ -557,9 +571,20 @@ impl BoardView {
         use gpui::component::dialog::DialogEntrance;
 
         // A later name opens over an earlier one.
-        const SHEETS: [&str; 12] = [
-            "detail", "draft", "picker", "mixer", "slack", "review", "launch", "new-task", "work-in", "checkout",
-            "close", "config",
+        const SHEETS: [&str; 13] = [
+            "detail",
+            "draft",
+            "picker",
+            "mixer",
+            "slack",
+            "review",
+            "launch",
+            "new-task",
+            "work-in",
+            "checkout",
+            "close",
+            "config",
+            "spotlight",
         ];
         for name in SHEETS {
             let wanted = self.sheet(name, viewport, cx).is_some();
@@ -568,7 +593,7 @@ impl BoardView {
             }
             if let Some(open) = self.sheets.remove(name) {
                 window.close_dialog_by_id(open, cx);
-                self.refocus = true;
+                self.refocus_once_closed(window, cx);
                 continue;
             }
             let board = cx.entity().downgrade();
@@ -597,6 +622,7 @@ impl BoardView {
                     .on_close(move |_, window, cx| {
                         shut.update(cx, |view, cx| {
                             view.sheets.remove(name);
+                            view.refocus_once_closed(window, cx);
                             let escape = gpui::KeyDownEvent {
                                 keystroke: gpui::Keystroke::parse("escape").unwrap(),
                                 is_held: false,

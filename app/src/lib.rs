@@ -34,6 +34,7 @@ mod review;
 mod select;
 mod settings;
 mod slack;
+mod spotlight;
 mod state;
 mod term;
 mod theme;
@@ -239,6 +240,7 @@ struct BoardView {
     creating: Option<newtask::NewTask>,
     /// The open dialog that asks which repos a task's work needs.
     working_in: Option<workin::WorkIn>,
+    spotlight: Option<spotlight::Spotlight>,
     choosing: Option<checkout::Picker>,
     /// The launch box starts a new agent even though the task has one.
     fresh: bool,
@@ -442,6 +444,7 @@ impl BoardView {
             adding: None,
             creating: None,
             working_in: None,
+            spotlight: None,
             choosing: None,
             configuring: None,
             fresh: false,
@@ -1730,6 +1733,9 @@ impl BoardView {
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.spotlight.is_some() {
+            return self.spotlight_key(event, cx);
+        }
         // A terminal tab has the keyboard, and passes on only the cmd-keys it
         // does not use. The ones that leave the tab are the only ones heard.
         // A text box in an agent's question has the keyboard, on any tab of the details.
@@ -1744,7 +1750,9 @@ impl BoardView {
             return;
         }
         if self.detail_tab.is_some() && !self.draft_has_keys() {
-            if event.keystroke.modifiers.platform && event.keystroke.key == "j" {
+            if event.keystroke.modifiers.platform && event.keystroke.key == "k" {
+                self.open_spotlight(cx);
+            } else if event.keystroke.modifiers.platform && event.keystroke.key == "j" {
                 self.close_detail();
                 cx.notify();
             } else if let Some(to) = detail::TabKey::of(&event.keystroke) {
@@ -1792,6 +1800,9 @@ impl BoardView {
         }
         let stroke = &event.keystroke;
         let mods = stroke.modifiers;
+        if mods.platform && stroke.key == "k" {
+            return self.open_spotlight(cx);
+        }
         if mods.platform && stroke.key == "c" && self.copy_selection(window, cx) {
             return;
         }
