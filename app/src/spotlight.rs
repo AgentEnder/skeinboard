@@ -129,6 +129,21 @@ pub fn link_entries(link: &Linked, can_spawn: bool) -> Vec<Entry> {
     out
 }
 
+/// The task that a row for `t` opens. A task merged into another has nothing
+/// left of its own, so its row opens the one that took it.
+fn stands_for<'a>(t: &'a Task, tasks: &[&'a Task]) -> &'a Task {
+    let mut at = t;
+    // A task that took one may itself have been merged since.
+    for _ in 0..4 {
+        let note = at.note.as_deref().filter(|_| at.status.as_deref() == Some("dismissed"));
+        let into =
+            note.and_then(|note| note.strip_prefix(skbd_ops::FOLD_NOTE)).and_then(|id| id.split_whitespace().next());
+        let Some(next) = into.and_then(|id| tasks.iter().find(|other| other.id == id)) else { break };
+        at = next;
+    }
+    at
+}
+
 /// The rows for what is typed. A label that starts with it comes first within its kind.
 pub fn entries(
     task: Option<&Task>,
@@ -157,7 +172,11 @@ pub fn entries(
     if !typed.is_empty() {
         let named = tasks.iter().filter(|t| matches(&format!("{} {}", t.title, t.id), typed)).take(TASKS);
         add(named
-            .map(|t| Entry { label: t.title.clone(), on: format!("go to {}", t.id), run: Do::Go(t.id.clone()) })
+            .map(|t| {
+                let opens = stands_for(t, tasks);
+                let on = if opens.id == t.id { format!("go to {}", t.id) } else { format!("merged into {}", opens.id) };
+                Entry { label: t.title.clone(), on, run: Do::Go(opens.id.clone()) }
+            })
             .collect());
     }
     out
@@ -444,6 +463,36 @@ mod tests {
             "a task is found by its id"
         );
         assert!(entries(None, true, &board, &tasks, "nothing like it").is_empty());
+    }
+
+    #[test]
+    fn a_task_merged_into_another_opens_the_one_that_took_it() {
+        let gone = |id: &str, into: &str| Task {
+            id: id.into(),
+            title: format!("old {id}"),
+            status: Some("dismissed".into()),
+            note: Some(format!("merged into {into}")),
+            ..Task::default()
+        };
+        let (first, second) = (gone("t-a", "t-b"), gone("t-b", "t-c"));
+        let kept = Task { id: "t-c".into(), title: "the fix".into(), ..Task::default() };
+        // A task dismissed by hand keeps its own row, whatever its note says.
+        let closed = Task { note: Some("not planned".into()), ..gone("t-d", "") };
+        let lost = gone("t-e", "t-nowhere");
+        let tasks = [&first, &second, &kept, &closed, &lost];
+
+        let found = entries(None, true, &[], &tasks, "old");
+        let rows: Vec<_> = found.iter().map(|entry| (entry.label.as_str(), entry.on.as_str(), &entry.run)).collect();
+        let go = |id: &str| Do::Go(id.into());
+        assert_eq!(
+            rows,
+            [
+                ("old t-a", "merged into t-c", &go("t-c")),
+                ("old t-b", "merged into t-c", &go("t-c")),
+                ("old t-d", "go to t-d", &go("t-d")),
+                ("old t-e", "go to t-e", &go("t-e")),
+            ]
+        );
     }
 
     #[test]

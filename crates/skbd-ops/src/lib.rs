@@ -19,6 +19,7 @@ pub mod preview;
 pub use skbd_board::asks;
 pub use skbd_board::said;
 pub use skbd_board::thread;
+pub use skbd_store::reconcile::FOLD_NOTE;
 pub use skbd_store::timeline;
 pub mod scan;
 pub mod view;
