@@ -432,7 +432,7 @@ A (typed): but rebase onto master before merging
 
 The first line is `status=cancelled` when you dismissed the question and `status=timeout` when nobody answered within `--wait`. The question is one JSON file in `<store>/asks` until it is answered.
 
-A question outlives its command. When the wait runs out, or the agent stops the command, the question stays on the board. Answer it then and the board sends the answers to that agent as a message, or to the task's lead when that agent's terminal is gone. With no agent left to reach, the answers stay in the task's notes.
+A question outlives its command. When the wait runs out, or the agent stops the command, the question stays on the board. Answer it then and the board sends the answers to that agent as a message, or to the task's lead when that agent's terminal is gone. When every terminal is gone, as after an agent was closed for sitting idle, the lead comes back in its session to read them. An agent you detached is not brought back, and its answers stay in the task's notes.
 
 A draft shown with `skbd preview` outlives its command the same way, and a later decision reaches the agent as a message. Only an agent on a task can ask this way.
 

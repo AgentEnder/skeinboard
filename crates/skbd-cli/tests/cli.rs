@@ -1267,12 +1267,13 @@ fn a_pane_opened_by_hand_is_adopted() {
     assert_eq!(let_go.out, format!("{id} let go of its agent"), "letting go of an agent says so");
     assert_eq!(
         (&after["agents"], after["status"].as_str()),
-        (&json!([{ "name": "somebody-else" }]), Some("triaged")),
-        "the task has no terminal and no claim after it, only the name its agent went by"
+        (&json!([{ "name": "somebody-else", "detached": true }]), Some("triaged")),
+        "the task has no terminal and no claim after it, only the name its agent went by and that it was let go"
     );
     assert!(!logged(&log).contains("tab close"), "and the agent keeps its tab");
     assert_eq!(in_pane(&[], &["adopt", id, "--clear"]).code, 1);
     in_pane(IN_PANE_3, &["adopt", id]);
+    assert_eq!(s.show(id)["agents"][0]["detached"], Value::Null, "an agent adopted again is back on the task");
     std::fs::write(&log, "").unwrap();
     in_pane(&[], &["set", id, "done"]);
     assert!(!logged(&log).contains("tab close"), "an adopted pane is never closed, only forgotten");

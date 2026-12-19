@@ -1423,7 +1423,13 @@ pub fn adopt(ops: &Ops, args: &Adopt) -> Result<Adopted> {
         if task.front.agents.get(at).is_none_or(|agent| agent.mux.is_none()) {
             bail!("{id} has no agent to let go of");
         }
+        let before = task.front.agents.len();
         ops.mux.let_go(&mut task.front, at)?;
+        // A lead that kept its place was taken off by hand. A sweep that closes one leaves no mark.
+        let stayed = at == 0 && task.front.agents.len() == before;
+        if let Some(lead) = task.front.agents.first_mut().filter(|_| stayed) {
+            lead.detached = true;
+        }
         ops.save(&mut task)?;
         return Ok(Adopted::LetGo { id });
     }
@@ -1851,6 +1857,73 @@ pub fn say(ops: &Ops, to: &str, text: &str, who: Option<usize>) -> Result<Told> 
     };
     ops.mux.send(&block, text)?;
     Ok(Told::Sent { to, from: None, at: where_of(ops, &block)? })
+}
+
+/// Where an answer goes once the command that asked for it has stopped waiting.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Route {
+    /// To the agent at this place in the task's list, whose terminal answers.
+    Live(usize),
+    /// Every terminal is gone and the lead was not detached, so it comes back in its session.
+    Resume,
+    Nobody,
+}
+
+/// The agent that asked from `term` when its terminal answers, and the acting lead otherwise.
+fn route(agents: &[Agent], statuses: &[Option<String>], term: Option<&str>, can_spawn: bool) -> Route {
+    let asked = agents
+        .iter()
+        .position(|agent| term.is_some() && agent.mux.as_ref().and_then(|block| block.field("term")) == term);
+    let live = |at: &usize| statuses.get(*at).is_some_and(Option::is_some);
+    if let Some(who) = asked.filter(live).or_else(|| mux::acting_lead(statuses)) {
+        return Route::Live(who);
+    }
+    let back = |lead: &Agent| !lead.detached && (lead.mux.is_some() || lead.session.is_some());
+    if can_spawn && agents.first().is_some_and(back) { Route::Resume } else { Route::Nobody }
+}
+
+/// Send the person's `text` down its [`Route`], once the command that was to read it has
+/// stopped waiting. `None` when there is nobody to send it to.
+pub fn say_late(ops: &Ops, task: &str, term: Option<&str>, text: &str, can_spawn: bool) -> Result<Option<Told>> {
+    let record = ops.must_read(Some(task))?;
+    let text: String = text.chars().take(3800).collect();
+    let who = match route(&record.front.agents, &ops.statuses(&record.front), term, can_spawn) {
+        Route::Live(who) => Some(who),
+        Route::Resume => None,
+        Route::Nobody => return Ok(None),
+    };
+    say(ops, task, &text, who).map(Some)
+}
+
+#[cfg(test)]
+mod late_tests {
+    use super::*;
+
+    #[test]
+    fn a_late_answer_brings_back_an_agent_that_was_closed_and_not_one_that_was_detached() {
+        let in_term = |term: &str| {
+            let mut block = MuxBlock { driver: Some("builtin".into()), ..MuxBlock::default() };
+            block.set_field("term", term);
+            Agent::in_terminal(block)
+        };
+        let closed = Agent { session: Some(AgentSession::default()), ..Agent::default() };
+        let (idle, gone) = (Some("idle".to_string()), None);
+
+        // The agent that asked gets it while its terminal answers, and the lead when it does not.
+        let two = [in_term("a"), in_term("b")];
+        assert_eq!(route(&two, &[idle.clone(), idle.clone()], Some("b"), true), Route::Live(1));
+        assert_eq!(route(&two, &[idle.clone(), gone.clone()], Some("b"), true), Route::Live(0));
+
+        // A terminal that died, or one closed for idling, leaves a lead to resume.
+        assert_eq!(route(&two[..1], std::slice::from_ref(&gone), Some("a"), true), Route::Resume);
+        assert_eq!(route(std::slice::from_ref(&closed), std::slice::from_ref(&gone), Some("a"), true), Route::Resume);
+        assert_eq!(route(std::slice::from_ref(&closed), std::slice::from_ref(&gone), Some("a"), false), Route::Nobody);
+
+        // Detached, it stays away. So does a task with no agent on record.
+        let detached = Agent { detached: true, ..closed };
+        assert_eq!(route(&[detached], &[gone], Some("a"), true), Route::Nobody);
+        assert_eq!(route(&[], &[], Some("a"), true), Route::Nobody);
+    }
 }
 
 /// What a cleanup closed and removed, or would.

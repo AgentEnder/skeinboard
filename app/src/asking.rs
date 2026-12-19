@@ -4,6 +4,7 @@
 
 use gpui::component::scroll::ScrollableElement as _;
 use gpui::{AnyElement, Context, KeyDownEvent, SharedString, Window, div, prelude::*, px};
+use skbd_ops::agents::Told;
 use skbd_ops::asks::{self, Ask, Reply};
 
 use crate::field::Field;
@@ -180,6 +181,7 @@ impl BoardView {
         text: impl FnOnce() -> String + Send + 'static,
         cx: &mut Context<Self>,
     ) {
+        let can_spawn = self.can_spawn;
         cx.spawn(async move |this, cx| {
             // A command that still waits reads the file and clears it away.
             for _ in 0..5 {
@@ -193,17 +195,26 @@ impl BoardView {
                 .background_executor()
                 .spawn(async move {
                     let text = text();
-                    let Some(to) = to else { return Ok(false) };
-                    cli::run(|ops| reach(ops, &to, term.as_deref(), &text))
+                    let Some(to) = to else { return Ok(None) };
+                    cli::run(|ops| skbd_ops::agents::say_late(ops, &to, term.as_deref(), &text, can_spawn))
                 })
                 .await;
             let task = task.unwrap_or_else(|| "no task".into());
             this.update(cx, |view, cx| match sent {
-                Ok(true) => {
+                Ok(Some(Told::Sent { .. })) => {
                     cli::log("action", &format!("sent {task}'s agent what its command no longer waited for"));
                     view.say(format!("sent it to {task}'s agent"), cx);
                 }
-                Ok(false) => cli::log("action", &format!("{task}: no agent to send a late answer to")),
+                Ok(Some(Told::Started { resumed, .. })) => {
+                    let how = if resumed { "resumed" } else { "started" };
+                    cli::log("action", &format!("{how} {task}'s agent to read what its command no longer waited for"));
+                    view.say(format!("{how} {task}'s agent to read it"), cx);
+                    view.reload(cx);
+                }
+                Ok(Some(Told::Noted { why, .. })) => {
+                    cli::log("action", &format!("{task}: a late answer stays in its notes, because {why}"));
+                }
+                Ok(None) => cli::log("action", &format!("{task}: no agent to send a late answer to")),
                 Err(err) => view.fail(&task, err, cx),
             })
             .ok();
@@ -480,21 +491,4 @@ mod tests {
         assert!(!replies.iter().any(Reply::is_empty));
         assert!(Asking::of(Ask { questions: vec![Question::default()], ..Ask::default() }).replies()[0].is_empty());
     }
-}
-
-/// Send `text` to the agent in `term`, or to the task's acting lead when that
-/// one is gone. `false` when no agent of the task has a terminal that answers.
-fn reach(ops: &skbd_ops::Ops, task: &str, term: Option<&str>, text: &str) -> skbd_ops::Result<bool> {
-    let record = ops.must_read(Some(task))?;
-    let statuses = ops.statuses(&record.front);
-    let asked = record
-        .front
-        .agents
-        .iter()
-        .position(|agent| term.is_some() && agent.mux.as_ref().and_then(|block| block.field("term")) == term);
-    let live = |at: &usize| statuses.get(*at).is_some_and(Option::is_some);
-    let Some(who) = asked.filter(live).or_else(|| skbd_agents::mux::acting_lead(&statuses)) else { return Ok(false) };
-    let text: String = text.chars().take(3800).collect();
-    skbd_ops::agents::say(ops, task, &text, Some(who))?;
-    Ok(true)
 }

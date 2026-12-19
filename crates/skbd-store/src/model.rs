@@ -111,6 +111,9 @@ pub struct Agent {
     /// The session to resume it in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<AgentSession>,
+    /// Somebody took it off the task, so nothing brings it back unasked.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub detached: bool,
     #[serde(flatten)]
     pub extra: Extra,
 }

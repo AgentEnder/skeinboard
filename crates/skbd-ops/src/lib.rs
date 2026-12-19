@@ -329,6 +329,10 @@ impl Ops {
     /// Write a task back, stamped as changed now.
     pub(crate) fn save(&self, task: &mut Task) -> Result<Written> {
         task.front.updated = Some(store::now());
+        // An agent given a terminal again is back on the task.
+        for agent in task.front.agents.iter_mut().filter(|agent| agent.mux.is_some()) {
+            agent.detached = false;
+        }
         // A finished task that is live again was put back by whoever is saving it.
         if store::is_terminal(&task.front.status) {
             task.front.reopened = None;
