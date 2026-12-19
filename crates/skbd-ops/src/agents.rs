@@ -11,6 +11,7 @@ use skbd_agents::agents::{self, ArgOpts};
 use skbd_agents::mux::{self, ByHand, OpenRequest, Swept};
 use skbd_board::jobs::{self, Ask};
 use skbd_config::config;
+pub use skbd_store::model::Asker;
 use skbd_store::model::{Agent, AgentSession, Front, Loop, MuxBlock, Ref, Request};
 use skbd_store::reconcile::merge_refs;
 use skbd_store::store;
@@ -600,7 +601,14 @@ fn resume_agent(ops: &Ops, task: &mut Task, args: &Spawn) -> Result<Spawned> {
     }
     let spawned = ops.mux.open_in(
         &driver,
-        &OpenRequest { label: &task.id, cwd, prompt: None, name: &task.id, agent: Some(kind), resume: Some(id) },
+        &OpenRequest {
+            label: &task.id,
+            cwd,
+            prompt: filled(&args.say),
+            name: &task.id,
+            agent: Some(kind),
+            resume: Some(id),
+        },
     )?;
     let action = lead.mux.as_ref().and_then(|m| m.action.clone()).unwrap_or_else(|| "work".to_string());
     let agent = spawned.agent.clone();
@@ -1859,40 +1867,106 @@ pub fn say(ops: &Ops, to: &str, text: &str, who: Option<usize>) -> Result<Told> 
     Ok(Told::Sent { to, from: None, at: where_of(ops, &block)? })
 }
 
+/// The agent in the terminal this runs in, noted on what it asks so the answer finds it again.
+pub fn asker_here(ops: &Ops) -> Option<Asker> {
+    let by = Asker { mux: ops.mux.here(None).ok(), session: agents::here() };
+    (by != Asker::default()).then_some(by)
+}
+
 /// Where an answer goes once the command that asked for it has stopped waiting.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Route {
     /// To the agent at this place in the task's list, whose terminal answers.
     Live(usize),
-    /// Every terminal is gone and the lead was not detached, so it comes back in its session.
-    Resume,
+    /// The agent at this place comes back in its session to read it.
+    Resume(usize),
+    /// The agent that asked has left the task's list, and joins it again in the session it asked from.
+    Rejoin,
     Nobody,
 }
 
-/// The agent that asked from `term` when its terminal answers, and the acting lead otherwise.
-fn route(agents: &[Agent], statuses: &[Option<String>], term: Option<&str>, can_spawn: bool) -> Route {
-    let asked = agents
-        .iter()
-        .position(|agent| term.is_some() && agent.mux.as_ref().and_then(|block| block.field("term")) == term);
-    let live = |at: &usize| statuses.get(*at).is_some_and(Option::is_some);
-    if let Some(who) = asked.filter(live).or_else(|| mux::acting_lead(statuses)) {
-        return Route::Live(who);
-    }
-    let back = |lead: &Agent| !lead.detached && (lead.mux.is_some() || lead.session.is_some());
-    if can_spawn && agents.first().is_some_and(back) { Route::Resume } else { Route::Nobody }
+/// The place in a task's list of the agent that asked: by the terminal it asked from, or by its session.
+fn place_of_asker(agents: &[Agent], term: Option<&str>, by: Option<&Asker>) -> Option<usize> {
+    let block = by.and_then(|by| by.mux.as_ref());
+    let session = by.and_then(|by| by.session.as_ref()).and_then(|session| session.id.as_deref());
+    agents.iter().position(|agent| {
+        let here = agent.mux.as_ref();
+        (term.is_some() && here.and_then(|had| had.field("term")) == term)
+            || block.zip(here).is_some_and(|(asked, had)| mux::same_agent(asked, had))
+            || (session.is_some() && agent.session.as_ref().and_then(|had| had.id.as_deref()) == session)
+    })
 }
 
-/// Send the person's `text` down its [`Route`], once the command that was to read it has
-/// stopped waiting. `None` when there is nobody to send it to.
-pub fn say_late(ops: &Ops, task: &str, term: Option<&str>, text: &str, can_spawn: bool) -> Result<Option<Told>> {
-    let record = ops.must_read(Some(task))?;
-    let text: String = text.chars().take(3800).collect();
-    let who = match route(&record.front.agents, &ops.statuses(&record.front), term, can_spawn) {
-        Route::Live(who) => Some(who),
-        Route::Resume => None,
-        Route::Nobody => return Ok(None),
+/// The answer is for the agent that asked. `asker` is its place in the list, and `named`
+/// says the question recorded who asked. A question that did not goes to the acting lead.
+fn route(agents: &[Agent], statuses: &[Option<String>], asker: Option<usize>, named: bool, can_spawn: bool) -> Route {
+    let live = |at: usize| statuses.get(at).is_some_and(Option::is_some);
+    // An agent somebody detached is not brought back. An extra one detached leaves the list.
+    let back = |at: usize| {
+        agents.get(at).is_some_and(|agent| !agent.detached && (agent.mux.is_some() || agent.session.is_some()))
     };
-    say(ops, task, &text, who).map(Some)
+    let resume = |at: usize| if can_spawn && back(at) { Route::Resume(at) } else { Route::Nobody };
+    match asker {
+        Some(at) if live(at) => Route::Live(at),
+        Some(at) => resume(at),
+        None if named && can_spawn => Route::Rejoin,
+        None if named => Route::Nobody,
+        None => mux::acting_lead(statuses).map_or_else(|| resume(0), Route::Live),
+    }
+}
+
+/// Send the person's `text` to the agent that asked for it, once the command that was to
+/// read it has stopped waiting. `term` and `by` are what the question recorded of that agent.
+/// `None` when there is nobody to send it to.
+pub fn say_late(
+    ops: &Ops,
+    task: &str,
+    term: Option<&str>,
+    by: Option<&Asker>,
+    text: &str,
+    can_spawn: bool,
+) -> Result<Option<Told>> {
+    let mut record = ops.must_read(Some(task))?;
+    let to = record.id.clone();
+    let text: String = text.chars().take(3800).collect();
+    // The terminal it asked from still answers, whether or not the task still lists it.
+    if let Some(block) = by.and_then(|by| by.mux.as_ref()).filter(|block| ops.status_of(Some(block)).is_some()) {
+        ops.mux.send(block, &text)?;
+        return Ok(Some(Told::Sent { to, from: None, at: where_of(ops, block)? }));
+    }
+    let session = by.and_then(|by| by.session.clone());
+    let asked_in = session.as_ref().and_then(|session| session.id.clone());
+    // An agent whose record holds no session yet is known by the one its terminal began.
+    let began = |agent: &Agent| {
+        let found = agents::session_of(&record.front, agent).ok().flatten();
+        asked_in.is_some() && found.and_then(|session| session.id) == asked_in
+    };
+    let asker = place_of_asker(&record.front.agents, term, by).or_else(|| record.front.agents.iter().position(began));
+    let at = match route(&record.front.agents, &ops.statuses(&record.front), asker, session.is_some(), can_spawn) {
+        Route::Live(who) => return say(ops, task, &text, Some(who)).map(Some),
+        Route::Nobody => return Ok(None),
+        Route::Resume(at) => at,
+        Route::Rejoin => {
+            record.front.agents.push(Agent { session, ..Agent::default() });
+            record.front.agents.len() - 1
+        }
+    };
+    if store::is_terminal(&record.front.status) {
+        return Ok(Some(Told::Noted { to, from: None, why: "the task is finished".to_string() }));
+    }
+    // The prompt rides on a command line, so one of several lines is read from a file.
+    let prompt = read_brief(&write_brief(ops, &brief_name(&to, "ask"), &text)?, &to);
+    let job = Spawn { id: to.clone(), who: Some((at + 1).to_string()), say: Some(prompt), ..Spawn::default() };
+    match resume_agent(ops, &mut record, &job) {
+        Ok(Spawned::Resumed { at, .. }) => Ok(Some(Told::Started { to, from: None, at, resumed: true })),
+        Ok(_) => Ok(None),
+        Err(Error::Mux(mux::Error::NoSession { .. })) => Ok(Some(Told::Noted {
+            to,
+            from: None,
+            why: "the agent that asked left no session to come back in".to_string(),
+        })),
+        Err(err) => Err(err),
+    }
 }
 
 #[cfg(test)]
@@ -1900,29 +1974,49 @@ mod late_tests {
     use super::*;
 
     #[test]
-    fn a_late_answer_brings_back_an_agent_that_was_closed_and_not_one_that_was_detached() {
+    fn a_late_answer_goes_to_the_agent_that_asked_and_brings_it_back_unless_it_was_detached() {
         let in_term = |term: &str| {
             let mut block = MuxBlock { driver: Some("builtin".into()), ..MuxBlock::default() };
             block.set_field("term", term);
             Agent::in_terminal(block)
         };
-        let closed = Agent { session: Some(AgentSession::default()), ..Agent::default() };
-        let (idle, gone) = (Some("idle".to_string()), None);
+        let session = |id: &str| AgentSession { id: Some(id.into()), ..AgentSession::default() };
+        let closed = Agent { session: Some(session("s-lead")), ..Agent::default() };
+        let (idle, gone) = (Some("idle".to_string()), None::<String>);
 
-        // The agent that asked gets it while its terminal answers, and the lead when it does not.
-        let two = [in_term("a"), in_term("b")];
-        assert_eq!(route(&two, &[idle.clone(), idle.clone()], Some("b"), true), Route::Live(1));
-        assert_eq!(route(&two, &[idle.clone(), gone.clone()], Some("b"), true), Route::Live(0));
+        // The agent that asked is found by its terminal, or by its session once that is gone.
+        let two = [in_term("a"), Agent { session: Some(session("s-b")), ..in_term("b") }];
+        assert_eq!(place_of_asker(&two, Some("b"), None), Some(1));
+        let by = Asker { mux: two[0].mux.clone(), session: None };
+        assert_eq!(place_of_asker(&two, None, Some(&by)), Some(0));
+        let by = Asker { mux: None, session: Some(session("s-b")) };
+        assert_eq!(place_of_asker(&two, None, Some(&by)), Some(1));
+        assert_eq!(place_of_asker(&two, Some("c"), Some(&Asker { mux: None, session: Some(session("s-c")) })), None);
 
-        // A terminal that died, or one closed for idling, leaves a lead to resume.
-        assert_eq!(route(&two[..1], std::slice::from_ref(&gone), Some("a"), true), Route::Resume);
-        assert_eq!(route(std::slice::from_ref(&closed), std::slice::from_ref(&gone), Some("a"), true), Route::Resume);
-        assert_eq!(route(std::slice::from_ref(&closed), std::slice::from_ref(&gone), Some("a"), false), Route::Nobody);
+        // It gets the answer while its terminal answers. With that gone it comes back,
+        // and a live lead that did not ask is left alone.
+        assert_eq!(route(&two, &[idle.clone(), idle.clone()], Some(1), true, true), Route::Live(1));
+        assert_eq!(route(&two, &[idle.clone(), gone.clone()], Some(1), true, true), Route::Resume(1));
+        assert_eq!(route(&two, &[idle.clone(), gone.clone()], Some(1), true, false), Route::Nobody);
+        // Swept off the list, it joins again in the session it asked from.
+        assert_eq!(route(&two[..1], std::slice::from_ref(&idle), None, true, true), Route::Rejoin);
+        assert_eq!(route(&two[..1], std::slice::from_ref(&idle), None, true, false), Route::Nobody);
 
-        // Detached, it stays away. So does a task with no agent on record.
-        let detached = Agent { detached: true, ..closed };
-        assert_eq!(route(&[detached], &[gone], Some("a"), true), Route::Nobody);
-        assert_eq!(route(&[], &[], Some("a"), true), Route::Nobody);
+        // A lead closed for idling comes back. One that was detached stays away.
+        assert_eq!(
+            route(std::slice::from_ref(&closed), std::slice::from_ref(&gone), Some(0), true, true),
+            Route::Resume(0)
+        );
+        let detached = Agent { detached: true, ..closed.clone() };
+        assert_eq!(route(&[detached], std::slice::from_ref(&gone), Some(0), true, true), Route::Nobody);
+
+        // A question that recorded nobody goes to the acting lead, or brings the lead back.
+        assert_eq!(route(&two, &[gone.clone(), idle], None, false, true), Route::Live(1));
+        assert_eq!(
+            route(std::slice::from_ref(&closed), std::slice::from_ref(&gone), None, false, true),
+            Route::Resume(0)
+        );
+        assert_eq!(route(&[], &[], None, false, true), Route::Nobody);
     }
 }
 

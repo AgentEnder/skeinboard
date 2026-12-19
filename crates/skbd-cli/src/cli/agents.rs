@@ -260,6 +260,9 @@ pub(super) fn preview(ops: &Ops, argv: &[String]) -> Result<()> {
         anyhow::bail!("{wait} is not a duration; try 30m, 4h or 900s")
     };
     let asked = preview::ask(ops, std::path::Path::new(file), f.text("title"), f.text("on-accept"))?;
+    if let Some(by) = agents::asker_here(ops) {
+        preview::note_asker(&ops.store.dir, &asked.id, by)?;
+    }
     eprintln!("skbd preview: waiting id={}  the board shows it under \"drafts to read\"", asked.id);
     let outcome = preview::wait(&ops.store.dir, &asked.id, std::time::Duration::from_secs_f64(limit));
     // The draft with the person's edits made is left beside the draft, which is not touched.
@@ -307,6 +310,9 @@ pub(super) fn ask_user(ops: &Ops, argv: &[String]) -> Result<()> {
         anyhow::bail!("ask-user is for a task's agent, and no task's agent runs in this terminal. Ask in the terminal.")
     };
     let asked = asks::put(&ops.store.dir, &task, term.as_deref(), questions)?;
+    if let Some(by) = agents::asker_here(ops) {
+        asks::note_asker(&ops.store.dir, &asked.id, by)?;
+    }
     eprintln!("skbd ask-user: waiting id={}  the board shows it on {task}", asked.id);
     let outcome = asks::wait(&ops.store.dir, &asked.id, std::time::Duration::from_secs_f64(limit));
     println!("{}", asks::report(&outcome));

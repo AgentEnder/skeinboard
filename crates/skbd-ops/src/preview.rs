@@ -51,6 +51,9 @@ pub struct Preview {
     /// The built-in terminal that agent runs in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<String>,
+    /// The agent that asked, which the decision is for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<skbd_store::model::Asker>,
     pub title: String,
     /// The draft's file name, which the notes are reported against.
     pub file: String,
@@ -138,6 +141,7 @@ pub fn ask(ops: &Ops, source: &Path, title: Option<&str>, on_accept: Option<&str
         id: format!("p-{stamp}-{}", std::process::id()),
         task: crate::agents::task_here(ops),
         term: std::env::var(skbd_agents::mux::builtin::TERM_VAR).ok().filter(|term| !term.is_empty()),
+        by: None,
         from: std::fs::canonicalize(source).ok().map(|path| path.to_string_lossy().into_owned()),
         title: title.map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&file).to_string(),
         file,
@@ -149,6 +153,13 @@ pub fn ask(ops: &Ops, source: &Path, title: Option<&str>, on_accept: Option<&str
     };
     write(&ops.store.dir, &preview)?;
     Ok(preview)
+}
+
+/// Note the agent that asked on a preview that is up. Finding it takes a moment, so the
+/// draft is put up first. One already taken down is left alone.
+pub fn note_asker(store_dir: &Path, id: &str, by: skbd_store::model::Asker) -> Result<()> {
+    let Some(preview) = read(store_dir, id) else { return Ok(()) };
+    write(store_dir, &Preview { by: Some(by), ..preview })
 }
 
 /// Record the person's decision. Notes with nothing written are dropped.

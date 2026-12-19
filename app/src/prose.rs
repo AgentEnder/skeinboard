@@ -550,7 +550,7 @@ impl BoardView {
                 self.say(format!("{verdict}: {title}"), cx);
                 let (dir, id) = (cli::store_dir(), told.id.clone());
                 let unread = move || preview::read(&dir, &id).is_some();
-                let (dir, task, term) = (cli::store_dir(), told.task.clone(), told.term.clone());
+                let (dir, task, term, by) = (cli::store_dir(), told.task.clone(), told.term.clone(), told.by.clone());
                 // The command that showed the draft timed out or was stopped, so its agent is told here.
                 let text = move || {
                     preview::discard(&dir, &told.id);
@@ -558,7 +558,7 @@ impl BoardView {
                     let report = preview::report(&preview::Outcome::Answered(Box::new(told)), applied.as_deref());
                     format!("Your `skbd preview` command stopped waiting before I decided. My decision:\n\n{report}")
                 };
-                self.send_unread(task, term, unread, text, cx);
+                self.send_unread(task, term, by, unread, text, cx);
             }
             Err(err) => {
                 cli::log("action", &format!("FAILED: answering the draft \"{title}\": {err}"));

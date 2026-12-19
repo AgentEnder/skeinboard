@@ -167,7 +167,7 @@ impl BoardView {
                 "Your `skbd ask-user` command stopped waiting before I answered. My answers:\n\n{answers}\n\n{cite}"
             )
         };
-        self.send_unread(Some(ask.task), ask.term, unread, text, cx);
+        self.send_unread(Some(ask.task), ask.term, ask.by, unread, text, cx);
     }
 
     /// Send what a command was to read to its agent instead, when two seconds
@@ -177,6 +177,7 @@ impl BoardView {
         &mut self,
         task: Option<String>,
         term: Option<String>,
+        by: Option<skbd_ops::agents::Asker>,
         unread: impl Fn() -> bool + 'static,
         text: impl FnOnce() -> String + Send + 'static,
         cx: &mut Context<Self>,
@@ -196,7 +197,7 @@ impl BoardView {
                 .spawn(async move {
                     let text = text();
                     let Some(to) = to else { return Ok(None) };
-                    cli::run(|ops| skbd_ops::agents::say_late(ops, &to, term.as_deref(), &text, can_spawn))
+                    cli::run(|ops| skbd_ops::agents::say_late(ops, &to, term.as_deref(), by.as_ref(), &text, can_spawn))
                 })
                 .await;
             let task = task.unwrap_or_else(|| "no task".into());

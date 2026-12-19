@@ -1636,6 +1636,10 @@ fn a_draft_shown_from_a_built_in_terminal_names_the_task_of_its_agent() {
         preview.expect("the draft is on file while the agent waits")
     });
     assert_eq!(preview["task"], id, "so the board can show the draft beside that task");
+    // A draft nobody decided on stays up, with the agent that asked noted on it for a later decision.
+    let kept = std::fs::read_dir(s.store().join("previews")).unwrap().flatten().next().unwrap().path();
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(kept).unwrap()).unwrap();
+    assert_eq!(kept["by"]["mux"]["term"], "term-abc-1");
 }
 
 #[test]

@@ -88,6 +88,19 @@ pub struct AgentSession {
     pub extra: Extra,
 }
 
+/// The agent that asked its person something, as it was when it asked.
+///
+/// The terminal says whether it is still there to be told the answer, and the
+/// session is what it comes back in once the terminal is gone.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Asker {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mux: Option<MuxBlock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<AgentSession>,
+}
+
 /// One agent on a task.
 ///
 /// A task lists its agents in order. The first is the lead, which follow-up

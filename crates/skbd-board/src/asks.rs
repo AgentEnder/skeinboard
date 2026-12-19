@@ -11,6 +11,7 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use skbd_agents::agents::Adapter;
+use skbd_store::model::Asker;
 use skbd_store::store::{self, Store};
 
 /// The most questions one ask holds, which is what Claude Code's own tool allows.
@@ -60,6 +61,9 @@ pub struct Ask {
     /// The built-in terminal the agent runs in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub term: Option<String>,
+    /// The agent that asked, which the answer is for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<Asker>,
     pub asked_at: String,
     pub questions: Vec<Question>,
     /// One reply for each question, once the person has answered.
@@ -125,6 +129,13 @@ pub fn parse(text: &str) -> Result<Vec<Question>> {
 }
 
 /// Put questions to the person on behalf of a task's agent.
+/// Note the agent that asked on a question that is up. Finding it takes a moment, so the
+/// question is put up first. One already taken down is left alone.
+pub fn note_asker(store_dir: &Path, id: &str, by: Asker) -> Result<()> {
+    let Some(ask) = read(store_dir, id) else { return Ok(()) };
+    write(store_dir, &Ask { by: Some(by), ..ask })
+}
+
 pub fn put(store_dir: &Path, task: &str, term: Option<&str>, questions: Vec<Question>) -> Result<Ask> {
     let questions: Vec<Question> = questions
         .into_iter()
@@ -142,6 +153,7 @@ pub fn put(store_dir: &Path, task: &str, term: Option<&str>, questions: Vec<Ques
         id: format!("q-{stamp}-{}", std::process::id()),
         task: task.to_string(),
         term: term.filter(|t| !t.is_empty()).map(str::to_string),
+        by: None,
         asked_at: store::now(),
         questions,
         replies: None,
