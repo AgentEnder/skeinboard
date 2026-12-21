@@ -1065,6 +1065,20 @@ fn waiting_comments_show_in_the_details_and_can_be_set_aside(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn the_details_show_each_dated_note_apart(cx: &mut TestAppContext) {
+    let store = Fixture::new("detail-notes");
+    store.run(|ops| skbd_ops::edit::note(ops, "t-o-r-4", "**Halfway.**\n\n- one"));
+    store.run(|ops| skbd_ops::edit::note(ops, "t-o-r-4", "Done."));
+    let (view, cx) = open(cx);
+    let count = view.read_with(cx, |v, _| skbd_ops::thread::of(&v.task("t-o-r-4").unwrap().body).len());
+
+    click(cx, "card-t-o-r-4");
+    let (first, last) =
+        (bounds(cx, &format!("detail-note-{}", count - 2)), bounds(cx, &format!("detail-note-{}", count - 1)));
+    assert!(last.top() >= first.bottom(), "a note starts below the one before it");
+}
+
+#[gpui::test]
 fn the_command_palette_runs_what_is_typed_for_the_task_at_hand(cx: &mut TestAppContext) {
     let _store = Fixture::new("spotlight");
     let (view, cx) = open(cx);

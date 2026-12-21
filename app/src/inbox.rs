@@ -27,7 +27,7 @@ pub struct Summary {
     pub snippet: String,
 }
 
-fn who(from: &From) -> String {
+pub(crate) fn who(from: &From) -> String {
     match from {
         From::Agent => "agent's note".to_string(),
         From::Reply { title, session, .. } => match session {
@@ -553,7 +553,7 @@ impl BoardView {
     }
 
     /// How long ago something was. Hovering it shows the time itself.
-    fn when(&self, key: String, at: &str, now: i64) -> gpui::Stateful<gpui::Div> {
+    pub(crate) fn when(&self, key: String, at: &str, now: i64) -> gpui::Stateful<gpui::Div> {
         let p = self.palette;
         div()
             .id(SharedString::from(key))

@@ -8,9 +8,9 @@ use std::ops::Range;
 
 use gpui::base::{TextSelection, TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
 use gpui::{
-    App, Bounds, ClipboardItem, Context, Element, ElementId, GlobalElementId, HighlightStyle, Hitbox, Hsla,
-    InspectorElementId, InteractiveElement, LayoutId, ParentElement, Pixels, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, StyledText, Subscription, TextLayout, Window, div, fill, point,
+    App, Bounds, ClipboardItem, Context, Element, ElementId, GlobalElementId, Hitbox, Hsla, InspectorElementId,
+    InteractiveElement, LayoutId, ParentElement, Pixels, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    StyledText, Subscription, TextLayout, Window, div, fill, point,
 };
 
 use crate::BoardView;
@@ -119,21 +119,6 @@ fn washes(layout: &TextLayout, bounds: Bounds<Pixels>, range: &Range<usize>) -> 
     lines
 }
 
-/// Styles for the whole text, in order and without gaps or overlaps.
-fn highlights(len: usize, tints: &[(Range<usize>, HighlightStyle)]) -> Vec<(Range<usize>, HighlightStyle)> {
-    let mut tints: Vec<_> = tints.iter().filter(|(r, _)| r.start < r.end && r.end <= len).cloned().collect();
-    tints.sort_by_key(|(r, _)| r.start);
-    let mut at = 0;
-    tints.retain(|(r, _)| {
-        let kept = r.start >= at;
-        if kept {
-            at = r.end;
-        }
-        kept
-    });
-    tints
-}
-
 impl BoardView {
     /// A block of text that can be selected. It takes the font, size and
     /// colour of whatever holds it.
@@ -141,29 +126,13 @@ impl BoardView {
         &self,
         key: impl Into<String>,
         text: impl Into<SharedString>,
-        cx: &Context<Self>,
-    ) -> Stateful<gpui::Div> {
-        self.selectable_tinted(key, text, &[], cx)
-    }
-
-    /// The same, with some ranges drawn in their own colour.
-    pub fn selectable_tinted(
-        &self,
-        key: impl Into<String>,
-        text: impl Into<SharedString>,
-        tints: &[(Range<usize>, Hsla)],
         _: &Context<Self>,
     ) -> Stateful<gpui::Div> {
         let (key, text): (String, SharedString) = (key.into(), text.into());
-        let styles: Vec<(Range<usize>, HighlightStyle)> = tints
-            .iter()
-            .filter(|(r, _)| text.is_char_boundary(r.start) && text.is_char_boundary(r.end))
-            .map(|(r, color)| (r.clone(), HighlightStyle { color: Some(*color), ..Default::default() }))
-            .collect();
         let name = format!("select-{key}");
         let block = Block {
             key: SharedString::from(name.clone()),
-            styled: StyledText::new(text.clone()).with_highlights(highlights(text.len(), &styles)),
+            styled: StyledText::new(text.clone()),
             text,
             wash: mix(self.palette.accent, CLEAR, 0.35).into(),
         };

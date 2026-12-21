@@ -13,10 +13,12 @@ use gpui::{
     AnyElement, App, Context, Keystroke, SharedString, Window, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
 use skbd_agents::mux;
+use skbd_ops::thread::{self, From};
 
 use crate::BoardView;
 use crate::card::MONO;
 use crate::derive;
+use crate::inbox;
 use crate::menu::{self, Action, Item};
 use crate::model::{COLUMNS, Herdr, Ref, Task};
 use crate::term;
@@ -647,25 +649,35 @@ impl BoardView {
             })
             .collect();
 
-        let notes = (!t.body.is_empty()).then(|| {
-            // One block, so a selection can run across lines. A heading is brighter.
-            let mut at = 0;
-            let headings: Vec<(std::ops::Range<usize>, gpui::Hsla)> = t
-                .body
-                .split('\n')
-                .filter_map(|line| {
-                    let span = at..at + line.len();
-                    at = span.end + 1;
-                    line.starts_with('#').then(|| (span, p.ink.into()))
-                })
-                .collect();
-            div().font_family(MONO).text_size(px(11.)).text_color(p.ink_dim).child(self.selectable_tinted(
-                "notes",
-                t.body.clone(),
-                &headings,
-                cx,
-            ))
-        });
+        // The record's notes, read the way the inbox reads them.
+        let now = derive::now();
+        let notes: Vec<AnyElement> = thread::of(&t.body)
+            .into_iter()
+            .enumerate()
+            .map(|(n, note)| {
+                let from = (note.from != From::Record).then(|| SharedString::from(inbox::who(&note.from)));
+                let when = note.at.as_deref().map(|at| self.when(format!("note-when-{n}"), at, now));
+                let head = (from.is_some() || when.is_some()).then(|| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .text_size(px(10.))
+                        .text_color(p.accent_lt)
+                        .children(from)
+                        .children(when)
+                });
+                div()
+                    .debug_selector(move || format!("detail-note-{n}"))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .text_size(px(12.))
+                    .children(head)
+                    .child(self.markdown(format!("note-text-{n}"), note.text, px(13.), cx))
+                    .into_any_element()
+            })
+            .collect();
 
         // The foot: bring the task up to date, or move it on.
         let run = |item: &Item| {
@@ -696,7 +708,6 @@ impl BoardView {
             let button = self.button("detail-dismiss", "dismiss feedback");
             foot(button.debug_selector(|| "detail-dismiss".to_string()), item, p.ink)
         });
-        let now = derive::now();
         // A press on the title edits it. A drag across it selects its text.
         let title = self.rename_inline(cx).unwrap_or_else(|| {
             let id = id.to_string();
@@ -966,7 +977,7 @@ impl BoardView {
             .children(facts)
             .when_some(feedback, |body, feedback| body.child(heading("FEEDBACK", &p)).child(feedback))
             .when(!refs.is_empty(), |body| body.child(heading("LINKED", &p)).children(refs))
-            .when_some(notes, |body, notes| body.child(heading("NOTES", &p)).child(notes));
+            .when(!notes.is_empty(), |body| body.child(heading("NOTES", &p)).children(notes));
         let foot = div()
             .flex()
             .items_center()
