@@ -1649,6 +1649,30 @@ fn a_draft_shown_from_a_built_in_terminal_names_the_task_of_its_agent() {
     assert_eq!(kept["by"]["mux"]["term"], "term-abc-1");
 }
 
+#[cfg(unix)]
+#[test]
+fn the_push_hook_is_refused_with_advice_when_the_git_on_path_is_too_old() {
+    let s = Sandbox::new();
+    let fake = |dir: &str, version: &str| {
+        let bin = s.path(dir);
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("git"), format!("#!/bin/sh\necho 'git version {version}'\n")).unwrap();
+        std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin.to_str().unwrap().to_string()
+    };
+    let (old, new) = (fake("old", "2.44.0"), fake("new", "2.56.1"));
+
+    let refused = s.bare(&[("PATH", &old)], &["hooks", "git"]);
+    assert_eq!(refused.code, 1, "{}", refused.out);
+    assert!(refused.err.contains(&format!("The git on PATH is {old}/git, which is 2.44.0.")), "{}", refused.err);
+    assert!(refused.err.contains("takes git 2.54 or newer"), "{}", refused.err);
+    assert!(!s.path("home/.gitconfig").exists());
+
+    // A newer git that an older one stands in front of is pointed at.
+    let shadowed = s.bare(&[("PATH", &format!("{old}:{new}"))], &["hooks", "git"]);
+    assert!(shadowed.err.contains(&format!("{new}/git is 2.56.1 and would run it. Put {new} ahead of {old} on PATH")));
+}
+
 #[test]
 fn a_push_from_a_tasks_worktree_is_noticed_through_the_hook_in_gits_config() {
     // Git runs a hook named in its config from 2.54 on.

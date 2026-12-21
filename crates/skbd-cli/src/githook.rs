@@ -5,7 +5,7 @@
 //! asks the daemon for a refetch.
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -119,6 +119,89 @@ fn version_of(text: &str) -> Option<(u32, u32)> {
     Some((parts.next()?.ok()?, parts.next()?.ok()?))
 }
 
+/// One git on `PATH`, with what it says its version is.
+#[derive(Debug, Clone, PartialEq)]
+struct Git {
+    path: PathBuf,
+    says: String,
+}
+
+impl Git {
+    fn runs_the_hook(&self) -> bool {
+        version_of(&self.says).is_some_and(|found| found >= NEEDS)
+    }
+
+    /// Its version as a reader wants it, such as `2.50.1 (Apple Git-155)`.
+    fn version(&self) -> &str {
+        let says = self.says.strip_prefix("git version ").unwrap_or(&self.says);
+        if says.is_empty() { "of no version it would say" } else { says }
+    }
+}
+
+/// Every git on `PATH`, in the order a shell finds them. The first is the one a bare `git` runs.
+fn gits_on_path() -> Vec<Git> {
+    let name = format!("git{}", std::env::consts::EXE_SUFFIX);
+    let mut found: Vec<Git> = Vec::new();
+    for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+        let path = dir.join(&name);
+        // A directory listed twice, or one that links to another, is the same git.
+        let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let seen = |git: &Git| std::fs::canonicalize(&git.path).is_ok_and(|other| other == real);
+        if !path.is_file() || found.iter().any(seen) {
+            continue;
+        }
+        let Ok(out) = Command::new(&path).arg("--version").output() else { continue };
+        found.push(Git { path, says: String::from_utf8_lossy(&out.stdout).trim().to_string() });
+    }
+    found
+}
+
+/// Why the hook cannot be installed with these gits on `PATH`, and what to do about it.
+/// `None` when the first of them runs it.
+fn too_old(gits: &[Git]) -> Option<String> {
+    let needs = format!("{}.{}", NEEDS.0, NEEDS.1);
+    let Some(first) = gits.first() else {
+        return Some(format!("No git is on PATH. The push hook takes git {needs} or newer."));
+    };
+    if first.runs_the_hook() {
+        return None;
+    }
+    let mut lines = vec![
+        format!("The git on PATH is {}, which is {}.", first.path.display(), first.version()),
+        format!("A hook named in git's config takes git {needs} or newer, and an older git skips it without a word."),
+    ];
+    let dir = |git: &Git| git.path.parent().unwrap_or(Path::new("")).display().to_string();
+    match gits.iter().find(|git| git.runs_the_hook()) {
+        Some(newer) => lines.push(format!(
+            "{} is {} and would run it. Put {} ahead of {} on PATH, then run `skbd hooks git` again.",
+            newer.path.display(),
+            newer.version(),
+            dir(newer),
+            dir(first)
+        )),
+        None if cfg!(target_os = "macos") => lines.push(
+            "Update it with `brew upgrade git`, or `brew install git` when this is the git Apple ships, \
+             then run `skbd hooks git` again."
+                .to_string(),
+        ),
+        None => lines.push("Update git, then run `skbd hooks git` again.".to_string()),
+    }
+    Some(lines.join("\n"))
+}
+
+/// The gits further along `PATH` that skip the hook, for a reader whose tools run one of them by its path.
+fn skipped_by(gits: &[Git]) -> Vec<String> {
+    let old = gits.iter().skip(1).filter(|git| !git.runs_the_hook());
+    old.map(|git| {
+        format!(
+            "{} is {} and skips the hook, so a tool that runs it pushes unnoticed.",
+            git.path.display(),
+            git.version()
+        )
+    })
+    .collect()
+}
+
 /// What git is told to run. A skbd that has gone, or that fails, must not stop a push.
 fn command(skbd: &Path) -> String {
     let path = skbd.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
@@ -127,7 +210,6 @@ fn command(skbd: &Path) -> String {
 
 /// `skbd hooks git [--remove]`: name the hook in git's global config, or take it out.
 pub fn install(remove: bool) -> Result<()> {
-    let (_, version) = git(&["--version"])?;
     let (command_key, event_key) = (format!("{NAME}.command"), format!("{NAME}.event"));
     let had = git(&["config", "--global", "--get-all", &command_key])?.1;
     if remove {
@@ -139,17 +221,17 @@ pub fn install(remove: bool) -> Result<()> {
         }
         return Ok(());
     }
-    if version_of(&version).is_none_or(|found| found < NEEDS) {
-        bail!(
-            "{version} runs no hook named in its config, which takes git {}.{} or newer. Update git and run this again.",
-            NEEDS.0,
-            NEEDS.1
-        );
+    let gits = gits_on_path();
+    if let Some(why) = too_old(&gits) {
+        bail!("git's global config was left as it is.\n{why}");
     }
     let wanted = command(&daemon::skbd_bin());
     let events = git(&["config", "--global", "--get-all", &event_key])?.1;
     if had == wanted && events == "pre-push" {
         println!("git's global config already has the push hook");
+        for line in skipped_by(&gits) {
+            println!("{line}");
+        }
         return Ok(());
     }
     for (key, value) in [(&command_key, wanted.as_str()), (&event_key, "pre-push")] {
@@ -159,6 +241,9 @@ pub fn install(remove: bool) -> Result<()> {
     }
     println!("added the push hook to git's global config");
     println!("A push in any repo now has the board read the pushed task again as soon as it lands.");
+    for line in skipped_by(&gits) {
+        println!("{line}");
+    }
     Ok(())
 }
 
@@ -172,6 +257,31 @@ mod tests {
         assert_eq!(version_of("git version 2.50.1 (Apple Git-155)"), Some((2, 50)));
         assert!(version_of("git version 2.44.0").is_some_and(|found| found < NEEDS));
         assert_eq!(version_of("nonsense"), None);
+    }
+
+    #[test]
+    fn a_git_too_old_for_the_hook_is_named_with_what_to_do_about_it() {
+        let git = |path: &str, says: &str| Git { path: path.into(), says: says.into() };
+        let apple = git("/usr/bin/git", "git version 2.50.1 (Apple Git-155)");
+        let brew = git("/opt/homebrew/bin/git", "git version 2.56.1");
+
+        assert_eq!(too_old(&[brew.clone(), apple.clone()]), None);
+        assert_eq!(skipped_by(&[brew.clone(), apple.clone()]).len(), 1);
+        assert!(skipped_by(&[brew.clone(), apple.clone()])[0].starts_with("/usr/bin/git is 2.50.1 (Apple Git-155)"));
+        assert!(skipped_by(std::slice::from_ref(&brew)).is_empty());
+
+        // A newer git further along PATH is pointed at, since no update is needed.
+        let shadowed = too_old(&[apple.clone(), brew]).unwrap();
+        assert!(
+            shadowed.starts_with("The git on PATH is /usr/bin/git, which is 2.50.1 (Apple Git-155)."),
+            "{shadowed}"
+        );
+        assert!(shadowed.contains("Put /opt/homebrew/bin ahead of /usr/bin on PATH"), "{shadowed}");
+
+        let alone = too_old(&[apple]).unwrap();
+        assert!(alone.contains("takes git 2.54 or newer") && alone.contains("run `skbd hooks git` again"), "{alone}");
+        assert!(too_old(&[git("/bin/git", "")]).unwrap().contains("which is of no version it would say"));
+        assert!(too_old(&[]).unwrap().starts_with("No git is on PATH"));
     }
 
     #[test]
