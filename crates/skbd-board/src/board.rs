@@ -370,7 +370,7 @@ pub fn task_view(
     let of_kind = |kind: &str| -> Vec<Value> { refs.iter().filter(|r| r["kind"] == kind).cloned().collect() };
 
     let mut reasons: Vec<String> = Vec::new();
-    reasons.extend(marks.asking.as_ref().map(|question| format!("its agent asks: {}", jobs::clip(question))));
+    reasons.extend(marks.asking.as_ref().map(|question| format!("{}{}", crate::asks::REASON, jobs::clip(question))));
     reasons.extend(marks.stale_claim.clone());
     reasons.extend(marks.local_work.clone());
     reasons.extend(marks.outdated.clone());

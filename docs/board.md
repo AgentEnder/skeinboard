@@ -78,7 +78,6 @@ The app raises a macOS notification each time a task moves into **your move**. T
 | ------------------- | ---------------------------------------------------------------------------------- |
 | When the app starts | Tasks already in **your move** are not announced.                                  |
 | While the app is up | A notification shows even when the board is the app in front.                      |
-| A click             | Opens the task's details, or the draft. One about several tasks opens the board.   |
 | Sound               | The notification is silent while the board's sound is muted.                       |
 | Switching them off  | Pick **View > Turn Notifications Off**. The choice is kept in `app-settings.json`. |
 | The first launch    | macOS asks once whether Skeinboard may notify you.                                 |
@@ -231,7 +230,7 @@ Each action sits beside what it acts on.
 | agents       | a count, such as `1` or `none`. **focus**, **resume**, and **launch…** or **message…**        |
 | waiting on   | **hand to the community**, or **take back**                                                   |
 | a linked ref | opens its page, and **copy link** copies its address                                          |
-| FEEDBACK     | each waiting comment, with **address feedback** and **dismiss feedback**                      |
+| FEEDBACK     | each waiting comment, with **dismiss feedback** under them                                    |
 | the foot     | **refetch**, **rebase**, **review PR**, the job button, and **approve CI** and its like       |
 
 `esc` closes the details. Any other key closes them and then acts on the task, so a click followed by `w` still works it. A press outside the details closes them too.

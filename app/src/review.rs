@@ -377,7 +377,7 @@ impl BoardView {
             return self.say("agents are off, so there is no tab to review in", cx);
         }
         let copied = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
-        self.reviewing = Some(Field::area(&links(&copied).join("\n")));
+        self.reviewing = Some(Field::area(&links(&copied).join("\n")).hint("GitHub PR links, one per line"));
         self.audio.play("press");
         cx.notify();
     }
@@ -427,7 +427,7 @@ impl BoardView {
         let p = self.palette;
         let count = links(text).len();
         let note: Option<SharedString> = match count {
-            0 if text.trim().is_empty() => Some("one GitHub PR link per line".into()),
+            0 if text.trim().is_empty() => None,
             0 => Some("no PR link found".into()),
             1 => None,
             n if n <= AT_ONCE => Some(format!("{n} reviews").into()),

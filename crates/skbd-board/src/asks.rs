@@ -14,6 +14,9 @@ use skbd_agents::agents::Adapter;
 use skbd_store::model::Asker;
 use skbd_store::store::{self, Store};
 
+/// What the board puts before a waiting question, as the reason a task is yours.
+pub const REASON: &str = "its agent asks: ";
+
 /// The most questions one ask holds, which is what Claude Code's own tool allows.
 pub const MOST: usize = 4;
 

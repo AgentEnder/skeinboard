@@ -41,7 +41,7 @@ pub fn wear(p: &Palette, cx: &mut App) {
         k.link_hover = c(p.review);
         k.link_active = c(p.review);
         k.muted = c(p.panel);
-        k.muted_foreground = c(p.ink_dim);
+        k.muted_foreground = c(p.ink_faint);
         k.accent = c(p.card_hi);
         k.accent_foreground = c(p.ink);
         k.popover = c(p.panel);

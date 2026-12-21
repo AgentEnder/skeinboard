@@ -71,17 +71,17 @@ impl BoardView {
         if let (Some(ask), true) = (fresh, self.asks_read) {
             self.audio.play("alert");
             let question = ask.questions.first().map(|q| q.question.clone()).unwrap_or_default();
+            let task = self.shown_task(&ask.task).map_or_else(|| ask.task.clone(), |t| t.title.clone());
             if self.notices {
                 let notice = notice::Notice {
                     id: ask.id.clone(),
                     title: "Your agent asks".into(),
-                    subtitle: ask.task.clone(),
+                    subtitle: task.clone(),
                     body: question.clone(),
-                    opens: notice::Opens::Task(ask.task.clone()),
                 };
                 notice::post(&notice, self.audio.muted());
             }
-            self.say(format!("{} asks: {question}", ask.task), cx);
+            self.say(format!("{task}: {question}"), cx);
         }
         self.asks_read = true;
         let mut kept: Vec<Asking> = std::mem::take(&mut self.asks);
@@ -339,17 +339,6 @@ impl BoardView {
                             .flex()
                             .items_start()
                             .gap(px(8.))
-                            .children(question.header.as_ref().filter(|h| !h.is_empty()).map(|header| {
-                                div()
-                                    .flex_none()
-                                    .mt(px(3.))
-                                    .px(px(6.))
-                                    .rounded(px(4.))
-                                    .bg(mix(p.mine, CLEAR, 0.2))
-                                    .text_size(px(10.))
-                                    .text_color(p.mine)
-                                    .child(SharedString::from(header.clone()))
-                            }))
                             .child(
                                 div()
                                     .debug_selector(move || format!("ask-{n}-question"))

@@ -41,7 +41,7 @@ impl BoardView {
         }
         self.fresh = false;
         self.adding = None;
-        self.launching = Some((id.to_string(), Field::default()));
+        self.launching = Some((id.to_string(), Field::default().hint("instructions")));
         self.refocus = true;
         self.audio.play("press");
         cx.notify();
@@ -206,7 +206,7 @@ impl BoardView {
                         .overflow_hidden()
                         .line_clamp(1)
                         .text_ellipsis()
-                        .child(SharedString::from(format!("{id}  {title}"))),
+                        .child(SharedString::from(title)),
                 )
                 .children(kinds)
                 .child(

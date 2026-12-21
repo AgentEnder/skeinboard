@@ -26,6 +26,8 @@ pub struct Field {
     line: bool,
     /// A code editor over a file of markdown, which fills the space it is given.
     code: bool,
+    /// What an empty box asks for.
+    hint: &'static str,
     /// `text` was set from outside and the control has yet to be told.
     stale: bool,
     control: Option<(Control, Subscription)>,
@@ -35,6 +37,12 @@ impl Field {
     /// A box of many lines, holding `text`.
     pub fn area(text: &str) -> Self {
         Field { text: text.to_string(), ..Field::default() }
+    }
+
+    /// Say in the empty box what goes in it.
+    pub fn hint(mut self, hint: &'static str) -> Self {
+        self.hint = hint;
+        self
     }
 
     pub fn code(text: &str) -> Self {
@@ -114,6 +122,7 @@ impl Field {
                 }
             };
         if self.control.is_none() {
+            let hint = self.hint;
             self.control = Some(if self.code {
                 let state =
                     cx.new(|cx| EditorState::new(window, cx).language("markdown").line_number(true).soft_wrap(true));
@@ -128,7 +137,7 @@ impl Field {
                 });
                 (Control::Line(state), sub)
             } else {
-                let state = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, ROWS));
+                let state = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, ROWS).placeholder(hint));
                 let sub = cx.subscribe_in(&state, window, move |view, state, event: &InputEvent, _, cx| {
                     heard(view, state.entity_id(), state.read(cx).value().to_string(), event, cx)
                 });

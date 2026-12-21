@@ -129,9 +129,9 @@ impl BoardView {
             ))
         });
         let note = match (new.busy, new.repos.len(), self.can_spawn) {
-            (true, _, _) => Some("Creating\u{2026}"),
-            (_, _, false) => Some("Agents are off, so none will start."),
-            (_, 0, true) => Some("The agent starts in your home folder."),
+            (true, _, _) => Some("creating\u{2026}"),
+            (_, _, false) => Some("agents are off"),
+            (_, 0, true) => Some("starts in your home folder"),
             _ => None,
         };
         let close = |view: &mut Self, cx: &mut Context<Self>| {
@@ -201,7 +201,10 @@ impl BoardView {
                                 .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
                         )
                         .child({
-                            let go = self.gold("new-task-go", "start  \u{2318}\u{21b5}");
+                            let go = self.gold(
+                                "new-task-go",
+                                if self.can_spawn { "start  \u{2318}\u{21b5}" } else { "create  \u{2318}\u{21b5}" },
+                            );
                             let go = if new.busy { crate::throb::busy(go, p.accent_lt) } else { go };
                             go.on_click(cx.listener(|view, _, _, cx| view.start_new_task(cx)))
                         }),

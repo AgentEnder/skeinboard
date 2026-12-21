@@ -26,7 +26,7 @@ The **Checkouts** list shows each repo with its main checkout and the ref its ne
 
 - The list holds the repos in `checkouts`, the repos the board has work for, and the repo each checkout on this machine was cloned from.
 - A repo's checkouts are found by any of their remotes, so a fork cloned from your account is also offered for the repo it tracks. A directory named after a repo it is no checkout of is not listed for that repo.
-- A repo with more than one checkout shows the others under **also found at**. **make main** names one of them as the main checkout.
+- A repo with more than one checkout shows the others under **also at**. **use** names one of them as the main checkout.
 - **choose…** opens the checkout picker for that repo.
 - Press the ref beside **new work is cut from** to pin one. Saving nothing takes the pin away.
 - **forget** takes the repo out of `checkouts`, with the ref it pins.

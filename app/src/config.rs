@@ -512,7 +512,7 @@ impl BoardView {
     }
 
     /// Show another section. Pressing Prompts again folds its repos away.
-    fn show_section(&mut self, name: &str, cx: &mut Context<Self>) {
+    pub fn show_section(&mut self, name: &str, cx: &mut Context<Self>) {
         self.keep_prompt();
         let Some(config) = self.configuring.as_mut() else { return };
         let open = name == PROMPTS && !(config.section == PROMPTS && config.prompts_open);
@@ -1039,7 +1039,7 @@ impl BoardView {
                             view.ask_where_plugins_are(cx);
                         })),
                 )
-                .child(small(self, "plugin-folder".to_string(), "choose a folder\u{2026}").on_click(cx.listener(
+                .child(small(self, "plugin-folder".to_string(), "install from folder\u{2026}").on_click(cx.listener(
                     |view, _, _, cx| {
                         cx.stop_propagation();
                         view.choose_plugin_folder(cx);
@@ -1147,7 +1147,9 @@ impl BoardView {
                     }),
                 )
             });
-            let kind = if plugin.built_in { "built in" } else { "installed" };
+            // The actions on a kind of item come with the kind, so only the kinds are named.
+            let adds: Vec<&str> =
+                plugin.provides.iter().map(String::as_str).filter(|name| !name.ends_with("-actions")).collect();
             let head = div()
                 .flex()
                 .items_center()
@@ -1168,7 +1170,6 @@ impl BoardView {
                         .text_color(p.ink_faint)
                         .child(SharedString::from(plugin.version.clone())),
                 )
-                .child(div().flex_none().w(px(64.)).text_color(p.ink_faint).child(kind))
                 .child(
                     div()
                         .flex_1()
@@ -1176,7 +1177,7 @@ impl BoardView {
                         .overflow_hidden()
                         .text_ellipsis()
                         .text_color(p.ink_dim)
-                        .child(SharedString::from(plugin.provides.join(", "))),
+                        .child(SharedString::from(adds.join(", "))),
                 )
                 .children((!plugin.on).then(|| div().flex_none().text_color(p.bad).child("off")))
                 .child(turn)
@@ -1273,6 +1274,8 @@ impl BoardView {
                     }))
             });
             let editing = config.editing.as_ref().filter(|(key, _)| key.strip_prefix("base:") == Some(slug.as_str()));
+            // A repo with no checkout has no base to name, unless the settings pin one.
+            let based = editing.is_some() || repo.path.is_some() || repo.base_ref.is_some();
             let base = match (editing, &repo.base_ref, &repo.detected_base) {
                 (Some((_, draft)), _, _) => div()
                     .debug_selector(|| "checkout-base-input".to_string())
@@ -1292,7 +1295,7 @@ impl BoardView {
                 (None, None, Some(detected)) => {
                     div().text_color(p.ink_dim).child(SharedString::from(format!("{detected}  (detected)")))
                 }
-                (None, None, None) => div().text_color(p.ink_faint).child("detected later"),
+                (None, None, None) => div().text_color(p.ink_faint).child("auto"),
             };
             let base = {
                 let (id, slug) = (format!("checkout-base-{slug}"), slug.clone());
@@ -1316,7 +1319,11 @@ impl BoardView {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().flex_none().w(px(170.)).text_color(p.ink_faint).child("  also at"))
+                    .child(div().flex_none().w(px(170.)).text_color(p.ink_faint).child(if repo.path.is_some() {
+                        "  also at"
+                    } else {
+                        "  found at"
+                    }))
                     .child(
                         div()
                             .flex_1()
@@ -1326,7 +1333,7 @@ impl BoardView {
                             .text_color(p.ink_dim)
                             .child(SharedString::from(short(other))),
                     )
-                    .child(small(self, format!("checkout-use-{}-{at}", repo.slug), "make main").on_click(cx.listener(
+                    .child(small(self, format!("checkout-use-{}-{at}", repo.slug), "use").on_click(cx.listener(
                         move |view, _, _, cx| {
                             cx.stop_propagation();
                             view.write_checkout(&slug, Some(&dir), cx);
@@ -1363,7 +1370,7 @@ impl BoardView {
                         .child(choose)
                         .children(forget),
                 )
-                .child(base)
+                .children(based.then_some(base))
                 .children(others)
                 .into_any_element()
         });

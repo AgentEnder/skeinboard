@@ -1,7 +1,7 @@
 //! Closing the issue of a task that was found not reproducible: the board
 //! shows the comment that goes with the close, to be read and edited first.
 
-use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
+use gpui::{AnyElement, Context, div, linear_color_stop, linear_gradient, prelude::*, px};
 use skbd_ops::github::{self, CloseIssue};
 
 use crate::field::Field;
@@ -26,7 +26,7 @@ impl BoardView {
         self.closing = Some(Closing {
             id: id.to_string(),
             issue: issue.to_string(),
-            draft: Field::area(&note),
+            draft: Field::area(&note).hint("comment"),
             not_planned: false,
         });
         self.audio.play("press");
@@ -65,7 +65,17 @@ impl BoardView {
         let closing = self.closing.as_ref()?;
         let p = self.palette;
         let lines = closing.draft.lines("close");
-        let reason = if closing.not_planned { "not planned" } else { "completed" };
+        let reasons = [("completed", false), ("not planned", true)].map(|(reason, not_planned)| {
+            self.repo_chip(format!("close-as-{reason}"), reason, closing.not_planned == not_planned).on_click(
+                cx.listener(move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(closing) = &mut view.closing {
+                        closing.not_planned = not_planned;
+                    }
+                    cx.notify();
+                }),
+            )
+        });
         Some(
             div()
                 .id("close-box")
@@ -106,16 +116,7 @@ impl BoardView {
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(
-                            self.button("close-reason", SharedString::from(format!("as {reason}")))
-                                .tooltip(crate::overlay::tip("switch between completed and not planned"))
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    if let Some(closing) = &mut view.closing {
-                                        closing.not_planned = !closing.not_planned;
-                                    }
-                                    cx.notify();
-                                })),
-                        )
+                        .children(reasons)
                         .child(div().flex_1())
                         .child(self.button("close-cancel", "cancel  esc").on_click(cx.listener(|view, _, _, cx| {
                             view.closing = None;

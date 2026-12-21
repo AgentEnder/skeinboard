@@ -461,7 +461,10 @@ impl BoardView {
             item.map(|item| self.detail_act(label, item, id, cx))
         };
 
+        // The form for a question shows it in full, so the reason that quotes it is left out.
+        let asking = self.asking_on(id).is_some();
         let reasons: Vec<gpui::Div> = (0..t.reasons.len())
+            .filter(|n| !(asking && t.reasons[*n].starts_with(skbd_ops::asks::REASON)))
             .map(|n| {
                 let reason = &t.reasons[n];
                 div()
@@ -575,8 +578,7 @@ impl BoardView {
             }));
         facts.push(fact("status", status, marks, &p));
 
-        // Every agent with a terminal on record has a row: its state, its job
-        // and where it runs. The first row holds what can be asked of them.
+        // What can be asked of the task's agents. Each one has a tab, and so does adding one.
         let agent_acts: Vec<AnyElement> = [
             act("focus", find(|a| matches!(a, Action::Focus)), cx),
             act("resume", find(|a| matches!(a, Action::Resume)), cx),
@@ -584,18 +586,13 @@ impl BoardView {
                 let label = if item.label.starts_with("message") { "message\u{2026}" } else { "launch\u{2026}" };
                 act(label, Some(item), cx)
             }),
-            act("add\u{2026}", find(|a| matches!(a, Action::Add)), cx),
+            act("add\u{2026}", find(|a| matches!(a, Action::Add)).filter(|_| tabs.is_empty()), cx),
         ]
         .into_iter()
         .flatten()
         .collect();
-        // Each agent has a tab, so the details only count them.
         if !agent_acts.is_empty() {
-            let count = match tabs.len() {
-                0 => "none".to_string(),
-                n => n.to_string(),
-            };
-            facts.push(fact("agents", count, agent_acts, &p));
+            facts.push(fact("agents", if tabs.is_empty() { "none" } else { "" }, agent_acts, &p));
         }
 
         if let Some(item) = find(|a| matches!(a, Action::Hold(_))) {
@@ -678,11 +675,8 @@ impl BoardView {
             let label = if t.review.is_some() { "review again" } else { "review PR" };
             foot(self.button("detail-review", label).debug_selector(|| "detail-review".to_string()), item, p.ink)
         });
-        // With changes requested the job is the feedback, so its button goes beside the comments.
+        // With changes requested the job is the feedback, and its button says so.
         let answers = t.job == "review" && !t.feedback.is_empty();
-        let address = find(|a| matches!(a, Action::Address))
-            .or_else(|| find(|a| matches!(a, Action::Work)).filter(|_| answers))
-            .map(|item| foot(self.button("detail-address", "address feedback"), item, p.ink));
         let dismiss = find(|a| matches!(a, Action::DismissFeedback)).map(|item| {
             let button = self.button("detail-dismiss", "dismiss feedback");
             foot(button.debug_selector(|| "detail-dismiss".to_string()), item, p.ink)
@@ -754,7 +748,9 @@ impl BoardView {
                         .on_click(cx.listener(move |_, _: &gpui::ClickEvent, _, cx| cx.open_url(&url)))
                 });
                 let on = f.on.trim_start_matches("github:").trim_start_matches("linear:").to_string();
-                let about = format!("{on} \u{b7} {} \u{b7} {}", f.kind, derive::rel(f.at.as_deref(), now));
+                let when = derive::rel(f.at.as_deref(), now);
+                let about: Vec<&str> = [&on, &f.kind, &when].into_iter().map(String::as_str).collect();
+                let about = about.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
                 div()
                     .id(SharedString::from(format!("detail-feedback-{n}")))
                     .debug_selector(move || format!("detail-feedback-{n}"))
@@ -783,7 +779,7 @@ impl BoardView {
                             .gap(px(2.))
                             .text_size(px(12.))
                             .text_color(p.ink_dim)
-                            .child(self.selectable(format!("feedback-{n}"), lines.join("\n"), cx))
+                            .child(self.markdown(format!("feedback-{n}"), lines.join("\n"), px(13.), cx))
                             .when(more > 0, |body| {
                                 body.child(
                                     div()
@@ -802,7 +798,7 @@ impl BoardView {
                 .flex_col()
                 .gap(px(5.))
                 .children(said)
-                .child(div().flex().gap(px(8.)).pt(px(2.)).children(address).children(dismiss))
+                .child(div().flex().gap(px(8.)).pt(px(2.)).children(dismiss))
         });
         let work = find(|a| matches!(a, Action::Work))
             .filter(|_| !answers)
