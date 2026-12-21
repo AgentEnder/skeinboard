@@ -29,7 +29,7 @@ A setting with an environment variable takes its value from the variable when th
 | `mux` | text | unset | `SKBD_MUX` | Where new agents open: builtin, herdr, tmux, orca or a driver of yours |
 | `agent` | text | `claude` | `SKBD_AGENT` | The agent new work is given to: claude or codex |
 | `agents.idleClose` | duration | `2h` | `SKBD_IDLE_CLOSE` | How long an agent may sit idle before its tab is closed, such as 2h; "off" for never |
-| `prompts` | json | `{}` |  | Your own instructions added to the briefs agents get, by owner/repo (or "*") and then by job; `skbd prompt` edits it |
+| `prompts` | json | `{}` |  | The files that hold your brief templates and each repo's own instructions, by owner/repo (or "*") and then by brief; `skbd prompt` edits it |
 | `work.reviewRounds` | number | `5` |  | How many times a review loop reviews and fixes a PR before it asks you; 0 for no loop |
 | `work.fixCi` | text | `on` |  | Start "fix CI" when a PR of yours has failing checks: on or off |
 | `work.restack` | text | `on` |  | Restack the tasks above a task when its agent pushes: on or off |

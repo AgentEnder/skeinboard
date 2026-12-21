@@ -46,9 +46,12 @@ pub struct Brief {
     pub key: String,
     /// When it is sent.
     pub about: String,
-    /// What the board sends, written for a made-up task. Empty for `all`.
+    /// The board's own template, or nothing for a brief that is only added to others.
     #[serde(default)]
-    pub sent: String,
+    pub template: String,
+    /// The names the template may put in `{{ }}`.
+    #[serde(default)]
+    pub fields: Vec<String>,
 }
 
 /// A fold in the sidebar that was just opened or shut, which is drawn moving.
@@ -173,6 +176,10 @@ pub struct Config {
     pub brief: Option<String>,
     /// The instructions as they were read, which is what a revert goes back to.
     pub loaded: String,
+    /// The brief a repo's entry is added to or used in place of: every repo's template, or the board's.
+    pub base: String,
+    /// Whether the open entry is used in place of the brief.
+    pub replace: bool,
     /// Whether the sidebar lists the repos under Prompts.
     pub prompts_open: bool,
     pub fold: Option<Fold>,
@@ -255,6 +262,25 @@ impl Config {
         self.missing.iter().any(|(r, b)| r.eq_ignore_ascii_case(repo) && b == brief)
     }
 
+    /// The board's own template for a brief, which is what every repo's entry starts as.
+    fn template_of(&self, repo: &str, brief: &str) -> &str {
+        let brief = self.briefs.iter().find(|b| b.key == brief).filter(|_| repo == EVERY);
+        brief.map_or("", |brief| brief.template.trim())
+    }
+
+    /// What a save writes for the open brief. Nothing typed clears the entry,
+    /// and so does a template that reads as the board's own.
+    fn to_write(&self, typed: &str) -> Option<String> {
+        let typed = typed.trim();
+        let own = self.brief.as_deref().map_or("", |brief| self.template_of(&self.repo, brief));
+        (!typed.is_empty() && typed != own).then(|| typed.to_string())
+    }
+
+    fn replaces(&self, repo: &str, brief: &str) -> bool {
+        let entry = self.prompts_of(repo).and_then(|set| set.get(brief));
+        entry.and_then(|entry| entry.get("replace")).and_then(|flag| flag.as_bool()).unwrap_or(false)
+    }
+
     /// The file an entry names, as the setting holds it.
     fn file_of(&self, repo: &str, brief: &str) -> Option<String> {
         self.prompts_of(repo)?.get(brief)?.get("file")?.as_str().map(str::to_string)
@@ -319,20 +345,44 @@ fn checkouts(also: &[String]) -> Result<Vec<Repo>> {
 
 /// One change to the settings file.
 enum Write {
-    Checkout { slug: String, dir: String },
-    Forget { slug: String },
-    Base { slug: String, base: Option<String> },
-    Prompt { repo: String, brief: String, text: Option<String> },
-    Setting { key: String, value: Option<String> },
+    Checkout {
+        slug: String,
+        dir: String,
+    },
+    Forget {
+        slug: String,
+    },
+    Base {
+        slug: String,
+        base: Option<String>,
+    },
+    Prompt {
+        repo: String,
+        brief: String,
+        text: Option<String>,
+        replace: bool,
+    },
+    /// Whether a repo's entry is added to the brief or used in place of it.
+    Mode {
+        repo: String,
+        brief: String,
+        replace: bool,
+    },
+    Setting {
+        key: String,
+        value: Option<String>,
+    },
 }
 
 impl Write {
     fn run(self) -> skbd_ops::Result<()> {
         match self {
-            Write::Prompt { repo, brief, text } => {
+            Write::Prompt { repo, brief, text, replace } => {
+                let mode = (text.is_some() && repo != EVERY).then_some(replace);
                 let change = text.map_or(PromptChange::Clear, PromptChange::Text);
-                edit::set_prompt(&repo, &brief, Some(&change)).map(drop)
+                edit::set_prompt(&repo, &brief, Some(&change), mode).map(drop)
             }
+            Write::Mode { repo, brief, replace } => edit::set_prompt(&repo, &brief, None, Some(replace)).map(drop),
             Write::Setting { key, value: Some(text) } => view::set_setting(&key, &text).map(drop),
             Write::Setting { key, value: None } => view::unset_setting(&key).map(drop),
             Write::Checkout { slug, dir } => view::set_checkout(&slug, &dir).map(drop),
@@ -367,6 +417,8 @@ impl BoardView {
                     prompts_open: false,
                     fold: None,
                     sent_shown: true,
+                    base: String::new(),
+                    replace: false,
                     missing: Default::default(),
                     unfolded: Default::default(),
                     known,
@@ -447,8 +499,8 @@ impl BoardView {
     fn keep_prompt(&mut self) {
         let Some(config) = self.configuring.as_mut().filter(|config| config.unsaved()) else { return };
         let (Some(brief), Some((_, draft))) = (config.brief.clone(), config.editing.as_ref()) else { return };
-        let text = Some(draft.text().trim().to_string()).filter(|text| !text.is_empty());
-        let write = Write::Prompt { repo: config.repo.clone(), brief: brief.clone(), text };
+        let text = config.to_write(draft.text());
+        let write = Write::Prompt { repo: config.repo.clone(), brief: brief.clone(), text, replace: config.replace };
         let wrote = cli::guarded(|| Ok(write.run()?)).map_err(anyhow::Error::from).and_then(|()| listing());
         match wrote {
             Ok(listing) => {
@@ -508,8 +560,16 @@ impl BoardView {
                 config.error = Some(format!("{err:#}"));
                 String::new()
             }
-            None => String::new(),
+            // Every repo's entry starts as the board's own template.
+            None => config.template_of(repo, brief).to_string(),
         };
+        let every = config.file_of(EVERY, brief).filter(|_| repo != EVERY && !config.is_missing(EVERY, brief));
+        config.base = match every.map(|file| edit::read_prompt_file(&file)) {
+            Some(Ok(text)) => text.trim().to_string(),
+            _ if repo == EVERY => String::new(),
+            _ => config.template_of(EVERY, brief).to_string(),
+        };
+        config.replace = config.replaces(repo, brief);
         config.section = PROMPTS.to_string();
         config.prompts_open = true;
         config.unfolded.insert(repo.to_string());
@@ -528,6 +588,19 @@ impl BoardView {
         config.brief = None;
         config.editing = None;
         cx.notify();
+    }
+
+    /// Have the open entry added to the brief, or used in place of it. An entry not yet saved takes it with its save.
+    fn set_replace(&mut self, replace: bool, cx: &mut Context<Self>) {
+        let Some(config) = self.configuring.as_mut() else { return };
+        let Some(brief) = config.brief.clone().filter(|_| config.replace != replace) else { return };
+        config.replace = replace;
+        let repo = config.repo.clone();
+        if config.file_of(&repo, &brief).is_none() {
+            return cx.notify();
+        }
+        let what = format!("how the {brief} instructions for {repo} are used");
+        self.write_settings(what, Write::Mode { repo, brief, replace }, cx);
     }
 
     /// Put back what was read from the file.
@@ -557,7 +630,7 @@ impl BoardView {
             return self.write_settings(what, Write::Base { slug, base: text }, cx);
         }
         match key.strip_prefix("prompt:") {
-            Some(brief) => self.write_prompt(brief.to_string(), text, cx),
+            Some(brief) => self.write_prompt(brief.to_string(), config.to_write(draft.text()), cx),
             None => self.write_config(key.clone(), text, cx),
         }
     }
@@ -617,13 +690,19 @@ impl BoardView {
     fn write_prompt(&mut self, brief: String, text: Option<String>, cx: &mut Context<Self>) {
         let Some(config) = self.configuring.as_mut() else { return };
         let repo = config.repo.clone();
-        // What is written is what the editor holds from here on.
-        config.loaded = text.clone().unwrap_or_default();
-        if let (None, Some((_, draft))) = (&text, config.editing.as_mut()) {
-            draft.set("");
+        // What is written is what the editor holds from here on. A cleared template is the board's own again.
+        let own = config.template_of(&repo, &brief).to_string();
+        config.loaded = text.clone().unwrap_or(own);
+        if text.is_none() {
+            config.replace = false;
+            let loaded = config.loaded.clone();
+            if let Some((_, draft)) = config.editing.as_mut() {
+                draft.set(&loaded);
+            }
         }
         let what = format!("the {brief} instructions for {repo}");
-        self.write_settings(what, Write::Prompt { repo, brief, text }, cx);
+        let replace = config.replace;
+        self.write_settings(what, Write::Prompt { repo, brief, text, replace }, cx);
     }
 
     fn write_config(&mut self, key: String, value: Option<String>, cx: &mut Context<Self>) {
@@ -1517,7 +1596,8 @@ impl BoardView {
         // The two boxes share what the window has left under its own header and this one.
         let room = (f32::from(viewport.height) * 0.86 - 190.).max(200.);
         let label = |text: &'static str| div().text_size(px(11.)).text_color(p.ink_dim).child(text);
-        let sent = (!brief.sent.is_empty()).then(|| {
+        let every = config.repo == EVERY;
+        let sent = (!config.base.is_empty()).then(|| {
             let toggle = self
                 .button("prompt-sent-toggle", if config.sent_shown { "hide" } else { "show" })
                 .px(px(6.))
@@ -1533,14 +1613,14 @@ impl BoardView {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(label("the board's brief, for an example task"))
+                .child(label(if config.replace { "the brief your text is used in place of" } else { "the brief" }))
                 .child(div().flex_1())
                 .child(toggle);
             let text = config.sent_shown.then(|| {
                 div()
                     .id("prompt-sent")
                     .debug_selector(|| "prompt-sent".to_string())
-                    .h(px((room - 50.) * 0.45))
+                    .h(px((room - 76.) * 0.4))
                     .px(px(12.))
                     .py(px(8.))
                     .rounded(px(6.))
@@ -1550,17 +1630,56 @@ impl BoardView {
                     .font_family(MONO)
                     .text_size(px(11.5))
                     .text_color(p.ink_dim)
+                    .when(config.replace, |text| text.opacity(0.45))
                     .overflow_y_scrollbar()
-                    .child(SharedString::from(brief.sent.clone()))
+                    .child(SharedString::from(config.base.clone()))
             });
             div().flex().flex_col().gap(px(4.)).child(head).children(text)
         });
         let tall = match (&sent, config.sent_shown) {
-            (Some(_), true) => (room - 50.) * 0.55,
-            (Some(_), false) => room - 50.,
-            (None, _) => room - 22.,
+            (Some(_), true) => (room - 76.) * 0.6,
+            (Some(_), false) => room - 76.,
+            (None, _) => room - 48.,
         };
-        let yours = label("your instructions");
+        // One of the two is lit. A press on the other changes how the entry is used.
+        let mode = |id: &'static str, text: &'static str, replace: bool| {
+            let on = config.replace == replace;
+            div()
+                .id(id)
+                .debug_selector(move || id.to_string())
+                .px(px(8.))
+                .py(px(1.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(if on { mix(p.accent, CLEAR, 0.55) } else { p.line })
+                .bg(if on { mix(p.accent, CLEAR, 0.18) } else { CLEAR })
+                .text_size(px(11.))
+                .text_color(if on { p.accent_lt } else { p.ink_dim })
+                .cursor_pointer()
+                .hover(|chip| chip.border_color(p.accent))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.set_replace(replace, cx);
+                }))
+                .child(text)
+        };
+        let yours = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(label(match (every, brief.template.is_empty()) {
+                (true, false) => "the template every repo uses",
+                _ => "your instructions",
+            }))
+            .child(div().flex_1())
+            .children((!every).then(|| mode("prompt-extend", "extend", false)))
+            .children((!every).then(|| mode("prompt-replace", "replace", true)));
+        let fields: Vec<String> = brief.fields.iter().map(|name| format!("{{{{{name}}}}}")).collect();
+        let fields = (!fields.is_empty()).then(|| {
+            faint(format!("fields: {}", fields.join("  ")))
+                .font_family(MONO)
+                .debug_selector(|| "prompt-fields".to_string())
+        });
         let editor = div()
             .debug_selector(|| "prompt-input".to_string())
             .h(px(tall))
@@ -1585,8 +1704,8 @@ impl BoardView {
             }))
             .children(file.is_some().then(|| {
                 let clear = brief.key.clone();
-                small("prompt-clear", "clear")
-                    .tooltip(crate::overlay::tip("remove these instructions from the settings"))
+                small("prompt-clear", if every && !brief.template.is_empty() { "reset" } else { "clear" })
+                    .tooltip(crate::overlay::tip("remove this entry from the settings"))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.write_prompt(clear.clone(), None, cx);
@@ -1596,7 +1715,9 @@ impl BoardView {
             .children(unsaved.then(|| faint("unsaved".to_string())));
         let mut pane = vec![head.into_any_element()];
         pane.extend(sent.map(IntoElement::into_any_element));
-        pane.extend([yours.into_any_element(), editor.into_any_element(), buttons.into_any_element()]);
+        pane.extend([yours.into_any_element(), editor.into_any_element()]);
+        pane.extend(fields.map(IntoElement::into_any_element));
+        pane.push(buttons.into_any_element());
         pane
     }
 
@@ -1610,7 +1731,8 @@ impl BoardView {
             if config.is_missing(&config.repo, &brief.key) {
                 div().text_color(p.bad).child(SharedString::from(format!("{file} is missing")))
             } else {
-                div().text_color(p.ink_dim).child(SharedString::from(file.to_string()))
+                let used = if config.replaces(&config.repo, &brief.key) { " \u{b7} replaces the brief" } else { "" };
+                div().text_color(p.ink_dim).child(SharedString::from(format!("{file}{used}")))
             }
         });
         let id = format!("prompt-{}", brief.key);

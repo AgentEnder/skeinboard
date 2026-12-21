@@ -143,7 +143,7 @@ pub const SETTINGS: &[Setting] = &[
         None,
         Kind::Json,
         Fallback::EmptyMap,
-        "your own instructions added to the briefs agents get, by owner/repo (or \"*\") and then by job; `skbd prompt` edits it",
+        "the files that hold your brief templates and each repo's own instructions, by owner/repo (or \"*\") and then by brief; `skbd prompt` edits it",
     ),
     setting(
         "work.reviewRounds",

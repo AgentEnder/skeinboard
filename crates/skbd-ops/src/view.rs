@@ -416,8 +416,10 @@ pub struct SettingRow {
 pub struct Brief {
     pub key: &'static str,
     pub about: &'static str,
-    /// What the board sends, written for a made-up task. Empty for `all`.
-    pub sent: String,
+    /// The board's own template, or nothing for a brief that is only added to others.
+    pub template: &'static str,
+    /// The names the template may put in `{{ }}`.
+    pub fields: Vec<String>,
 }
 
 /// Every setting, with the file they are kept in.
@@ -445,12 +447,13 @@ pub fn settings() -> Result<Settings> {
             plugin: setting.plugin,
         });
     }
-    let places = jobs::Places::read();
-    let sent = |key: &str| match key {
-        "work" => crate::agents::sample_issue_brief(),
-        _ => jobs::sample_brief(&places, key).unwrap_or_default(),
+    let brief = |(key, about): &(&'static str, &'static str)| Brief {
+        key,
+        about,
+        template: jobs::template_of(key).unwrap_or_default(),
+        fields: jobs::fields_of(key),
     };
-    let briefs = jobs::PROMPT_BRIEFS.iter().map(|(key, about)| Brief { key, about, sent: sent(key) }).collect();
+    let briefs = jobs::PROMPT_BRIEFS.iter().map(brief).collect();
     Ok(Settings { file: config::file(), groups: config::GROUPS, briefs, settings: rows })
 }
 

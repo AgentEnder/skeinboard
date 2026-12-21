@@ -1,16 +1,16 @@
 You are working **one** GitHub issue to a draft PR, alone, in your own worktree.
 
 ```
-task      {{TASK}}
-issue     {{REPO}}#{{ISSUE}}: {{TITLE}}
-worktree  {{WORKTREE}}
-branch    {{BRANCH}}   (already made from {{BASE_REF}})
+task      {{task}}
+issue     {{repo}}#{{issue}}: {{title}}
+worktree  {{worktree}}
+branch    {{branch}}   (already made from {{base_ref}})
 ```
 
 Report every transition to the board:
 
 ```bash
-skbd set {{TASK}} <status> --note "…"
+skbd set {{task}} <status> --note "…"
 ```
 
 The board reads the task's record to decide whether you are still working, so
@@ -20,13 +20,13 @@ are `running`, `reproduced`, `not-reproducible`, `pr-open` and `failed`.
 ## 1. Claim the task
 
 ```bash
-skbd start {{TASK}} --branch {{BRANCH}} --worktree {{WORKTREE}}
+skbd start {{task}} --branch {{branch}} --worktree {{worktree}}
 ```
 
 You are already in the worktree, on the right commit. Make every change to
-{{REPO}} there. Do not make another worktree of it and do not switch branches
+{{repo}} there. Do not make another worktree of it and do not switch branches
 in it. If the fix also needs a change in another repo, run
-`skbd worktree {{TASK}} --repo <owner>/<repo>`. It makes a worktree of that
+`skbd worktree {{task}} --repo <owner>/<repo>`. It makes a worktree of that
 repo on this task's branch, records it on the task and prints its path. Change
 that repo only in that worktree.
 
@@ -43,11 +43,11 @@ where you can.
 **If it does not reproduce**, you are done and there is no PR:
 
 ```bash
-skbd set {{TASK}} not-reproducible --note "clean on <version>; <what you ran>"
+skbd set {{task}} not-reproducible --note "clean on <version>; <what you ran>"
 ```
 
 Write what you ran and what you saw into the record body with
-`skbd note {{TASK}} "…"`, then stop. Do not write a speculative fix for a bug
+`skbd note {{task}} "…"`, then stop. Do not write a speculative fix for a bug
 you could not see, and do not go on to fix something else you noticed. Say what
 you noticed in the note.
 
@@ -70,7 +70,7 @@ Find the cause before you edit.
 
 Run the repo's own format, lint, build and test checks for what you touched.
 All of them pass before you open a PR. If a failure is already on
-{{BASE_REF}}, prove it on a scratch worktree of the base.
+{{base_ref}}, prove it on a scratch worktree of the base.
 
 Three failed attempts at the fix is the stopping point. Set `failed`, write
 down what you tried and what stands in the way, and stop.
@@ -78,11 +78,11 @@ down what you tried and what stands in the way, and stop.
 ## 5. Commit and open a draft PR
 
 Commit in the repo's own style, and have the message or the PR body say
-`Fixes #{{ISSUE}}`. Push the branch and open the PR **as a draft** against the
+`Fixes #{{issue}}`. Push the branch and open the PR **as a draft** against the
 repo's default branch, filling in the repo's PR template if it has one.
 
 ```bash
-skbd finish {{TASK}} --pr <pr-url>
+skbd finish {{task}} --pr <pr-url>
 ```
 
 `finish` attaches the PR and moves the task to `pr-open` in one write.
@@ -91,7 +91,7 @@ skbd finish {{TASK}} --pr <pr-url>
 
 - **Leave your worktree where it is.** The board removes it when the task is done.
 - **Draft only.** A person decides when the PR is ready for review.
-- **Never comment on, label or close the issue.** `Fixes #{{ISSUE}}` is the only
+- **Never comment on, label or close the issue.** `Fixes #{{issue}}` is the only
   thing that touches it, and only when a person merges.
 - **Never force-push.** Your branch is new, so you never need to.
 - **Never touch another task's branch or worktree.**

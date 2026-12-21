@@ -173,6 +173,9 @@ pub(super) fn review_loop(ops: &Ops, argv: &[String]) -> Result<()> {
 ///     skbd prompt                                  list them
 ///     skbd prompt nrwl/nx review "text"            write one into its file
 ///     skbd prompt nrwl/nx review --file ~/r.md     keep one in a file of your own
+///     skbd prompt nrwl/nx review --replace         use it in place of the brief
+///     skbd prompt nrwl/nx review --extend          add it to the brief, as a new one is
+///     skbd prompt '*' rebase "text"                write the template every repo's rebase uses
 ///     skbd prompt nrwl/nx review --clear           drop one
 pub(super) fn prompt(argv: &[String]) -> Result<()> {
     let f = Flags::parse(argv);
@@ -184,8 +187,8 @@ pub(super) fn prompt(argv: &[String]) -> Result<()> {
         let mut listed = false;
         for (name, entry) in &all {
             for (key, value) in entry.as_object().into_iter().flatten() {
-                let shown = format!("file {}", value["file"].as_str().unwrap_or("undefined"));
-                println!("{} {} {shown}", pad(name, 18), pad(key, 8));
+                let mode = if value["replace"] == true { "replaces" } else { "file" };
+                println!("{} {} {mode} {}", pad(name, 18), pad(key, 8), value["file"].as_str().unwrap_or("undefined"));
                 listed = true;
             }
         }
@@ -206,8 +209,10 @@ pub(super) fn prompt(argv: &[String]) -> Result<()> {
     } else {
         None
     };
-    let set = edit::set_prompt(repo, word(&f, 1), change.as_ref())?;
+    let replace = if f.on("replace") { Some(true) } else { f.on("extend").then_some(false) };
+    let set = edit::set_prompt(repo, word(&f, 1), change.as_ref(), replace)?;
     match &set.file {
+        Some(file) if set.replace => println!("{} {} set in {file}, in place of the brief", set.repo, set.brief),
         Some(file) => println!("{} {} set in {file}", set.repo, set.brief),
         None => println!("{} {} cleared", set.repo, set.brief),
     }

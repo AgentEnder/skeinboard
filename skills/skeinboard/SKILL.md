@@ -143,34 +143,46 @@ thing from a terminal, and `--dry-run` says what it would make.
   worktree listed under `worktrees:` in its record, each from its own repo, with the same care
   as any other: one holding uncommitted work is left and reported.
 
-**Your own instructions can be added to a repo's briefs.** The `prompts` setting is keyed by
-`owner/repo` (or `"*"` for every repo) and then by brief. `skbd prompt` edits it:
+**A brief is written from a template, which the `prompts` setting can change.** The setting is
+keyed by `owner/repo` (or `"*"` for every repo) and then by brief. Every entry is a file.
+`skbd prompt` edits it:
 
 ```
 skbd prompt                                      # list what is set
-skbd prompt nrwl/nx review-mine "text"           # set one
-skbd prompt nrwl/nx rebase --file ~/rebase.md    # from a file, read at each spawn
-skbd prompt '*' all "text"                       # every brief in every repo
+skbd prompt nrwl/nx review-mine "text"           # add to that brief in one repo
+skbd prompt nrwl/nx rebase --file ~/rebase.md    # keep it in a file of your own
+skbd prompt nrwl/nx rebase --replace             # use it in place of the brief
+skbd prompt '*' rebase --file ~/template.md      # the template every repo's rebase uses
+skbd prompt '*' all "text"                       # added to every brief in every repo
 skbd prompt nrwl/nx review-mine --clear
 ```
 
 | Brief | Sent when |
 | --- | --- |
-| `work` | "work it" on an issue, a ticket or a PR that needs a look |
+| `all` | added to every brief |
+| `work` | added to `issue`, `ticket` and `pr` |
+| `issue` | "work it" on an issue |
+| `ticket` | "work it" on a ticket |
+| `pr` | "look at it" on a PR |
 | `ci` | "fix CI" |
-| `address` | review feedback from GitHub or Linear is to be answered |
 | `rebase` | a rebase |
-| `review` | any review |
+| `restack` | the PR under a stacked one has new commits |
+| `address` | review feedback is to be answered |
+| `review` | added to `review-mine` and `review-theirs` |
 | `review-mine` | a review of your PR, which in a review loop is the agent's own work |
 | `review-theirs` | a review of anybody else's PR |
 | `fix` | a review loop sends the agent to fix what a review found |
+| `start` | a new task is started from the board |
 | `ask` | you typed what to tell the agent |
-| `all` | every one of them |
 
-What applies is joined widest first (`*` before the repo, `all` before the brief, `review` before
-`review-mine`) and added to the brief as its own section. It never replaces the brief, because
-the brief's own steps (`skbd verdict`, `skbd set … pr-open`) are how the board hears the work
-is done. A file path starting `~/` is under home, and a bare one sits beside the settings file.
+Under `"*"`, the entry named for a brief is its template, and the board's own is used when there
+is none. `all`, `work` and `review` have no template and are added to the briefs they cover. A
+repo's entries are added widest first (`all`, then `work` or `review`, then the brief) as a
+section after the brief. One marked `"replace": true` is used in place of the brief and drops
+everything wider. Templates and entries name values as `{{task}}`, `{{pr}}` and so on, and the
+settings window lists each brief's fields. A rewritten brief must keep the steps that report back
+(`skbd verdict`, `skbd set … pr-open`, `skbd finish`), because they are how the board hears the
+work is done. A file path starting `~/` is under home, and a bare one sits beside the settings file.
 `skbd spawn <id> --action review --dry-run` says which instructions a brief would take.
 
 **"Work it" reviews its own PR until a review passes.** When work on an issue or ticket hands
@@ -1016,10 +1028,11 @@ value and where it came from, `skbd config set <key> <value>` writes one, and
 The board edits the same file. **Settings…** in the Skeinboard menu, or `cmd-,`, opens a window
 with a sidebar of sections: Sweeps, Repos, Agents, Board and Prompts. A section's badge counts
 what the file holds for it. Which section a setting is in is its group in `crates/skbd-config/src/config.rs`, so a new
-setting needs no change to the app. Prompts is the editor for the `prompts` setting: pick a repo
-(or every repo), press a brief, write its instructions over as many lines as they need, and
-`cmd-enter` saves through `skbd prompt`. Instructions kept in a file are shown by path and edited
-there. `SKBD_SHOW=settings:prompts` opens the window on a section, for looking at it.
+setting needs no change to the app. Prompts is the editor for the `prompts` setting. It unfolds to every repo and
+each repo, and a repo to its briefs. A brief opens in a code editor, and `cmd-s` saves through
+`skbd prompt`. Under every repo the editor holds the brief's template. Under a repo it holds that
+repo's instructions, with a toggle between extend and replace.
+`SKBD_SHOW=settings:prompts` opens the window on a section, for looking at it.
 
 The other sections list each
 setting with its value, where the value came from and what it is for. Pressing a setting opens

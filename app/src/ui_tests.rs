@@ -1565,15 +1565,15 @@ fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContex
     assert!(cx.debug_bounds("prompt-repo-*").is_none(), "the repos are folded away");
     click(cx, "config-tab-prompts");
     click(cx, "prompt-repo-*");
-    click(cx, "prompt-brief-*-review-mine");
+    click(cx, "prompt-brief-*-review");
     cx.simulate_input("check the changelog");
     cx.simulate_keystrokes("enter");
     cx.simulate_input("and the docs");
     cx.simulate_keystrokes("cmd-s");
     cx.run_until_parked();
-    let kept = store.dir.join("prompts/every-repo/review-mine.md");
-    let named = || stored("prompts").and_then(|all| all["*"]["review-mine"]["file"].as_str().map(String::from));
-    assert_eq!(named().as_deref(), Some("prompts/every-repo/review-mine.md"), "the setting names a file");
+    let kept = store.dir.join("prompts/every-repo/review.md");
+    let named = || stored("prompts").and_then(|all| all["*"]["review"]["file"].as_str().map(String::from));
+    assert_eq!(named().as_deref(), Some("prompts/every-repo/review.md"), "the setting names a file");
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "check the changelog\nand the docs\n");
     view.read_with(cx, |v, _| assert!(v.configuring.as_ref().unwrap().editing.is_some(), "the editor stays open"));
 
@@ -1584,15 +1584,54 @@ fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContex
     view.read_with(cx, |v, _| assert_eq!(v.configuring.as_ref().unwrap().brief.as_deref(), Some("work")));
 
     // Clear takes the entry and its file away.
-    click(cx, "prompt-brief-*-review-mine");
+    click(cx, "prompt-brief-*-review");
     click(cx, "btn-prompt-clear");
     cx.run_until_parked();
     assert_eq!(stored("prompts"), None);
     assert!(!kept.exists());
 
+    // A brief with a template opens on the board's own, and a changed one is kept for every repo.
+    click(cx, "prompt-brief-*-rebase");
+    let typed = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |v, _| v.configuring.as_ref().unwrap().editing.as_ref().unwrap().1.text().to_string())
+    };
+    assert!(typed(cx).starts_with("Task {{task}}: get these pull requests rebased"), "{}", typed(cx));
+    assert_eq!(stored("prompts"), None, "opening it writes nothing");
+    cx.simulate_input("Mind the stack. ");
+    cx.simulate_keystrokes("cmd-s");
+    cx.run_until_parked();
+    let template = store.dir.join("prompts/every-repo/rebase.md");
+    assert!(std::fs::read_to_string(&template).unwrap().starts_with("Mind the stack. Task {{task}}"));
+    click(cx, "btn-prompt-clear");
+    cx.run_until_parked();
+    assert_eq!(stored("prompts"), None);
+    assert!(typed(cx).starts_with("Task {{task}}"), "a reset template is the board's own again");
+
+    // A repo's entry is added to the brief, or used in place of it.
+    click(cx, "prompt-repo-*");
+    click(cx, "prompt-repo-*");
+    click(cx, "prompt-repo-o/r");
+    click(cx, "prompt-brief-o/r-rebase");
+    assert_eq!(typed(cx), "", "a repo's entry starts empty");
+    bounds(cx, "prompt-sent");
+    click(cx, "prompt-replace");
+    cx.simulate_input("Rebase {{task}} by hand.");
+    cx.simulate_keystrokes("cmd-s");
+    cx.run_until_parked();
+    let mode = || stored("prompts").map(|all| all["o/r"]["rebase"]["replace"].clone());
+    assert_eq!(mode(), Some(true.into()), "the mode goes with the save");
+    click(cx, "prompt-extend");
+    cx.run_until_parked();
+    assert_eq!(mode(), Some(serde_json::Value::Null), "and extend is what an entry does unless told");
+    click(cx, "btn-prompt-clear");
+    cx.run_until_parked();
+    assert_eq!(stored("prompts"), None);
+
     // Escape leaves the editor, and again closes the settings.
     cx.simulate_keystrokes("escape");
     view.read_with(cx, |v, _| assert!(v.configuring.as_ref().unwrap().brief.is_none()));
+    click(cx, "prompt-repo-o/r");
+    click(cx, "prompt-repo-*");
 
     // An entry whose file was deleted is marked, and clear takes it out from the list.
     click(cx, "prompt-brief-*-ci");

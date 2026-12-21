@@ -20,9 +20,6 @@ use skbd_worktrees::worktrees::{self, Cleaned, Plan};
 use crate::edit::{Changed, absorb, agent_kind, claim, read_prompt_file};
 use crate::{Error, Ops, Result, SLUG, Task, clip, strip_github};
 
-/// The brief an issue worker is given, with its placeholders still in it.
-const ISSUE_BRIEF: &str = include_str!("issue-brief.md");
-
 static NOT_SLUG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9]+").unwrap());
 static PR_URL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+)(?:[/?#].*)?$").unwrap()
@@ -445,16 +442,16 @@ fn issue_of(task: &Task) -> Result<u64> {
 /// to read it, because a one-line prompt submits reliably and a pasted page
 /// of markdown may not.
 fn prepare_issue_worker(ops: &Ops, task: &Task, issue: u64, plan: &Plan, own: &str) -> Result<String> {
-    let brief = ISSUE_BRIEF
-        .replace("{{TASK}}", &task.id)
-        .replace("{{REPO}}", &plan.slug)
-        .replace("{{ISSUE}}", &issue.to_string())
-        .replace("{{TITLE}}", &task.front.title)
-        .replace("{{BRANCH}}", plan.target.branch().unwrap_or_default())
-        .replace("{{WORKTREE}}", &text(&plan.path))
-        .replace("{{BASE_REF}}", &worktrees::base_of(&plan.checkout, &plan.slug))
-        .trim()
-        .to_string();
+    let brief = jobs::issue_brief(
+        &task.id,
+        &plan.slug,
+        issue,
+        &task.front.title,
+        plan.target.branch().unwrap_or_default(),
+        &text(&plan.path),
+        &worktrees::base_of(&plan.checkout, &plan.slug),
+    );
+    let brief = told(&task.front, &brief, "work", None)?.brief;
     let context = context_of(ops, task);
     let file = write_brief(
         ops,
@@ -478,19 +475,13 @@ fn prepare_ticket_worker(ops: &Ops, task: &Task, instructions: &str) -> Result<S
     Ok(read_brief(&file, &task.id))
 }
 
-/// Your instructions for this task's repo and this brief, as a section to add, or nothing.
-fn own_instructions(front: &Front, action: &str, url: Option<&str>) -> Result<String> {
+/// A brief as this task's repo has it written, with what the repo adds to it.
+fn told(front: &Front, brief: &jobs::Filled, action: &str, url: Option<&str>) -> Result<jobs::Told> {
     let keys = jobs::prompt_keys(action, front, url);
     let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
     let prompts = config::resolve("prompts")?.value.unwrap_or(Value::Null);
-    let said =
-        jobs::repo_prompt(&prompts, worktrees::checkout_of(Some(front)).slug.as_deref(), &keys, read_prompt_file)?;
-    if said.is_empty() {
-        return Ok(String::new());
-    }
-    Ok(format!(
-        "\n\n# Your instructions for this repo\n\nThese come from the person you are working for. Follow them along with the brief. Where they differ from it, they win, except that you still record the result on the task as the brief says.\n\n{said}"
-    ))
+    let slug = worktrees::checkout_of(Some(front)).slug;
+    Ok(jobs::tell(brief, &prompts, slug.as_deref(), &keys, read_prompt_file)?)
 }
 
 /// What was typed as the work was started, as a section of the brief. The
@@ -968,7 +959,7 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
     }
     let comments_of = |key: &str| ops.store.read_ticket_comments(key);
     let brief_of = |front: &Front| {
-        jobs::prompt_for(
+        jobs::brief_for(
             action,
             &Ask {
                 id: &id,
@@ -981,8 +972,7 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
             },
         )
     };
-    let mut prompt = brief_of(&briefed)?;
-    let own = own_instructions(&task.front, action, url)?;
+    let jobs::Told { brief: mut prompt, own } = told(&task.front, &brief_of(&briefed)?, action, url)?;
     let extra = format!("{}{PEERS}{own}", said_at_start(action, &args.say));
 
     // Say what would happen without making a worktree or opening a tab.
@@ -1035,7 +1025,7 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
             worktree_in(ops, &id, repo, false)?;
         }
         task = ops.must_read_task_id(Some(&id))?;
-        prompt = brief_of(&task.front)?;
+        prompt = told(&task.front, &brief_of(&task.front)?, action, url)?.brief;
     }
     follow_loop(&mut task.front, action);
     if action == "address" {
@@ -2073,36 +2063,5 @@ mod move_tests {
         let here = MuxBlock { adopted: true, ..block("orca", "p1") };
         assert!(stays(&orca, Some("idle"), Some(&here), "builtin", true).unwrap().contains("this command"));
         assert_eq!(stays(&orca, Some("idle"), Some(&block("orca", "p2")), "builtin", false), None);
-    }
-}
-
-/// The issue brief, written for a made-up task.
-pub(crate) fn sample_issue_brief() -> String {
-    ISSUE_BRIEF
-        .replace("{{TASK}}", jobs::SAMPLE_TASK)
-        .replace("{{REPO}}", "owner/repo")
-        .replace("{{ISSUE}}", "42")
-        .replace("{{TITLE}}", "The widget is broken")
-        .replace("{{BRANCH}}", "fix/widget")
-        .replace("{{WORKTREE}}", "/path/to/worktree")
-        .replace("{{BASE_REF}}", "origin/main")
-        .trim()
-        .to_string()
-}
-
-#[cfg(test)]
-mod brief_tests {
-    use super::ISSUE_BRIEF;
-
-    #[test]
-    fn the_issue_brief_fits_any_repo() {
-        let lower = ISSUE_BRIEF.to_lowercase();
-        for word in ["nrwl", "pnpm", "/users/"] {
-            assert!(!lower.contains(word), "the brief names {word}, which belongs in a repo's own prompt");
-        }
-        let known = ["TASK", "REPO", "ISSUE", "TITLE", "BRANCH", "WORKTREE", "BASE_REF"];
-        let filled =
-            known.iter().fold(ISSUE_BRIEF.to_string(), |text, name| text.replace(&format!("{{{{{name}}}}}"), "x"));
-        assert!(!filled.contains("{{"), "every placeholder in the brief is one the board fills in");
     }
 }

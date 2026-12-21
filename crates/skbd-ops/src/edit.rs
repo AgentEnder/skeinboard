@@ -725,11 +725,16 @@ pub struct PromptSet {
     pub cleared: bool,
     /// The file the instructions are kept in, as the setting names it.
     pub file: Option<String>,
+    /// The entry is used in place of the brief.
+    pub replace: bool,
 }
 
 /// Change your own instructions for one of a repo's briefs. `repo` is
 /// `owner/repo`, or `*` for every repo, and `brief` is one of [`jobs::PROMPT_KEYS`].
-pub fn set_prompt(repo: &str, brief: &str, change: Option<&PromptChange>) -> Result<PromptSet> {
+///
+/// `replace` says whether a repo's entry is used in place of the brief or
+/// added to it. Left out, an entry keeps what it had, and a new one is added.
+pub fn set_prompt(repo: &str, brief: &str, change: Option<&PromptChange>, replace: Option<bool>) -> Result<PromptSet> {
     let mut all = prompts()?;
     if repo != "*" && !SLUG.is_match(repo) {
         bail!("{repo} is not owner/repo or \"*\"");
@@ -737,8 +742,13 @@ pub fn set_prompt(repo: &str, brief: &str, change: Option<&PromptChange>) -> Res
     if !jobs::PROMPT_KEYS.contains(&brief) {
         bail!("prompt needs a brief — one of {}", jobs::PROMPT_KEYS.join(", "));
     }
+    if repo == "*" && replace == Some(true) {
+        bail!("an entry for every repo is the brief's template already, so only a repo's entry can replace");
+    }
     let mut entry = all.get(repo).and_then(Value::as_object).cloned().unwrap_or_default();
     let home = prompt_home(repo, brief);
+    let had = entry.get(brief).and_then(|entry| entry.get("replace")).and_then(Value::as_bool).unwrap_or(false);
+    let replace = replace.unwrap_or(had);
     let file = match change {
         Some(PromptChange::Clear) => {
             // A file the board made goes with its entry. One you named is yours to keep.
@@ -760,10 +770,15 @@ pub fn set_prompt(repo: &str, brief: &str, change: Option<&PromptChange>) -> Res
             std::fs::write(&at, format!("{}\n", text.trim_end()))?;
             Some(file)
         }
-        None => bail!("prompt needs the text, --file <path> or --clear"),
+        None if had != replace => match file_of(entry.get(brief)) {
+            Some(file) => Some(file),
+            None => bail!("{repo} has no {brief} entry to change"),
+        },
+        None => bail!("prompt needs the text, --file <path>, --replace, --extend or --clear"),
     };
     if let Some(file) = &file {
-        entry.insert(brief.to_string(), json!({ "file": file }));
+        let named = if replace { json!({ "file": file, "replace": true }) } else { json!({ "file": file }) };
+        entry.insert(brief.to_string(), named);
     }
     if entry.is_empty() {
         all.remove(repo);
@@ -772,7 +787,7 @@ pub fn set_prompt(repo: &str, brief: &str, change: Option<&PromptChange>) -> Res
     }
     config::set("prompts", (!all.is_empty()).then_some(Value::Object(all)))?;
     let cleared = change == Some(&PromptChange::Clear);
-    Ok(PromptSet { repo: repo.to_string(), brief: brief.to_string(), cleared, file })
+    Ok(PromptSet { repo: repo.to_string(), brief: brief.to_string(), cleared, replace: replace && !cleared, file })
 }
 
 /// Park a task as waiting on somebody else.

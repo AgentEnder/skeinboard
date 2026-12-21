@@ -693,6 +693,16 @@ fn a_ref_is_split_off_and_a_repo_gets_instructions_of_its_own() {
         "a dry run says the review takes it"
     );
     assert!(!dry(&["--action", "rebase"]).contains("with your instructions"), "and a rebase does not");
+    // A repo's entry may stand in place of the brief, and every repo's entry is the brief's template.
+    assert_eq!(
+        s.work(&["prompt", "nrwl/nx", "review-mine", "--replace"]).out,
+        "nrwl/nx review-mine set in prompts/nrwl/nx/review-mine.md, in place of the brief"
+    );
+    assert!(s.work(&["prompt"]).out.contains("review-mine replaces prompts/nrwl/nx/review-mine.md"));
+    assert_eq!(s.work(&["prompt", "nrwl/nx", "fix", "--replace"]).code, 1, "there is no entry to change");
+    assert_eq!(s.work(&["prompt", "*", "rebase", "--replace", "x"]).code, 1, "every repo's entry is the template");
+    assert_eq!(s.work(&["prompt", "nrwl/nx", "review-mine", "--extend"]).code, 0);
+    assert!(s.work(&["prompt"]).out.contains("review-mine file prompts/nrwl/nx/review-mine.md"));
     assert_eq!(s.work(&["prompt", "nrwl/nx", "review-mine", "--clear"]).out, "nrwl/nx review-mine cleared");
     assert!(!kept.exists(), "the file the board made goes with its entry");
     assert_eq!(s.work(&["prompt", "--json"]).out, "{}", "cleared, nothing is left in the settings");
