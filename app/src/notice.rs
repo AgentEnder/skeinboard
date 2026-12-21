@@ -172,6 +172,22 @@ extern "C" fn show_in_front(_: &Object, _: Sel, _center: Id, _notification: Id, 
     unsafe { (*done).call((BANNER | LIST | SOUND,)) };
 }
 
+/// Put the app's windows in front of every other app's, whether or not macOS made this app the active one.
+pub fn bring_forward() {
+    if cfg!(test) {
+        return;
+    }
+    unsafe {
+        let app: Id = msg_send![class!(NSApplication), sharedApplication];
+        let windows: Id = msg_send![app, windows];
+        let count: usize = msg_send![windows, count];
+        for at in 0..count {
+            let window: Id = msg_send![windows, objectAtIndex: at];
+            let _: () = msg_send![window, orderFrontRegardless];
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

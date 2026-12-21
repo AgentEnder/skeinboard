@@ -3122,9 +3122,20 @@ pub fn run() {
             },
         );
         // The window opens a moment later, and the menu bar needs its view.
+        // A background launch leaves whatever has focus alone.
+        let front = std::env::var_os("SKBD_BACKGROUND").is_none();
         cx.spawn(async move |cx| {
             let (window, view) = opened.await.expect("the board's window opens");
-            cx.update(|cx| menubar::install(cx, &view, window));
+            cx.update(|cx| {
+                menubar::install(cx, &view, window);
+                // A relaunch replaces the process, and macOS does not hand the new one the
+                // front by itself. So the window is brought forward once it exists.
+                if front {
+                    cx.activate(true);
+                    window.update(cx, |_, window, _| window.activate_window()).ok();
+                    notice::bring_forward();
+                }
+            });
         })
         .detach();
         notice::ask();
@@ -3135,8 +3146,7 @@ pub fn run() {
             }
         })
         .detach();
-        // A background launch leaves whatever has focus alone.
-        if std::env::var_os("SKBD_BACKGROUND").is_none() {
+        if front {
             cx.activate(true);
         }
     });
