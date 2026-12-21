@@ -497,6 +497,7 @@ impl BoardView {
         // gpui's test scheduler takes no wake from another thread, and the watcher lives on one.
         #[cfg(not(any(test, feature = "pictures")))]
         view.watch(cx);
+        view.hear_notices(cx);
         // Anything that changes the board may change a card.
         cx.observe_self(|view, cx| {
             for lane in view.lanes.values() {
@@ -1627,6 +1628,44 @@ impl BoardView {
                     view.terminals.update(cx, |pane, cx| pane.toggle(window, cx));
                 }))
         })
+    }
+
+    /// Open what a clicked notification was about.
+    fn hear_notices(&mut self, cx: &mut Context<Self>) {
+        use futures::StreamExt;
+        let Some(mut clicks) = notice::clicks() else { return };
+        cx.spawn(async move |view, cx| {
+            while let Some(opens) = clicks.next().await {
+                if view.update(cx, |view, cx| view.open_noticed(&opens, cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn open_noticed(&mut self, opens: &notice::Opens, cx: &mut Context<Self>) {
+        match opens {
+            notice::Opens::Board => {}
+            notice::Opens::Draft(id) => {
+                self.close_overlays();
+                self.open_draft(id, cx);
+            }
+            notice::Opens::Task(id) => {
+                self.close_overlays();
+                // A task that is filtered out or done still has details to show.
+                let found = COLUMNS
+                    .iter()
+                    .copied()
+                    .find_map(|lane| self.visible_tasks(lane).iter().position(|t| &t.id == id).map(|at| (lane, at)));
+                if let Some((lane, at)) = found {
+                    self.lane = lane;
+                    self.selected = Some(id.clone());
+                    self.lists[lane].scroll_to_reveal_item(at);
+                }
+                self.open_detail(id, cx);
+            }
+        }
     }
 
     /// Go to a task wherever it is on the board.

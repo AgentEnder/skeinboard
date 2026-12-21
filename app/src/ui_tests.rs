@@ -814,6 +814,26 @@ fn held_workflow_runs_are_approved_only_on_a_second_press(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn a_clicked_notification_opens_what_it_was_about(cx: &mut TestAppContext) {
+    let _store = Fixture::new("notice-click");
+    let (view, cx) = open(cx);
+    view.update(cx, |v, cx| v.open_noticed(&crate::notice::Opens::Task("t-o-r-4".into()), cx));
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.detail.as_deref(), Some("t-o-r-4"), "the task's details are open");
+        assert_eq!(v.selected.as_deref(), Some("t-o-r-4"), "and its card is the one selected");
+    });
+    assert!(cx.debug_bounds("btn-detail-close").is_some());
+
+    // A notice about several tasks names no one of them, so the board stays as it is.
+    view.update(cx, |v, cx| {
+        v.detail = None;
+        v.open_noticed(&crate::notice::Opens::Board, cx);
+    });
+    view.read_with(cx, |v, _| assert_eq!(v.detail, None));
+}
+
+#[gpui::test]
 fn what_moves_a_task_on_is_at_the_foot_of_its_details(cx: &mut TestAppContext) {
     let store = Fixture::new("detail-moves");
     let record = store.dir.join("tasks").join("t-o-r-4.md");

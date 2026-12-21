@@ -1,10 +1,12 @@
 //! macOS notifications for tasks that start waiting on you.
 
 use std::collections::HashSet;
+use std::sync::{LazyLock, Mutex};
 
 use block::ConcreteBlock;
 use core_foundation::base::TCFType;
 use core_foundation::string::CFString;
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use objc::declare::ClassDecl;
 use objc::runtime::{BOOL, NO, Object, Sel};
 use objc::{class, msg_send, sel, sel_impl};
@@ -31,6 +33,41 @@ pub struct Notice {
     pub title: String,
     pub subtitle: String,
     pub body: String,
+    /// What a click on it opens.
+    pub opens: Opens,
+}
+
+/// What the board opens when a notification is clicked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Opens {
+    /// The board alone, for a notice about several things.
+    Board,
+    Task(String),
+    Draft(String),
+}
+
+impl Opens {
+    /// The key and value it is kept under in a notification, where macOS holds it until the click.
+    fn kept(&self) -> Option<(&'static str, &str)> {
+        match self {
+            Opens::Board => None,
+            Opens::Task(id) => Some(("task", id)),
+            Opens::Draft(id) => Some(("draft", id)),
+        }
+    }
+}
+
+type Clicks = (UnboundedSender<Opens>, Mutex<Option<UnboundedReceiver<Opens>>>);
+
+/// The clicks macOS reports, which wait here until the board listens.
+static CLICKS: LazyLock<Clicks> = LazyLock::new(|| {
+    let (tx, rx) = futures::channel::mpsc::unbounded();
+    (tx, Mutex::new(Some(rx)))
+});
+
+/// The clicks on the board's notifications, for the one listener that takes them.
+pub fn clicks() -> Option<UnboundedReceiver<Opens>> {
+    CLICKS.1.lock().ok()?.take()
 }
 
 /// What to say about the tasks that wait on you now and did not at the last
@@ -44,6 +81,7 @@ pub fn of(before: &HashSet<String>, mine: &[Task]) -> Option<Notice> {
             title: "Your move".into(),
             subtitle: t.title.clone(),
             body: t.reasons.first().or(t.note.as_ref()).cloned().unwrap_or_default(),
+            opens: Opens::Task(t.id.clone()),
         }),
         many => {
             let mut lines: Vec<String> = many.iter().take(NAMED).map(|t| t.title.clone()).collect();
@@ -55,6 +93,7 @@ pub fn of(before: &HashSet<String>, mine: &[Task]) -> Option<Notice> {
                 title: "Your move".into(),
                 subtitle: format!("{} tasks are waiting on you", many.len()),
                 body: lines.join("\n"),
+                opens: Opens::Board,
             })
         }
     }
@@ -132,6 +171,12 @@ pub fn post(notice: &Notice, quiet: bool) {
         let _: () = msg_send![content, setTitle: title.as_concrete_TypeRef() as Id];
         let _: () = msg_send![content, setSubtitle: subtitle.as_concrete_TypeRef() as Id];
         let _: () = msg_send![content, setBody: body.as_concrete_TypeRef() as Id];
+        if let Some((key, value)) = notice.opens.kept() {
+            let (key, value) = (text(key), text(value));
+            let info: Id = msg_send![class!(NSDictionary),
+                dictionaryWithObject: value.as_concrete_TypeRef() as Id forKey: key.as_concrete_TypeRef() as Id];
+            let _: () = msg_send![content, setUserInfo: info];
+        }
         if !quiet {
             let sound: Id = msg_send![class!(UNNotificationSound), defaultSound];
             let _: () = msg_send![content, setSound: sound];
@@ -153,13 +198,17 @@ unsafe fn described(error: Id) -> String {
 }
 
 /// The object macOS asks whether to show a notification while the board is in
-/// front. It lives as long as the app does.
+/// front, and tells of a click on one. It lives as long as the app does.
 fn delegate() -> Id {
     let mut class = ClassDecl::new("SkeinboardNotices", class!(NSObject)).expect("the delegate class is declared once");
     unsafe {
         class.add_method(
             sel!(userNotificationCenter:willPresentNotification:withCompletionHandler:),
             show_in_front as extern "C" fn(&Object, Sel, Id, Id, Id),
+        );
+        class.add_method(
+            sel!(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:),
+            clicked as extern "C" fn(&Object, Sel, Id, Id, Id),
         );
         msg_send![class.register(), new]
     }
@@ -170,6 +219,28 @@ fn delegate() -> Id {
 extern "C" fn show_in_front(_: &Object, _: Sel, _center: Id, _notification: Id, done: Id) {
     let done = done as *const block::Block<(usize,), ()>;
     unsafe { (*done).call((BANNER | LIST | SOUND,)) };
+}
+
+/// macOS activates the app for a click. The board is told what the notification was about.
+extern "C" fn clicked(_: &Object, _: Sel, _center: Id, response: Id, done: Id) {
+    unsafe {
+        let notification: Id = msg_send![response, notification];
+        let request: Id = msg_send![notification, request];
+        let content: Id = msg_send![request, content];
+        let info: Id = msg_send![content, userInfo];
+        let kept = |key: &str| {
+            let value: Id = msg_send![info, objectForKey: CFString::new(key).as_concrete_TypeRef() as Id];
+            if value.is_null() {
+                return None;
+            }
+            let bytes: *const std::ffi::c_char = msg_send![value, UTF8String];
+            (!bytes.is_null()).then(|| std::ffi::CStr::from_ptr(bytes).to_string_lossy().into_owned())
+        };
+        let opens = kept("task").map(Opens::Task).or_else(|| kept("draft").map(Opens::Draft)).unwrap_or(Opens::Board);
+        let _ = CLICKS.0.unbounded_send(opens);
+        let done = done as *const block::Block<(), ()>;
+        (*done).call(());
+    }
 }
 
 /// Put the app's windows in front of every other app's, whether or not macOS made this app the active one.
@@ -203,6 +274,7 @@ mod tests {
         let notice = of(&before, &mine).unwrap();
         assert_eq!((notice.id.as_str(), notice.subtitle.as_str()), ("b", "title of b"));
         assert_eq!(notice.body, "asked a question");
+        assert_eq!(notice.opens, Opens::Task("b".into()));
 
         let both: HashSet<String> = ["a".to_string(), "b".to_string()].into();
         assert_eq!(of(&both, &mine), None);
@@ -213,6 +285,7 @@ mod tests {
         let mine: Vec<Task> = ["a", "b", "c", "d", "e"].iter().map(|id| task(id, "")).collect();
         let notice = of(&HashSet::new(), &mine).unwrap();
         assert_eq!(notice.subtitle, "5 tasks are waiting on you");
+        assert_eq!(notice.opens, Opens::Board, "a click on several opens no one of them");
         assert_eq!(notice.body, "title of a\ntitle of b\ntitle of c\nand 2 more");
     }
 }

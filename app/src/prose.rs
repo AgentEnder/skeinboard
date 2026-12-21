@@ -389,6 +389,7 @@ impl BoardView {
                     title: "Draft to read".into(),
                     subtitle: first.title.clone(),
                     body,
+                    opens: notice::Opens::Draft(first.id.clone()),
                 };
                 notice::post(&notice, self.audio.muted());
             }
