@@ -221,9 +221,12 @@ Ask the person in the board and wait for the answer. A task's agent runs it. The
 
 ```text
 skbd hooks <agent> [--remove]
+skbd hooks git [--remove]
 ```
 
 Add the hook that has an agent in a built-in terminal report whether it is working, asking or idle, or take it out. Codex asks you to trust a new hook: run /hooks in Codex once. Claude needs no setup.
+
+Add the hook that has the board read a task again as soon as its branch is pushed, in any repo, or take it out. It is named in git's global config, which takes git 2.54 or newer.
 
 ## `skbd move`
 

@@ -16,6 +16,7 @@ pub mod edit;
 pub mod github;
 pub mod plugins;
 pub mod preview;
+pub mod push;
 pub use skbd_board::asks;
 pub use skbd_board::said;
 pub use skbd_board::thread;

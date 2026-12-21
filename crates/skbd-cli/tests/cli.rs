@@ -1650,6 +1650,63 @@ fn a_draft_shown_from_a_built_in_terminal_names_the_task_of_its_agent() {
 }
 
 #[test]
+fn a_push_from_a_tasks_worktree_is_noticed_through_the_hook_in_gits_config() {
+    // Git runs a hook named in its config from 2.54 on.
+    let version = Command::new("git").arg("--version").output().unwrap();
+    let version = String::from_utf8_lossy(&version.stdout).to_string();
+    let mut parts =
+        version.split_whitespace().nth(2).unwrap_or_default().split('.').map(|n| n.parse::<u32>().unwrap_or(0));
+    if (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) < (2, 54) {
+        return;
+    }
+    let s = Sandbox::new();
+    let added = s.bare(&[], &["hooks", "git"]);
+    assert!(added.out.starts_with("added the push hook"), "{}{}", added.out, added.err);
+    assert!(s.bare(&[], &["hooks", "git"]).out.contains("already has the push hook"));
+    let config = std::fs::read_to_string(s.path("home/.gitconfig")).unwrap();
+    assert!(config.contains("event = pre-push") && config.contains("hook git-push"), "{config}");
+
+    let (remote, tree) = (s.path("remote.git"), s.path("tree"));
+    let git = |dir: &Path, args: &[&str]| {
+        let ran = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", s.path("home"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("SKBD_DIR", s.store())
+            .env("SKBD_NO_DAEMON", "1")
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
+    };
+    git(s.root.path(), &["init", "-q", "--bare", remote.to_str().unwrap()]);
+    git(s.root.path(), &["init", "-q", tree.to_str().unwrap()]);
+    git(&tree, &["commit", "-q", "--allow-empty", "-m", "one"]);
+
+    s.work(&["new", "https://github.com/nrwl/nx/issues/41060", "--title", "push it"]);
+    let id = "t-nrwl-nx-41060";
+    s.edit(id, |text| text.replacen("\nrefs:\n", &format!("\nworktree: {}\nrefs:\n", tree.display()), 1));
+    git(&tree, &["push", "-q", remote.to_str().unwrap(), "HEAD:refs/heads/fix-it"]);
+
+    // The hook hands the push to a process of its own, which writes to the board's log once the push ends.
+    let logged = (0..100).find_map(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::fs::read_to_string(s.store().join("board.log")).ok().filter(|log| log.contains(id))
+    });
+    assert!(logged.expect("the push is logged").contains(&format!("{id} was pushed")));
+
+    // A push that concerns no task says nothing, and the hook can be taken out again.
+    let none = s.bare(&[], &["hook", "git-pushed", "0", "/nowhere", "git@github.com:o/other.git", "main"]);
+    assert_eq!((none.code, none.out.as_str()), (0, ""), "{}", none.err);
+    assert!(s.bare(&[], &["hooks", "git", "--remove"]).out.starts_with("took the push hook out"));
+    assert!(!std::fs::read_to_string(s.path("home/.gitconfig")).unwrap().contains("git-push"));
+    assert!(s.bare(&[], &["hooks", "git", "--remove"]).out.contains("had no push hook"));
+}
+
+#[test]
 fn a_record_in_the_old_shape_is_read_and_written_back_as_a_list() {
     let s = Sandbox::new();
     std::fs::create_dir_all(s.store().join("tasks")).unwrap();

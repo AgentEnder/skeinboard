@@ -124,6 +124,25 @@ Right-click a card and pick **refetch**, or press **refetch** at the foot of its
 
 It asks GitHub about the refs the task holds and picks up any PR newly linked to its issues. With a Linear token it also rereads the task's tickets, takes on what they attach, and finds tickets of yours that attach one of the task's GitHub links. It saves each ticket's comments to `<store>/tickets/<KEY>.comments.md`, which the brief for review feedback quotes.
 
+### Refetch on a push
+
+The board can refetch a task as soon as its branch is pushed, from any repo and by you or an agent. The hook is installed from a terminal.
+
+```sh
+skbd hooks git            # name the hook in git's global config
+skbd hooks git --remove   # take it out
+```
+
+The hook is a `pre-push` hook named `skeinboard` in git's global config, which takes git 2.54 or newer. It runs beside a repo's own hooks and replaces none of them. Git has no hook for after a push, so this one starts a process of its own that waits for the push to end and then asks the daemon for the refetch. It adds a fraction of a second to a push and cannot fail one.
+
+A push concerns a task in three cases:
+
+- the agent that pushed runs in one of the task's terminals
+- the push ran in one of the task's worktrees
+- the branch pushed is the head of one of the task's PRs, on a repo of the same name, so a push to a fork counts
+
+Each refetch is an `action` entry in `board.log`. With no daemon running the push is logged and nothing is fetched. A push that failed is refetched too, since the hook cannot tell.
+
 ## Review feedback
 
 The sweep saves what other people said on each ref that can carry feedback, in `<store>/feedback/`. It reads a ref again only when the ref's `updatedAt` has moved, so a quiet board costs no extra calls.

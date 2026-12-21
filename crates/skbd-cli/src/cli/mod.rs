@@ -109,6 +109,9 @@ fn usage(store: &Store) {
   hooks <agent> [--remove]              add the hook that has an agent in a built-in terminal report whether
                                         it is working, asking or idle, or take it out. Codex asks you to
                                         trust a new hook: run /hooks in Codex once. Claude needs no setup
+  hooks git [--remove]                  add the hook that has the board read a task again as soon as its
+                                        branch is pushed, in any repo, or take it out. It is named in
+                                        git's global config, which takes git 2.54 or newer
   move [<id>...] [--agent <n>] [--to <driver>] [--force] [--dry-run]
                                         move agents to the chosen multiplexer, or the one named: each is ended
                                         where it is and its session resumed there. With no id, every agent.

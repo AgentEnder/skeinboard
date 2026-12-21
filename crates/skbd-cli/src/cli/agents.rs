@@ -394,8 +394,11 @@ pub(super) fn cleanup(ops: &Ops, argv: &[String]) -> Result<()> {
 pub(super) fn hooks(argv: &[String]) -> Result<()> {
     let f = Flags::parse(argv);
     let Some(agent) = argv.first().filter(|agent| !agent.starts_with('-')) else {
-        anyhow::bail!("hooks wants an agent, such as codex");
+        anyhow::bail!("hooks wants an agent, such as codex, or git");
     };
+    if agent == "git" {
+        return crate::githook::install(f.on("remove"));
+    }
     let skbd = skbd_daemon_client::daemon::skbd_bin();
     // Forward slashes, which every shell that runs the hook reads as a path.
     let path = skbd.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");

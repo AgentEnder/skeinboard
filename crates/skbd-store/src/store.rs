@@ -230,6 +230,15 @@ impl Store {
     }
 
     /// Every record, newest change first.
+    /// One line in the board's log. A log that cannot be written costs nothing else.
+    pub fn log(&self, what: &str, line: &str) {
+        use std::io::Write;
+        let stamp = chrono::Utc::now().format("%Y-%m-%d %H:%M:%SZ");
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join("board.log")) {
+            let _ = writeln!(file, "{stamp}  {what:<9} {line}");
+        }
+    }
+
     pub fn list(&self, include_done: bool) -> Vec<Record> {
         let _ = self.ensure_dirs();
         let mut out = Vec::new();
