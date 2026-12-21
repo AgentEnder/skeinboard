@@ -383,7 +383,7 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
         .children(derive::read_only_badge(r).map(|word| {
             div()
                 .id(SharedString::from(format!("read-only-{}", r.label)))
-                .tooltip(tip("its author did not allow maintainer edits, so you cannot push to its branch"))
+                .tooltip(tip("you cannot push to this branch, because the author did not allow maintainer edits"))
                 .flex_none()
                 .px(px(5.))
                 .py(px(2.))
@@ -499,14 +499,14 @@ fn foot(
                     .note
                     .clone()
                     .or_else(|| t.reasons.first().cloned())
-                    .unwrap_or_else(|| "its agent stopped without saying why".into());
+                    .unwrap_or_else(|| "the agent stopped without saying why".into());
                 chip(p).id("asking").debug_selector(|| "asking".to_string()).tooltip(tip(why)).child(word)
             }))
             .children(confidence.map(|c| chip(p).child(text(c))))
             // A loop still running will replace this verdict, so its own chip stands in.
             .children(t.review.as_ref().filter(|_| t.review_loop.is_none()).map(|r| {
                 let color = if r.passed() { p.good } else { p.bad };
-                let about = r.note.clone().unwrap_or_else(|| "what the review of its PR found".into());
+                let about = r.note.clone().unwrap_or_else(|| "what the review found".into());
                 chip(p)
                     .id("verdict")
                     .debug_selector(|| "verdict".to_string())

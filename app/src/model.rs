@@ -179,17 +179,11 @@ impl Loop {
         let max = self.max;
         let round = self.round.max(1);
         match self.last.as_deref() {
-            _ if self.lost => "The reviewer stopped without a verdict, so the loop is not moving. \
-                               Pick \"review again\" or \"stop review loop\" from the card's menu."
-                .to_string(),
-            Some("work") => {
-                format!(
-                    "No review has started. The agent is still working, and a review loop of up to {max} rounds starts when it finishes."
-                )
-            }
-            Some("passed") => "The first reviewer passed the PR. A second reviewer looks at it next.".to_string(),
-            Some("fix") => format!("The agent is fixing what review {round} of {max} found. Another review follows."),
-            _ => format!("Review {round} of up to {max} is running. What it finds goes back to the agent to fix."),
+            _ if self.lost => "The reviewer stopped without a verdict.".to_string(),
+            Some("work") => format!("Up to {max} rounds of review start when the agent finishes."),
+            Some("passed") => "The first review passed. A second reviewer is next.".to_string(),
+            Some("fix") => format!("The agent is fixing what review {round} of {max} found."),
+            _ => format!("Review {round} of up to {max} is running."),
         }
     }
 }

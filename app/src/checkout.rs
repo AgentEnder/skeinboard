@@ -191,10 +191,7 @@ impl BoardView {
                         view.choosing = None;
                         if let Some(failure) = &failure {
                             view.failed.remove(failure);
-                            view.say(
-                                format!("{slug} is checked out at {} \u{2014} run the action again", dir.display()),
-                                cx,
-                            );
+                            view.say(format!("{slug} is checked out at {}; run the action again", dir.display()), cx);
                         }
                         view.remeasure = true;
                         view.refresh_config(cx);

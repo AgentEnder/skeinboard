@@ -8,13 +8,13 @@ You start, reach and resume agents from the board. The commands that agents and 
 
 Select a card and press `w`, or press the card's job button. The button's label names the job the task calls for.
 
-| Label              | The task has                                            | What the agent does                                                                                  |
-| ------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| **work it**        | no open PR, and a GitHub issue                          | a worktree is made for the issue, and the agent starts in it with the issue brief                    |
-| **work it**        | no open PR, and only Linear tickets                     | the agent reads the ticket, works out which repo it belongs in, cuts a worktree and opens a draft PR |
-| **fix CI**         | an open PR with failing CI                              | the agent finds out why the check is red, starting with whether the base branch fails the same way   |
-| **address review** | an open PR with changes requested that are not answered | the agent answers the review feedback                                                                |
-| **look at it**     | any other open PR                                       | the agent works out what the PR needs next to land and reports before changing anything              |
+| Label                | The task has                                            | What the agent does                                                                                  |
+| -------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **work it**          | no open PR, and a GitHub issue                          | a worktree is made for the issue, and the agent starts in it with the issue brief                    |
+| **work it**          | no open PR, and only Linear tickets                     | the agent reads the ticket, works out which repo it belongs in, cuts a worktree and opens a draft PR |
+| **fix CI**           | an open PR with failing CI                              | the agent finds out why the check is red, starting with whether the base branch fails the same way   |
+| **address feedback** | an open PR with changes requested that are not answered | the agent answers the review feedback                                                                |
+| **look at it**       | any other open PR                                       | the agent works out what the PR needs next to land and reports before changing anything              |
 
 The rows are checked in that order. Failing CI on a fork branch that takes no push from you is skipped, because the fix is its author's.
 
@@ -26,7 +26,7 @@ The other jobs have their own buttons and menu items.
 | -------------------------- | --------------------------------- | ---------------------------------- | ----------------------------- |
 | rebase the task's open PRs | **rebase**, and the `b` key       | **rebase**                         | **rebase**                    |
 | review a PR                | **review PR** or **review again** | **review PR**                      | **review PR**                 |
-| answer waiting comments    | **address feedback**              | **address review feedback**        | **address feedback**          |
+| answer waiting comments    | **address feedback**              | **address feedback**               | **address feedback**          |
 | start a review loop        |                                   | **review and fix until it passes** |                               |
 | something you type         |                                   | **launch agent…**                  | **launch…** beside **agents** |
 
@@ -76,7 +76,7 @@ Every job that changes code runs in the task's worktree. Skeinboard finds that w
 
 A review and a typed job run in the task's worktree only when one already exists, and they make none. With no worktree, the agent starts in the repo's main checkout. A review's brief then tells the agent to read the PR through `gh` as its reviewer would see it, and not to check the PR out there. [Worktrees](./worktrees.md#a-review-makes-no-worktree) covers the rule.
 
-Four cases skip the saved session and start a fresh agent. They are a review, **address review** on a PR with changes requested, **replace agent…**, and a session whose directory no longer exists.
+Four cases skip the saved session and start a fresh agent. They are a review, **address feedback** on a PR with changes requested, **replace agent…**, and a session whose directory no longer exists.
 
 ## Find and focus agents
 
@@ -92,7 +92,7 @@ A card's chip shows the state of its lead agent, and each extra agent with a ter
 
 Focus picks the agent that needs you on a task with several. That is a blocked agent, then an idle one, then a working one. An agent in a built-in terminal opens as a tab of the task's details. An agent in herdr, tmux or Orca comes to the front in that app, and its tab in the details has one button, such as **Open in tmux**, that does the same. Under tmux, focus raises the terminal of whoever is attached, and opens a new terminal attached to the session when nobody is.
 
-When the agent's terminal is gone, focus fails and the board offers **resume it**.
+When the agent's terminal is gone, focus fails and the board offers **resume agent**.
 
 ## Resume an agent
 

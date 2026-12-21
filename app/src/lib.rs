@@ -771,7 +771,7 @@ impl BoardView {
                 .font_family(MONO)
                 .text_size(px(11.))
                 .text_color(self.palette.bad)
-                .child(format!("{} record(s) will not parse \u{2014} fix by hand: {}", broken.len(), files.join("  ")))
+                .child(format!("{} unreadable record(s), fix by hand: {}", broken.len(), files.join("  ")))
                 .into_any_element(),
         )
     }
@@ -1588,8 +1588,8 @@ impl BoardView {
                     view.audio.play("error");
                     if can_spawn {
                         let offer = overlay::Offer {
-                            text: "its tab is gone".into(),
-                            label: "resume it",
+                            text: "the agent's tab is gone".into(),
+                            label: "resume agent",
                             run: overlay::OfferRun::Resume { id },
                         };
                         view.offer(offer, cx);
@@ -2080,12 +2080,12 @@ impl BoardView {
             .children(self.review_button(cx))
             .child(
                 self.button("new-task", "+ new task")
-                    .tooltip(overlay::tip("press n"))
+                    .tooltip(overlay::tip("new task (n)"))
                     .on_click(cx.listener(|view, _, _, cx| view.open_new_task(cx))),
             )
             .child(
                 self.button("review-pr", "review PRs")
-                    .tooltip(overlay::tip("press R"))
+                    .tooltip(overlay::tip("review PRs (R)"))
                     .on_click(cx.listener(|view, _, _, cx| view.open_review(cx))),
             )
             .children(self.error.clone().map(|e| div().text_size(px(11.)).font_family(MONO).text_color(p.bad).child(e)))
@@ -2598,7 +2598,7 @@ impl BoardView {
         if menu::resumable(t) && self.can_spawn {
             out.push(
                 small("resume", "resume agent")
-                    .tooltip(overlay::tip("its tab is gone; reopen its session"))
+                    .tooltip(overlay::tip("the tab is gone; reopen the session"))
                     .on_click(self.job_click(t, "resume", cx))
                     .into_any_element(),
             );

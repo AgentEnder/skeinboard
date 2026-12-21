@@ -88,13 +88,9 @@ pub fn wait_of(at: Option<usize>, waiting: usize, working: usize, can_spawn: boo
         return Some(("review queued".to_string(), why.to_string()));
     }
     if at == 0 && working < AT_ONCE {
-        return Some(("review starting".to_string(), "Its review is next, and a place is free.".to_string()));
+        return Some(("review starting".to_string(), "Next in line.".to_string()));
     }
-    let why = format!(
-        "{} of {AT_ONCE} review places are taken. This review is number {} of {waiting} waiting, and it starts when a place comes free.",
-        working.min(AT_ONCE),
-        at + 1
-    );
+    let why = format!("At most {AT_ONCE} reviews run at once.");
     Some((format!("review queued {}/{waiting}", at + 1), why))
 }
 
@@ -140,10 +136,10 @@ impl BoardView {
     /// What the card of `t` says about a review or a fix the board owes it.
     pub fn wait_on(&self, t: &Task) -> Option<(String, String)> {
         if let Some(action) = self.starting.get(&t.id) {
-            return Some((format!("{action} starting"), format!("The board is sending its agent the {action} now.")));
+            return Some((format!("{action} starting"), format!("Sending the agent the {action}.")));
         }
         if owed(t, "fix") && self.can_spawn {
-            let why = "The review asked for changes, and its agent is about to be sent to make them.";
+            let why = "The agent is about to be sent what the review found.";
             return Some(("fix starting".to_string(), why.to_string()));
         }
         let (waiting, working) = &self.review_queue;

@@ -883,7 +883,7 @@ pub const PROMPT_BRIEFS: &[(&str, &str)] = &[
     ("ticket", "\"work it\" on a ticket"),
     ("pr", "\"look at it\" on a PR"),
     ("ci", "\"fix CI\""),
-    ("rebase", "a rebase"),
+    ("rebase", "PRs behind or in conflict with their base"),
     ("restack", "new commits on the PR below"),
     ("address", "review feedback"),
     ("review", "added to any review"),

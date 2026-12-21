@@ -247,7 +247,7 @@ fn the_filter_menu_takes_the_keys_while_it_is_open(cx: &mut TestAppContext) {
 
     // The first row is the PRs of yours. The keys step over a section's heading.
     cx.simulate_keystrokes("enter");
-    view.read_with(cx, |v, _| assert!(v.filters.own_prs && v.filter_label() == "filter \u{b7} my prs"));
+    view.read_with(cx, |v, _| assert!(v.filters.own_prs && v.filter_label() == "filter \u{b7} my PRs"));
     cx.simulate_keystrokes("enter j");
     let row = view.read_with(cx, |v, _| v.filter_rows()[v.filter_at].clone());
     assert!(
@@ -771,7 +771,7 @@ fn menu_wording_follows_the_board(cx: &mut TestAppContext) {
     cx.dispatch_action(Run(Command::Mute));
     let words = wording(&view, cx);
     let sound = if muted { "Mute Sound" } else { "Unmute Sound" };
-    for expected in ["Filters\u{2026} (my prs \u{b7} 1 off)", "Show Everyone's Tasks", "Hide Done", sound] {
+    for expected in ["Filters\u{2026} (my PRs \u{b7} 1 off)", "Show Everyone's Tasks", "Hide Done", sound] {
         assert!(words.iter().any(|w| w == expected), "no item reads {expected:?} in {words:?}");
     }
 }

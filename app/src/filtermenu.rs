@@ -184,7 +184,7 @@ impl BoardView {
     pub fn filter_label(&self) -> String {
         let mut parts = vec!["filter".to_string()];
         if self.filters.own_prs {
-            parts.push("my prs".into());
+            parts.push("my PRs".into());
         }
         if self.filters.off() > 0 {
             parts.push(format!("{} off", self.filters.off()));

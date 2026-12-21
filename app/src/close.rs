@@ -49,7 +49,7 @@ impl BoardView {
         let Some(closing) = &self.closing else { return };
         let comment = closing.draft.text().trim().to_string();
         if comment.is_empty() {
-            return self.say("the reporter is owed a reason \u{2014} write the comment first", cx);
+            return self.say("write a comment first", cx);
         }
         let Some(Closing { id, issue, not_planned, .. }) = self.closing.take() else { return };
         let reason = if not_planned { "not planned" } else { "completed" };

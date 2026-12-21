@@ -131,7 +131,7 @@ impl BoardView {
         let note = match (new.busy, new.repos.len(), self.can_spawn) {
             (true, _, _) => Some("Creating\u{2026}"),
             (_, _, false) => Some("Agents are off, so none will start."),
-            (_, 0, true) => Some("With no repo picked, the agent starts in your home folder."),
+            (_, 0, true) => Some("The agent starts in your home folder."),
             _ => None,
         };
         let close = |view: &mut Self, cx: &mut Context<Self>| {

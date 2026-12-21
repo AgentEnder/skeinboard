@@ -239,7 +239,7 @@ impl BoardView {
         let note = match (ask.repos.first(), ask.repos.len()) {
             (None, _) => {
                 let usual = self.board.default_repo.as_deref().unwrap_or("the default repo");
-                Some(format!("With no repo picked, the agent starts in the main checkout of {usual}."))
+                Some(format!("The agent starts in the main checkout of {usual}."))
             }
             (Some(_), 1) => None,
             (Some(first), _) => Some(format!("The agent starts in {first}.")),

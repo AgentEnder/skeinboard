@@ -93,14 +93,14 @@ pub fn review_label(t: &Task) -> Option<&'static str> {
 pub fn job_label(job: &str) -> &'static str {
     match job {
         "ci" => "fix CI",
-        "review" => "address review",
+        "review" => "address feedback",
         "pr" => "look at it",
         _ => "work it",
     }
 }
 
 /// Whether two actions are one job to the person pressing the button. With
-/// changes requested, `work` is "address review", the same thing `address` asks.
+/// changes requested, `work` is "address feedback", the same thing `address` asks.
 pub fn same_job(t: &Task, one: &str, other: &str) -> bool {
     one == other || (t.job == "review" && matches!((one, other), ("work", "address") | ("address", "work")))
 }
@@ -154,7 +154,8 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
     if resumable(t) && can_spawn {
         work.push(item("resume agent".into(), None, Action::Resume));
     }
-    if matches!(t.lane.as_str(), "todo" | "mine" | "community") && offers_job(t) {
+    let job = matches!(t.lane.as_str(), "todo" | "mine" | "community") && offers_job(t);
+    if job {
         work.push(item(job_label(&t.job).into(), Some("w"), Action::Work));
     }
     if can_spawn {
@@ -188,7 +189,10 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
         work.push(item("review and fix until it passes".into(), None, Action::StartLoop));
     }
     if !t.feedback.is_empty() {
-        work.push(item("address review feedback".into(), None, Action::Address));
+        // With changes requested, the job above is this one.
+        if !(job && t.job == "review") {
+            work.push(item("address feedback".into(), None, Action::Address));
+        }
         work.push(item("dismiss feedback".into(), None, Action::DismissFeedback));
     }
     if t.held {
@@ -259,10 +263,14 @@ mod tests {
         let with = |feedback: Vec<Feedback>| Task { prs: vec![pr("open", false)], feedback, ..Task::default() };
         let offered = |t: &Task, label: &str| labels(t, true).contains(&label.to_string());
         let said = with(vec![Feedback::default()]);
-        assert!(offered(&said, "address review feedback"));
+        assert!(offered(&said, "address feedback"));
         assert!(offered(&said, "dismiss feedback"));
-        assert!(!offered(&with(vec![]), "address review feedback"));
+        assert!(!offered(&with(vec![]), "address feedback"));
         assert!(!offered(&with(vec![]), "dismiss feedback"));
+
+        // Changes requested makes the feedback the task's job, which is one row.
+        let asked = Task { lane: "mine".into(), job: "review".into(), ..said };
+        assert_eq!(labels(&asked, true).iter().filter(|label| *label == "address feedback").count(), 1);
     }
 
     #[test]

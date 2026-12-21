@@ -203,8 +203,8 @@ impl BoardView {
     pub(crate) fn agent_menu_rows(&self, tab: &TermTab) -> Vec<(&'static str, String)> {
         let mut rows = Vec::new();
         match (&tab.term, tab.state) {
-            (Some(_), "ended") => rows.push(("end", "forget its terminal".to_string())),
-            (Some(_), _) => rows.push(("end", "end its terminal".to_string())),
+            (Some(_), "ended") => rows.push(("end", "forget terminal".to_string())),
+            (Some(_), _) => rows.push(("end", "end terminal".to_string())),
             (None, "gone") if tab.resumable && self.can_spawn => {
                 let herdr = &self.board.herdr;
                 let picked = self.resume_mux.clone().filter(|m| herdr.drivers.contains(m));
@@ -212,7 +212,7 @@ impl BoardView {
             }
             (None, "gone") => {}
             (None, _) => {
-                let driver = tab.driver.as_deref().unwrap_or("its multiplexer");
+                let driver = tab.driver.as_deref().unwrap_or("the multiplexer");
                 rows.push(("open", format!("open in {driver}")));
             }
         }
@@ -618,15 +618,12 @@ impl BoardView {
         add(
             "review",
             t.review.as_ref().map(|r| {
-                [Some(r.label().to_string()), r.note.clone()]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(" \u{2014} ")
+                [Some(r.label().to_string()), r.note.clone()].into_iter().flatten().collect::<Vec<_>>().join(", ")
             }),
             cx,
         );
-        add("note", t.note.clone(), cx);
+        // NOTES below already holds a note that was written to the task's record.
+        add("note", t.note.clone().filter(|note| !t.body.contains(note.trim())), cx);
 
         let refs: Vec<AnyElement> = t
             .issues
@@ -690,7 +687,10 @@ impl BoardView {
             let label = if t.review.is_some() { "review again" } else { "review PR" };
             foot(self.button("detail-review", label).debug_selector(|| "detail-review".to_string()), item, p.ink)
         });
+        // With changes requested the job is the feedback, so its button goes beside the comments.
+        let answers = t.job == "review" && !t.feedback.is_empty();
         let address = find(|a| matches!(a, Action::Address))
+            .or_else(|| find(|a| matches!(a, Action::Work)).filter(|_| answers))
             .map(|item| foot(self.button("detail-address", "address feedback"), item, p.ink));
         let dismiss = find(|a| matches!(a, Action::DismissFeedback)).map(|item| {
             let button = self.button("detail-dismiss", "dismiss feedback");
@@ -784,6 +784,7 @@ impl BoardView {
                 .child(div().flex().gap(px(8.)).pt(px(2.)).children(address).children(dismiss))
         });
         let work = find(|a| matches!(a, Action::Work))
+            .filter(|_| !answers)
             .map(|item| foot(self.gold("detail-work", item.label.clone()), item, p.accent_lt));
 
         let on_details = on_term.is_none();
@@ -865,7 +866,7 @@ impl BoardView {
                 .when(self.can_spawn, |strip| {
                     let task = id.to_string();
                     strip.child(
-                        term::tab_button("detail-tab-add", "+  new agent")
+                        term::tab_button("detail-tab-add", "+  add agent")
                             .text_color(p.ink_dim)
                             .hover(|add| add.text_color(p.ink).bg(p.card))
                             .on_click(cx.listener(move |view, _, _, cx| view.open_add_agent(&task, cx))),
@@ -888,15 +889,15 @@ impl BoardView {
             let centred = div().flex().flex_col().flex_1().items_center().justify_center().gap(px(10.));
             if tab.state != "gone" {
                 let label = match tab.driver.as_deref().filter(|driver| *driver != "builtin") {
-                    Some(driver) => format!("Open in {driver}"),
-                    None => "Open its tab".to_string(),
+                    Some(driver) => format!("open in {driver}"),
+                    None => "open tab".to_string(),
                 };
                 return centred.child(
                     self.button("detail-open-elsewhere", label)
                         .on_click(cx.listener(move |view, _, _, cx| view.focus_elsewhere(&task, agent.clone(), cx))),
                 );
             }
-            let gone = div().text_color(p.ink_dim).child("its tab is gone");
+            let gone = div().text_color(p.ink_dim).child("the tab is gone");
             if !tab.resumable || !self.can_spawn {
                 return centred
                     .child(gone)
@@ -916,7 +917,7 @@ impl BoardView {
                     }))
             });
             let busy = self.starting.contains_key(id);
-            let label = if busy { "resuming\u{2026}".to_string() } else { format!("Resume in {picked}") };
+            let label = if busy { "resuming\u{2026}".to_string() } else { format!("resume in {picked}") };
             centred.child(gone).child(div().flex().gap(px(4.)).children(choices)).child(
                 self.gold("detail-resume-here", label).on_click(cx.listener(move |view, _, _, cx| {
                     view.resume_agent_in(&task, agent.clone(), picked.clone(), cx);

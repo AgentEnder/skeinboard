@@ -461,9 +461,9 @@ impl BoardView {
         let lane = p.lane(&t.lane);
         let mine = t.lane == "mine" && !row.passing;
         let badge = match (row.asking, row.showing, if mine { "mine" } else { "" }) {
-            (true, ..) => Some(("asks you", p.mine)),
+            (true, ..) => Some(("question", p.mine)),
             (_, true, _) => Some(("draft", p.accent_lt)),
-            (_, _, "mine") if row.nudge => Some(("when you like", p.ink_faint)),
+            (_, _, "mine") if row.nudge => Some(("reminder", p.ink_faint)),
             (_, _, "mine") => Some(("your move", p.mine)),
             _ => None,
         };

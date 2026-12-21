@@ -114,7 +114,7 @@ A review runs in the task's worktree only when one already exists. One exists wh
 
 When neither holds, the review fetches nothing, runs no `git worktree add` and records nothing on the task. The agent starts in the repo's main checkout. Its brief tells it to read the PR through `gh` as its reviewer would see it, and not to check the PR out there.
 
-A fix that follows a review changes code, so it makes the worktree at that point, and later reviews of the task run in it. **address review** on a PR with changes requested answers the review, so it makes the worktree too.
+A fix that follows a review changes code, so it makes the worktree at that point, and later reviews of the task run in it. **address feedback** on a PR with changes requested answers the review, so it makes the worktree too.
 
 ## Tasks that span several repos
 
