@@ -835,6 +835,28 @@ fn what_moves_a_task_on_is_at_the_foot_of_its_details(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_job_that_is_starting_is_said_by_its_button_and_by_a_chip_only_without_one(cx: &mut TestAppContext) {
+    let store = Fixture::new("starting-chip");
+    store.new_task("https://github.com/o/r/issues/7", "Work me");
+    let (view, cx) = open(cx);
+    let (id, lane) = view.read_with(cx, |v, _| {
+        let t = v.board.groups.values().flatten().find(|t| t.title == "Work me").unwrap();
+        (t.id.clone(), t.lane.clone())
+    });
+    assert!(cx.debug_bounds("btn-work").is_some(), "the card offers the job");
+    let said = |action: &'static str, cx: &mut gpui::VisualTestContext| {
+        view.update(cx, |v, cx| {
+            v.starting.insert(id.clone(), action);
+            let t = v.task(&id).unwrap().clone();
+            let (_, on_button) = v.card_buttons(&t, &lane, cx);
+            (on_button, v.wait_on(&t, on_button).map(|(chip, _)| chip))
+        })
+    };
+    assert_eq!(said("work", cx), (true, None), "the work button throbs, so no chip repeats it");
+    assert_eq!(said("ask", cx), (false, Some("ask starting".to_string())), "no button stands for it");
+}
+
+#[gpui::test]
 fn a_community_pr_can_be_reviewed_and_shows_its_verdict(cx: &mut TestAppContext) {
     let store = Fixture::new("verdict");
     let record = store.dir.join("tasks").join("t-o-r-4.md");
@@ -950,7 +972,7 @@ fn a_pasted_pr_link_becomes_a_task_to_review(cx: &mut TestAppContext) {
     view.read_with(cx, |v, _| {
         let waiting = v.task("t-o-r-77").and_then(|t| t.request.as_ref()).map(|r| r.action.clone());
         assert_eq!(waiting.as_deref(), Some("review"), "the card shows it is queued");
-        let chip = v.wait_on(v.task("t-o-r-77").unwrap()).map(|(chip, _)| chip);
+        let chip = v.wait_on(v.task("t-o-r-77").unwrap(), false).map(|(chip, _)| chip);
         assert_eq!(chip.as_deref(), Some("review queued"), "and says the queue is not moving");
     });
 

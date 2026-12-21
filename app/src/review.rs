@@ -134,9 +134,12 @@ fn job(id: &str, action: &str) -> Spawn {
 
 impl BoardView {
     /// What the card of `t` says about a review or a fix the board owes it.
-    pub fn wait_on(&self, t: &Task) -> Option<(String, String)> {
+    /// A job that is starting is said by its button when the card has one,
+    /// which `on_button` tells, and by a chip otherwise.
+    pub fn wait_on(&self, t: &Task, on_button: bool) -> Option<(String, String)> {
         if let Some(action) = self.starting.get(&t.id) {
-            return Some((format!("{action} starting"), format!("Sending the agent the {action}.")));
+            let chip = (format!("{action} starting"), format!("Sending the agent the {action}."));
+            return (!on_button).then_some(chip);
         }
         if owed(t, "fix") && self.can_spawn {
             let why = "The agent is about to be sent what the review found.";

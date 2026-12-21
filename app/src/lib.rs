@@ -2483,12 +2483,14 @@ impl BoardView {
         })
     }
 
-    fn card_buttons(&self, t: &Task, lane: &str, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+    /// A card's buttons, and whether one of them shows the job that is starting.
+    fn card_buttons(&self, t: &Task, lane: &str, cx: &mut Context<Self>) -> (Vec<gpui::AnyElement>, bool) {
         let p = &self.palette;
         let starting = self.starting.get(&t.id).copied();
         // The button whose action is under way, by the first word of what is being done.
         let doing = self.doing.get(&t.id).and_then(|doing| doing.split(' ').next());
         let finished = self.finished.get(&t.id).and_then(|done| done.split(' ').next());
+        let shows_start = std::cell::Cell::new(false);
         // The button that opens or focuses an agent is the gold one.
         let small = |id: &'static str, label: &'static str| {
             let gold = matches!(id, "focus" | "resume" | "merge" | "close");
@@ -2496,6 +2498,7 @@ impl BoardView {
             let button = if gold { self.gold(id, label) } else { self.button(id, label) }.px(px(7.)).py(px(3.));
             let color = if gold { p.accent_lt } else { p.ink };
             let busy = starting.is_some_and(|under_way| menu::same_job(t, under_way, id));
+            shows_start.set(shows_start.get() || busy);
             if busy || doing == Some(id) {
                 throb::busy(button, color)
             } else if finished == Some(id) {
@@ -2657,7 +2660,7 @@ impl BoardView {
                     .into_any_element(),
             );
         }
-        out
+        (out, shows_start.get())
     }
 
     fn column(&self, lane: &'static str, origin: (f32, f32), viewport: gpui::Size<gpui::Pixels>) -> impl IntoElement {
@@ -2778,7 +2781,7 @@ impl BoardView {
         let style = layout.and_then(|l| l.selection.as_deref()).unwrap_or("reticle");
         let compact = layout.and_then(|l| l.density.as_deref()) == Some("compact");
         let selected = self.selected.as_deref() == Some(t.id.as_str());
-        let buttons = self.card_buttons(t, lane, cx);
+        let (buttons, shows_start) = self.card_buttons(t, lane, cx);
         let title = self.selectable(format!("card-title-{}", t.id), t.title.clone(), cx).into_any_element();
         let id = t.id.clone();
         let menu_id = t.id.clone();
@@ -2844,7 +2847,7 @@ impl BoardView {
                         self.showing(),
                         &jump,
                         title,
-                        self.wait_on(t),
+                        self.wait_on(t, shows_start),
                         buttons,
                     )))
                     .when(selected && style == "reticle", |edge| edge.children(reticle(accent))),
