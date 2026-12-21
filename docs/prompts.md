@@ -14,6 +14,8 @@ Open the settings with `cmd-,`, or **Skeinboard > Settings…**, and press **Pro
 2. A repo lists its briefs. A brief with an entry carries a dot.
 3. A brief opens in a code editor, with the path of its file above the text.
 
+Above the editor, the window shows the brief the board itself sends, written for a made-up task. It is there to read, and it cannot be changed. Your instructions are added after it. Press **hide** to give the editor the whole pane. The `all` brief has none, because it is added to every other brief.
+
 Press `cmd-s`, or **save**, to save. Leaving the editor saves too, whether you press another brief, another section or `esc`. **revert** puts back what was read from the file. Saving an empty editor clears the entry, and so does **clear**.
 
 Pressing a repo shows all its briefs in one list, each with the file it is kept in or `(nothing added)`. Each entry in the list has its own **clear**. A brief of one repo that also takes instructions set for every repo says so above its editor.

@@ -1235,11 +1235,82 @@ pub fn prompt_for_in(places: &Places, action: &str, ask: &Ask) -> Result<String>
     }
 }
 
+/// The task a sample brief is written for.
+pub const SAMPLE_TASK: &str = "t-owner-repo-42";
+
+/// The brief the board sends for one of [`PROMPT_KEYS`], written for a made-up
+/// task so that it can be read before any agent is started. `all` and `work`
+/// on an issue have none here: `all` is no brief of its own, and the issue
+/// brief is the caller's template.
+pub fn sample_brief(places: &Places, key: &str) -> Option<String> {
+    let id = SAMPLE_TASK;
+    let pr = |theirs: bool, more: Value| {
+        let mut pr = serde_json::json!({
+            "ref": "github:owner/repo#43",
+            "kind": "pr",
+            "state": "open",
+            "title": "Fix the widget",
+            "url": "https://github.com/owner/repo/pull/43",
+            "headRefName": "fix/widget",
+            "theirs": theirs,
+        });
+        pr.as_object_mut()?.extend(more.as_object()?.clone());
+        Some(pr)
+    };
+    let record = |more: Value| -> Option<Front> {
+        let mut record = serde_json::json!({
+            "title": "Fix the widget",
+            "branch": "fix/widget",
+            "worktree": "/path/to/worktree",
+        });
+        record.as_object_mut()?.extend(more.as_object()?.clone());
+        serde_json::from_value(record).ok()
+    };
+    let prs = ["owner/repo#43".to_string()];
+    let url = "https://github.com/owner/repo/pull/43";
+    let found =
+        serde_json::json!({ "github:owner/repo#43": { "verdict": "changes-needed", "note": "what the review found" } });
+    let (front, action, say) = match key {
+        "ci" => {
+            (record(serde_json::json!({ "refs": [pr(false, serde_json::json!({ "ci": "failing" }))?] }))?, "work", "")
+        }
+        "rebase" | "restack" => (Front::default(), key, ""),
+        "address" => (record(serde_json::json!({ "refs": [pr(false, Value::Object(Default::default()))?] }))?, key, ""),
+        "review" | "review-theirs" => {
+            (record(serde_json::json!({ "refs": [pr(true, Value::Object(Default::default()))?] }))?, "review", "")
+        }
+        "review-mine" => {
+            (record(serde_json::json!({ "refs": [pr(false, Value::Object(Default::default()))?] }))?, "review", "")
+        }
+        "fix" => (
+            record(serde_json::json!({ "refs": [pr(false, Value::Object(Default::default()))?], "reviews": found }))?,
+            key,
+            "",
+        ),
+        "start" | "ask" => (record(Value::Object(Default::default()))?, key, "(what you typed on the board)"),
+        _ => return None,
+    };
+    let ask =
+        Ask { id, prs: &prs, front: Some(&front), url: (action == "review").then_some(url), say, ..Ask::default() };
+    prompt_for_in(places, action, &ask).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn every_brief_but_all_and_work_has_a_sample() {
+        for key in PROMPT_KEYS {
+            let sample = sample_brief(&places(), key);
+            assert_eq!(sample.is_none(), ["all", "work"].contains(key), "{key}");
+            assert!(sample.is_none_or(|text| text.contains(SAMPLE_TASK)), "{key} names the sample task");
+        }
+        let mine = sample_brief(&places(), "review-mine").unwrap();
+        assert_ne!(mine, sample_brief(&places(), "review-theirs").unwrap(), "a review of your PR reads differently");
+    }
 
     fn places() -> Places {
         Places { worktree_root: "/wt".to_string(), store: "/st".to_string(), checkouts: Vec::new(), repos_dir: None }

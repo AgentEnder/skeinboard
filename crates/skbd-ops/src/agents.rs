@@ -2076,6 +2076,20 @@ mod move_tests {
     }
 }
 
+/// The issue brief, written for a made-up task.
+pub(crate) fn sample_issue_brief() -> String {
+    ISSUE_BRIEF
+        .replace("{{TASK}}", jobs::SAMPLE_TASK)
+        .replace("{{REPO}}", "owner/repo")
+        .replace("{{ISSUE}}", "42")
+        .replace("{{TITLE}}", "The widget is broken")
+        .replace("{{BRANCH}}", "fix/widget")
+        .replace("{{WORKTREE}}", "/path/to/worktree")
+        .replace("{{BASE_REF}}", "origin/main")
+        .trim()
+        .to_string()
+}
+
 #[cfg(test)]
 mod brief_tests {
     use super::ISSUE_BRIEF;

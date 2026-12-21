@@ -3,7 +3,11 @@
 
 use anyhow::{Context as _, Result};
 use gpui::component::scroll::ScrollableElement as _;
-use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
+use gpui::component::{Icon, IconName, Sizable as _};
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, Context, SharedString, div, ease_out_quint, linear_color_stop,
+    linear_gradient, prelude::*, px,
+};
 use serde::Deserialize;
 use skbd_ops::edit::{self, PromptChange};
 use skbd_ops::plugins;
@@ -42,7 +46,23 @@ pub struct Brief {
     pub key: String,
     /// When it is sent.
     pub about: String,
+    /// What the board sends, written for a made-up task. Empty for `all`.
+    #[serde(default)]
+    pub sent: String,
 }
+
+/// A fold in the sidebar that was just opened or shut, which is drawn moving.
+pub struct Fold {
+    /// The repo, or nothing for Prompts itself.
+    what: String,
+    opening: bool,
+    /// Tells one press from the next, so each starts its own animation.
+    n: u64,
+}
+
+const REPO_H: f32 = 26.;
+const BRIEF_H: f32 = 23.;
+const FOLD_GAP: f32 = 2.;
 
 /// One repo and where it is checked out, as `skbd config checkouts` lists it.
 #[derive(Debug, Clone, Deserialize)]
@@ -157,6 +177,9 @@ pub struct Config {
     pub loaded: String,
     /// Whether the sidebar lists the repos under Prompts.
     pub prompts_open: bool,
+    pub fold: Option<Fold>,
+    /// Whether the board's own brief is shown above the instructions.
+    pub sent_shown: bool,
     /// The entries whose file is not there, as a repo and a brief.
     pub missing: std::collections::BTreeSet<(String, String)>,
     /// The repos whose briefs the sidebar lists.
@@ -220,6 +243,16 @@ impl Config {
         typed.is_some_and(|(_, draft)| draft.text().trim() != self.loaded.trim())
     }
 
+    /// Note a fold that a press opened or shut. Tests see folds in their end state.
+    fn folded(&mut self, what: &str, opening: bool) {
+        let n = self.fold.as_ref().map_or(0, |fold| fold.n + 1);
+        self.fold = (!cfg!(test)).then(|| Fold { what: what.to_string(), opening, n });
+    }
+
+    fn folding(&self, what: &str) -> Option<&Fold> {
+        self.fold.as_ref().filter(|fold| fold.what == what)
+    }
+
     fn is_missing(&self, repo: &str, brief: &str) -> bool {
         self.missing.iter().any(|(r, b)| r.eq_ignore_ascii_case(repo) && b == brief)
     }
@@ -240,6 +273,36 @@ impl Config {
         repos.insert(0, EVERY.to_string());
         repos
     }
+}
+
+/// A fold's contents, growing to `tall` or shrinking from it while its fold moves.
+fn moving(content: gpui::Div, fold: Option<&Fold>, tall: f32) -> AnyElement {
+    let Some(fold) = fold else { return content.into_any_element() };
+    let opening = fold.opening;
+    let id = SharedString::from(format!("fold-{}-{}", fold.what, fold.n));
+    let motion = Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint());
+    content
+        .with_animation(id, motion, move |content, done| {
+            let shown = if opening { done } else { 1. - done };
+            content.h(px(tall * shown)).opacity(shown)
+        })
+        .into_any_element()
+}
+
+/// The arrow beside a fold. It points down when the fold is open, and turns with it.
+fn chevron(open: bool, fold: Option<&Fold>) -> AnyElement {
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let icon = Icon::new(IconName::ChevronRight).xsmall();
+    let Some(fold) = fold else {
+        return icon.rotate(gpui::radians(if open { quarter } else { 0. })).into_any_element();
+    };
+    let opening = fold.opening;
+    let id = SharedString::from(format!("chevron-{}-{}", fold.what, fold.n));
+    let motion = Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint());
+    icon.with_animation(id, motion, move |icon, done| {
+        icon.rotate(gpui::radians(quarter * if opening { done } else { 1. - done }))
+    })
+    .into_any_element()
 }
 
 fn listing() -> Result<Listing> {
@@ -304,6 +367,8 @@ impl BoardView {
                     brief: None,
                     loaded: String::new(),
                     prompts_open: false,
+                    fold: None,
+                    sent_shown: true,
                     missing: Default::default(),
                     unfolded: Default::default(),
                     known,
@@ -400,7 +465,11 @@ impl BoardView {
     fn show_section(&mut self, name: &str, cx: &mut Context<Self>) {
         self.keep_prompt();
         let Some(config) = self.configuring.as_mut() else { return };
-        config.prompts_open = name == PROMPTS && !(config.section == PROMPTS && config.prompts_open);
+        let open = name == PROMPTS && !(config.section == PROMPTS && config.prompts_open);
+        if open != config.prompts_open {
+            config.folded("", open);
+        }
+        config.prompts_open = open;
         config.section = name.to_string();
         config.brief = None;
         config.editing = None;
@@ -416,8 +485,9 @@ impl BoardView {
         let shown = config.section == PROMPTS && config.brief.is_none() && config.repo.eq_ignore_ascii_case(repo);
         if shown && config.unfolded.contains(repo) {
             config.unfolded.remove(repo);
-        } else {
-            config.unfolded.insert(repo.to_string());
+            config.folded(repo, false);
+        } else if config.unfolded.insert(repo.to_string()) {
+            config.folded(repo, true);
         }
         config.section = PROMPTS.to_string();
         config.repo = repo.to_string();
@@ -756,8 +826,8 @@ impl BoardView {
             pane
         };
         let mut tabs: Vec<AnyElement> = config.sections.iter().map(|name| self.config_tab(config, name, cx)).collect();
-        if config.prompts_open {
-            tabs.extend(self.prompt_tree(config, cx));
+        if config.prompts_open || config.folding("").is_some() {
+            tabs.push(self.prompt_tree(config, cx));
         }
         let hint = if config.section == PROMPTS {
             "Each brief's instructions are kept in a file. \u{2318}S saves, leaving the editor saves too, \
@@ -1292,6 +1362,7 @@ impl BoardView {
                 cx.stop_propagation();
                 view.show_section(&to, cx);
             }))
+            .children((name == PROMPTS).then(|| chevron(config.prompts_open, config.folding(""))))
             .child(div().flex_1().child(section(name).0))
             .children((set > 0).then(|| {
                 div()
@@ -1307,90 +1378,116 @@ impl BoardView {
     }
 
     /// The repos under Prompts in the sidebar, each with its briefs when unfolded.
-    fn prompt_tree(&self, config: &Config, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn prompt_tree(&self, config: &Config, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let on_prompts = config.section == PROMPTS;
-        let mut out: Vec<AnyElement> = Vec::new();
+        let briefs = config.briefs.len() as f32;
+        let briefs_h = briefs * BRIEF_H + (briefs + 1.) * FOLD_GAP;
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let mut tall = 0.;
         for repo in config.repos() {
             let here = on_prompts && repo.eq_ignore_ascii_case(&config.repo);
             let open = config.unfolded.contains(&repo);
+            let fold = config.folding(&repo);
             let count = config.prompts_of(&repo).map_or(0, |set| set.len());
             let label = if repo == EVERY { "every repo".to_string() } else { repo.clone() };
             let (id, to) = (format!("prompt-repo-{repo}"), repo.clone());
             let lit = here && config.brief.is_none();
-            out.push(
+            rows.push(
                 div()
                     .id(SharedString::from(id.clone()))
                     .debug_selector(move || id)
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap(px(6.))
-                    .ml(px(10.))
+                    .h(px(REPO_H))
+                    .ml(px(6.))
                     .px(px(8.))
-                    .py(px(4.))
                     .rounded(px(6.))
                     .bg(if lit { mix(p.accent, CLEAR, 0.16) } else { CLEAR })
-                    .font_family(MONO)
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(if here { p.accent_lt } else { p.ink_dim })
                     .cursor_pointer()
-                    .hover(|row| row.bg(mix(p.accent, CLEAR, 0.1)))
+                    .hover(|row| row.bg(mix(p.accent, CLEAR, 0.1)).text_color(p.ink))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.show_repo(&to, cx);
                     }))
-                    .child(div().flex_none().w(px(8.)).child(if open { "\u{25be}" } else { "\u{25b8}" }))
+                    .child(chevron(open, fold))
                     .child(div().flex_1().min_w(px(0.)).truncate().child(SharedString::from(label)))
-                    .children(
-                        (count > 0).then(|| div().text_color(p.accent_lt).child(SharedString::from(count.to_string()))),
-                    )
+                    .children((count > 0).then(|| {
+                        div()
+                            .px(px(5.))
+                            .rounded(px(7.))
+                            .bg(mix(p.accent, CLEAR, 0.18))
+                            .font_family(MONO)
+                            .text_size(px(10.))
+                            .text_color(p.accent_lt)
+                            .child(SharedString::from(count.to_string()))
+                    }))
                     .into_any_element(),
             );
-            if !open {
+            tall += REPO_H + FOLD_GAP;
+            // A fold that is shutting is drawn until it has shut.
+            if !open && fold.is_none() {
                 continue;
             }
-            for brief in &config.briefs {
+            let list = config.briefs.iter().map(|brief| {
                 let set = config.prompts_of(&repo).is_some_and(|entry| entry.contains_key(&brief.key));
                 let gone = config.is_missing(&repo, &brief.key);
                 let lit = here && config.brief.as_deref() == Some(brief.key.as_str());
                 let id = format!("prompt-brief-{repo}-{}", brief.key);
                 let (to, name) = (repo.clone(), brief.key.clone());
-                out.push(
-                    div()
-                        .id(SharedString::from(id.clone()))
-                        .debug_selector(move || id)
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .ml(px(28.))
-                        .px(px(8.))
-                        .py(px(3.))
-                        .rounded(px(6.))
-                        .bg(if lit { mix(p.accent, CLEAR, 0.16) } else { CLEAR })
-                        .font_family(MONO)
-                        .text_size(px(11.))
-                        .text_color(if lit {
-                            p.accent_lt
-                        } else if set {
-                            p.ink
-                        } else {
-                            p.ink_faint
-                        })
-                        .cursor_pointer()
-                        .hover(|row| row.bg(mix(p.accent, CLEAR, 0.1)))
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            cx.stop_propagation();
-                            view.open_brief(&to, &name, cx);
-                        }))
-                        .child(div().flex_1().child(SharedString::from(brief.key.clone())))
-                        .children(
-                            set.then(|| div().size(px(5.)).rounded_full().bg(if gone { p.bad } else { p.accent_lt })),
-                        )
-                        .into_any_element(),
-                );
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .debug_selector(move || id)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(6.))
+                    .h(px(BRIEF_H))
+                    .px(px(8.))
+                    .rounded(px(6.))
+                    .bg(if lit { mix(p.accent, CLEAR, 0.16) } else { CLEAR })
+                    .font_family(MONO)
+                    .text_size(px(11.))
+                    .text_color(if lit {
+                        p.accent_lt
+                    } else if set {
+                        p.ink
+                    } else {
+                        p.ink_faint
+                    })
+                    .cursor_pointer()
+                    .hover(|row| row.bg(mix(p.accent, CLEAR, 0.1)).text_color(p.ink))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.open_brief(&to, &name, cx);
+                    }))
+                    .child(div().flex_1().child(SharedString::from(brief.key.clone())))
+                    .children(set.then(|| div().size(px(5.)).rounded_full().bg(if gone { p.bad } else { p.accent_lt })))
+            });
+            // A rule down the left ties the briefs to their repo.
+            let list = div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .gap(px(FOLD_GAP))
+                .py(px(FOLD_GAP))
+                .ml(px(20.))
+                .pl(px(6.))
+                .border_l_1()
+                .border_color(p.line)
+                .overflow_hidden()
+                .children(list);
+            rows.push(moving(list, fold, briefs_h));
+            if open {
+                tall += briefs_h + FOLD_GAP;
             }
         }
-        out
+        let tree = div().flex().flex_col().flex_none().gap(px(FOLD_GAP)).overflow_hidden().children(rows);
+        moving(tree, config.folding(""), tall)
     }
 
     /// The open brief in its editor, or each brief of the repo on show.
@@ -1461,8 +1558,57 @@ impl BoardView {
                     .debug_selector(|| "prompt-file".to_string()),
             )
             .children(inherited.then(|| faint("also gets what is set for every repo".to_string())));
-        // The editor takes what the window has left under its own header and this one.
-        let tall = (f32::from(viewport.height) * 0.86 - 275.).max(160.);
+        // The two boxes share what the window has left under its own header and this one.
+        let room = (f32::from(viewport.height) * 0.86 - 275.).max(200.);
+        let label = |text: &'static str| div().text_size(px(11.)).text_color(p.ink_dim).child(text);
+        let sent = (!brief.sent.is_empty()).then(|| {
+            let toggle = self
+                .button("prompt-sent-toggle", if config.sent_shown { "hide" } else { "show" })
+                .px(px(6.))
+                .py(px(1.))
+                .on_click(cx.listener(|view, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(config) = view.configuring.as_mut() {
+                        config.sent_shown = !config.sent_shown;
+                    }
+                    cx.notify();
+                }));
+            let head = div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(label("The board sends this, here written for a made-up task. It cannot be changed."))
+                .child(div().flex_1())
+                .child(toggle);
+            let text = config.sent_shown.then(|| {
+                div()
+                    .id("prompt-sent")
+                    .debug_selector(|| "prompt-sent".to_string())
+                    .h(px((room - 50.) * 0.45))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(p.line)
+                    .bg(gpui::Rgba { a: 0.22, ..BLACK })
+                    .font_family(MONO)
+                    .text_size(px(11.5))
+                    .text_color(p.ink_dim)
+                    .overflow_y_scrollbar()
+                    .child(SharedString::from(brief.sent.clone()))
+            });
+            div().flex().flex_col().gap(px(4.)).child(head).children(text)
+        });
+        let tall = match (&sent, config.sent_shown) {
+            (Some(_), true) => (room - 50.) * 0.55,
+            (Some(_), false) => room - 50.,
+            (None, _) => room - 22.,
+        };
+        let yours = label(if brief.sent.is_empty() {
+            "Your instructions, added to every brief below."
+        } else {
+            "Your instructions, added after it."
+        });
         let editor = div()
             .debug_selector(|| "prompt-input".to_string())
             .h(px(tall))
@@ -1496,7 +1642,10 @@ impl BoardView {
             }))
             .child(div().flex_1())
             .child(faint(if unsaved { "unsaved".to_string() } else { "saved".to_string() }));
-        vec![head.into_any_element(), editor.into_any_element(), buttons.into_any_element()]
+        let mut pane = vec![head.into_any_element()];
+        pane.extend(sent.map(IntoElement::into_any_element));
+        pane.extend([yours.into_any_element(), editor.into_any_element(), buttons.into_any_element()]);
+        pane
     }
 
     /// One brief of the repo on show, with the start of its instructions. A press opens it.
