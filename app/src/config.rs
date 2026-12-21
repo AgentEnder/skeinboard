@@ -157,6 +157,8 @@ pub struct Config {
     pub loaded: String,
     /// Whether the sidebar lists the repos under Prompts.
     pub prompts_open: bool,
+    /// The entries whose file is not there, as a repo and a brief.
+    pub missing: std::collections::BTreeSet<(String, String)>,
     /// The repos whose briefs the sidebar lists.
     pub unfolded: std::collections::BTreeSet<String>,
     /// Repos the board holds work for, which are the ones worth offering.
@@ -190,6 +192,16 @@ impl Config {
         if !self.plugins.iter().any(|plugin| plugin.name == self.plugin) {
             self.plugin = self.plugins.first().map(|plugin| plugin.name.clone()).unwrap_or_default();
         }
+        let set = self.rows.iter().find(|row| row.key == PROMPTS).and_then(|row| row.value.as_ref()?.as_object());
+        let entries = set.into_iter().flatten().flat_map(|(repo, entry)| {
+            entry.as_object().into_iter().flatten().map(move |(brief, at)| (repo, brief, at.get("file")))
+        });
+        self.missing = entries
+            .filter(|(_, _, file)| {
+                !file.and_then(|file| file.as_str()).is_some_and(|file| edit::prompt_file(file).exists())
+            })
+            .map(|(repo, brief, _)| (repo.clone(), brief.clone()))
+            .collect();
         self.sections = listing.groups.into_iter().chain([PROMPTS.to_string()]).collect();
         if !self.sections.contains(&self.section) {
             self.section = self.sections[0].clone();
@@ -206,6 +218,10 @@ impl Config {
     fn unsaved(&self) -> bool {
         let typed = self.editing.as_ref().filter(|(key, _)| key.starts_with("prompt:"));
         typed.is_some_and(|(_, draft)| draft.text().trim() != self.loaded.trim())
+    }
+
+    fn is_missing(&self, repo: &str, brief: &str) -> bool {
+        self.missing.iter().any(|(r, b)| r.eq_ignore_ascii_case(repo) && b == brief)
     }
 
     /// The file an entry names, as the setting holds it.
@@ -288,6 +304,7 @@ impl BoardView {
                     brief: None,
                     loaded: String::new(),
                     prompts_open: false,
+                    missing: Default::default(),
                     unfolded: Default::default(),
                     known,
                     editing: None,
@@ -416,7 +433,8 @@ impl BoardView {
         self.keep_prompt();
         let Some(config) = self.configuring.as_mut() else { return };
         config.error = None;
-        let text = match config.file_of(repo, brief).map(|file| edit::read_prompt_file(&file)) {
+        let there = config.file_of(repo, brief).filter(|_| !config.is_missing(repo, brief));
+        let text = match there.map(|file| edit::read_prompt_file(&file)) {
             Some(Ok(text)) => text,
             Some(Err(err)) => {
                 config.error = Some(format!("{err:#}"));
@@ -1333,6 +1351,7 @@ impl BoardView {
             }
             for brief in &config.briefs {
                 let set = config.prompts_of(&repo).is_some_and(|entry| entry.contains_key(&brief.key));
+                let gone = config.is_missing(&repo, &brief.key);
                 let lit = here && config.brief.as_deref() == Some(brief.key.as_str());
                 let id = format!("prompt-brief-{repo}-{}", brief.key);
                 let (to, name) = (repo.clone(), brief.key.clone());
@@ -1364,7 +1383,9 @@ impl BoardView {
                             view.open_brief(&to, &name, cx);
                         }))
                         .child(div().flex_1().child(SharedString::from(brief.key.clone())))
-                        .children(set.then(|| div().size(px(5.)).rounded_full().bg(p.accent_lt)))
+                        .children(
+                            set.then(|| div().size(px(5.)).rounded_full().bg(if gone { p.bad } else { p.accent_lt })),
+                        )
                         .into_any_element(),
                 );
             }
@@ -1395,7 +1416,14 @@ impl BoardView {
         };
 
         let file = config.file_of(&config.repo, &brief.key);
+        let gone = config.is_missing(&config.repo, &brief.key);
         let kept = match &file {
+            Some(file) if gone => {
+                format!(
+                    "{} is missing \u{b7} save to make it again, or clear the entry",
+                    edit::prompt_file(file).display()
+                )
+            }
             Some(file) => edit::prompt_file(file).display().to_string(),
             None => {
                 let home = edit::prompt_file(&edit::prompt_home(&config.repo, &brief.key));
@@ -1426,7 +1454,12 @@ impl BoardView {
                     )
                     .child(faint(format!("sent for {}", brief.about))),
             )
-            .child(faint(kept).font_family(MONO).debug_selector(|| "prompt-file".to_string()))
+            .child(
+                faint(kept)
+                    .font_family(MONO)
+                    .when(gone, |line| line.text_color(p.bad))
+                    .debug_selector(|| "prompt-file".to_string()),
+            )
             .children(inherited.then(|| faint("also gets what is set for every repo".to_string())));
         // The editor takes what the window has left under its own header and this one.
         let tall = (f32::from(viewport.height) * 0.86 - 275.).max(160.);
@@ -1474,7 +1507,11 @@ impl BoardView {
         let value = match set {
             Some(entry) => {
                 let file = entry.get("file").and_then(|file| file.as_str()).unwrap_or("?");
-                div().text_color(p.ink_dim).child(SharedString::from(format!("kept in {file}")))
+                if config.is_missing(&config.repo, &brief.key) {
+                    div().text_color(p.bad).child(SharedString::from(format!("{file} is missing")))
+                } else {
+                    div().text_color(p.ink_dim).child(SharedString::from(format!("kept in {file}")))
+                }
             }
             None => div().text_color(p.ink_faint).child("(nothing added)"),
         };
@@ -1517,7 +1554,18 @@ impl BoardView {
                             .text_size(px(11.))
                             .text_color(p.ink_faint)
                             .child(SharedString::from(brief.about.clone())),
-                    ),
+                    )
+                    .children(set.is_some().then(|| {
+                        let clear = brief.key.clone();
+                        self.button(SharedString::from(format!("prompt-clear-{}", brief.key)), "clear")
+                            .px(px(6.))
+                            .py(px(2.))
+                            .tooltip(crate::overlay::tip("take this entry out of the settings"))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                cx.stop_propagation();
+                                view.write_prompt(clear.clone(), None, cx);
+                            }))
+                    })),
             )
             .child(value.font_family(MONO).text_size(px(12.)))
             .into_any_element()

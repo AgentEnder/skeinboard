@@ -1593,6 +1593,21 @@ fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContex
     // Escape leaves the editor, and again closes the settings.
     cx.simulate_keystrokes("escape");
     view.read_with(cx, |v, _| assert!(v.configuring.as_ref().unwrap().brief.is_none()));
+
+    // An entry whose file was deleted is marked, and clear takes it out from the list.
+    click(cx, "prompt-brief-*-ci");
+    cx.simulate_input("wait for green");
+    cx.simulate_keystrokes("cmd-s");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    std::fs::remove_file(store.dir.join("prompts/every-repo/ci.md")).unwrap();
+    view.update(cx, |v, cx| v.refresh_config(cx));
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert_eq!(v.configuring.as_ref().unwrap().missing.len(), 1));
+    click(cx, "btn-prompt-clear-ci");
+    cx.run_until_parked();
+    assert_eq!(stored("prompts"), None);
+    view.read_with(cx, |v, _| assert!(v.configuring.as_ref().unwrap().missing.is_empty()));
     cx.simulate_keystrokes("escape");
     view.read_with(cx, |v, _| assert!(v.configuring.is_none()));
 }

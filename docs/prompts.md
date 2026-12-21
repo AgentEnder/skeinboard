@@ -16,7 +16,9 @@ Open the settings with `cmd-,`, or **Skeinboard > Settings…**, and press **Pro
 
 Press `cmd-s`, or **save**, to save. Leaving the editor saves too, whether you press another brief, another section or `esc`. **revert** puts back what was read from the file. Saving an empty editor clears the entry, and so does **clear**.
 
-Pressing a repo shows all its briefs in one list, each with the file it is kept in or `(nothing added)`. A brief of one repo that also takes instructions set for every repo says so above its editor.
+Pressing a repo shows all its briefs in one list, each with the file it is kept in or `(nothing added)`. Each entry in the list has its own **clear**. A brief of one repo that also takes instructions set for every repo says so above its editor.
+
+An entry whose file is gone is marked in red, in the sidebar, in the list and above the editor. Open it and save to make the file again, or press **clear** to take the entry out.
 
 ## The briefs
 
