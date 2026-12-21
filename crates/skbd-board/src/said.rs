@@ -225,6 +225,11 @@ pub fn sync(store: &Store, id: &str, lookup: Lookup) -> Vec<Spoken> {
     {
         let _ = std::fs::write(&file, text);
     }
+    in_order(sessions)
+}
+
+/// What a task's sessions hold, oldest first.
+fn in_order(sessions: BTreeMap<String, Session>) -> Vec<Spoken> {
     let spoken = |session: Session| {
         let Session { kind, title, name, said, .. } = session;
         let one = move |said| Spoken { said, kind: kind.clone(), title: title.clone(), session: name.clone() };
@@ -234,6 +239,16 @@ pub fn sync(store: &Store, id: &str, lookup: Lookup) -> Vec<Spoken> {
     all.sort_by(|a, b| a.said.at.cmp(&b.said.at));
     all.dedup();
     all
+}
+
+/// What the last [`sync`] kept of a task, read from its own file. It opens no session,
+/// so it is there at once and may lack the newest of a session that has grown since.
+pub fn last_read(store_dir: &Path, id: &str) -> Vec<Spoken> {
+    let file = dir(store_dir).join(format!("{id}.json"));
+    let kept = std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok());
+    let mut sessions: BTreeMap<String, Session> = kept.unwrap_or_default();
+    sessions.retain(|_, read| read.shape == SHAPE);
+    in_order(sessions)
 }
 
 /// [`sync`] with the agents this machine has.

@@ -160,6 +160,13 @@ struct Row<'a> {
     passing: bool,
 }
 
+/// One thing said in a session, as a message of its thread.
+fn entry_of(spoken: skbd_ops::said::Spoken) -> Entry {
+    let skbd_ops::said::Spoken { said, kind, title, session } = spoken;
+    let from = if said.agent { From::Reply { kind, title, session } } else { From::You };
+    Entry { at: Some(said.at), from, text: said.text }
+}
+
 /// The saved record of what has been read, as `task=time` pairs.
 pub fn seen_from(text: &str) -> HashMap<String, String> {
     serde_json::from_str(text).unwrap_or_default()
@@ -261,7 +268,8 @@ impl BoardView {
     }
 
     /// Read what was said in the sessions of a task's agents. A session file
-    /// runs to megabytes, so it is read off the main thread.
+    /// runs to megabytes, so it is read off the main thread. The thread shows
+    /// what it had until the reading is in.
     fn load_said(&mut self, id: &str, cx: &mut Context<Self>) {
         if cfg!(test) && std::env::var_os("SKBD_CLAUDE_PROJECTS").is_none() {
             return;
@@ -271,17 +279,14 @@ impl BoardView {
             let task = id.clone();
             let read = move || skbd_ops::said::of(&skbd_ops::Store::at(cli::store_dir()), &task);
             let said = cx.background_executor().spawn(async move { read() }).await;
-            let entries: Vec<Entry> = said
-                .into_iter()
-                .map(|spoken| {
-                    let skbd_ops::said::Spoken { said, kind, title, session } = spoken;
-                    let from = if said.agent { From::Reply { kind, title, session } } else { From::You };
-                    Entry { at: Some(said.at), from, text: said.text }
-                })
-                .collect();
+            let entries: Vec<Entry> = said.into_iter().map(entry_of).collect();
             this.update(cx, |view, cx| {
-                if view.inbox_at.as_deref() == Some(&id) && view.inbox_said != (id.clone(), entries.clone()) {
-                    view.inbox_said = (id, entries);
+                if view.inbox_said.get(&id) == Some(&entries) {
+                    return;
+                }
+                let open = view.inbox_at.as_deref() == Some(&id);
+                view.inbox_said.insert(id, entries);
+                if open {
                     view.lay_thread();
                     cx.notify();
                 }
@@ -357,6 +362,11 @@ impl BoardView {
         self.inbox_at = Some(id.to_string());
         self.inbox_events = timeline::of(&cli::store_dir(), id);
         self.inbox_parts.clear();
+        // A thread opened for the first time shows what the last reading of its sessions kept.
+        if !self.inbox_said.contains_key(id) {
+            let kept = skbd_ops::said::last_read(&cli::store_dir(), id);
+            self.inbox_said.insert(id.to_string(), kept.into_iter().map(entry_of).collect());
+        }
         self.lay_thread();
         self.load_said(id, cx);
         self.selected = Some(id.to_string());
@@ -684,9 +694,7 @@ impl BoardView {
         entries.extend(thread::of(&t.body));
         entries.extend(feedback_of(t));
         // What was said in the agents' sessions joins what the record holds.
-        if self.inbox_said.0 == t.id {
-            entries.extend(self.inbox_said.1.iter().cloned());
-        }
+        entries.extend(self.inbox_said.get(&t.id).into_iter().flatten().cloned());
         // What you just sent shows until a session has it.
         let recorded = |sent: &Entry| entries.iter().any(|e| e.from == From::You && e.text.trim() == sent.text.trim());
         let waiting: Vec<Entry> = self

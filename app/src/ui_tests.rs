@@ -2649,6 +2649,40 @@ fn what_an_agent_asks_is_answered_in_its_tasks_details(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn a_thread_shows_what_was_last_read_of_its_sessions_as_it_opens(cx: &mut TestAppContext) {
+    let store = Fixture::new("inbox-kept");
+    store.new_task("https://github.com/o/r/issues/7", "Talked over");
+    store.new_task("https://github.com/o/r/issues/8", "Another");
+    let (view, cx) = open(cx);
+    let id_of =
+        |title: &str, v: &BoardView| v.board.groups.values().flatten().find(|t| t.title == title).unwrap().id.clone();
+    let (talked, other) = view.read_with(cx, |v, _| (id_of("Talked over", v), id_of("Another", v)));
+    let kept = serde_json::json!({ "s-1": { "kind": "claude", "title": "Claude", "shape": 8, "size": 1,
+        "said": [{ "at": "2026-01-01T00:00:00Z", "agent": true, "text": "It is done." }] } });
+    let said = skbd_ops::said::dir(&store.dir);
+    std::fs::create_dir_all(&said).unwrap();
+    std::fs::write(said.join(format!("{talked}.json")), kept.to_string()).unwrap();
+
+    // No session is read in a test, so what shows is what the file held.
+    let shown = |v: &BoardView| {
+        let text = |part: &crate::inbox::Part| match part {
+            crate::inbox::Part::Message { entry, .. } => Some(entry.text.clone()),
+            _ => None,
+        };
+        v.inbox_parts.iter().filter_map(text).collect::<Vec<_>>()
+    };
+    view.update(cx, |v, cx| v.open_thread(&talked, cx));
+    view.read_with(cx, |v, _| assert!(shown(v).contains(&"It is done.".to_string()), "{:?}", shown(v)));
+
+    // Another thread and back again, and it is still there with the file gone.
+    std::fs::remove_file(said.join(format!("{talked}.json"))).unwrap();
+    view.update(cx, |v, cx| v.open_thread(&other, cx));
+    view.read_with(cx, |v, _| assert!(!shown(v).contains(&"It is done.".to_string())));
+    view.update(cx, |v, cx| v.open_thread(&talked, cx));
+    view.read_with(cx, |v, _| assert!(shown(v).contains(&"It is done.".to_string())));
+}
+
+#[gpui::test]
 fn the_inbox_shows_each_task_as_a_thread_with_what_waits_on_you_first(cx: &mut TestAppContext) {
     use skbd_ops::asks::{self, Question};
     let store = Fixture::new("inbox");

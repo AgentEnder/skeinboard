@@ -129,7 +129,8 @@ struct BoardView {
     /// The open thread's lines, and the list that draws the ones in view.
     inbox_parts: Vec<inbox::Part>,
     /// What you and the open thread's agents said in their sessions, and the task it was read for.
-    inbox_said: (String, Vec<skbd_ops::thread::Entry>),
+    /// What was said in each task's sessions, by task, for each thread opened so far.
+    inbox_said: HashMap<String, Vec<skbd_ops::thread::Entry>>,
     inbox_list: ListState,
     /// The questions agents wait on an answer to, oldest first.
     asks: Vec<asking::Asking>,
