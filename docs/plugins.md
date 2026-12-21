@@ -99,8 +99,9 @@ Install there by typing a folder or the address of a git repository, or by choos
 | `change-actions` | merging a change, marking it ready, approving CI |
 | `issue-actions`  | closing an issue                                 |
 | `agent`          | a coding agent the board can start and read      |
+| `hooks`          | a hook of the board's kept in another program    |
 
-The sweep asks a plugin with `changes` or `issues` for items. An action goes to the plugin that owns the item and declares the capability. A plugin with `agent` adds a coding agent under the plugin's name, and `skbd config set agent <name>` chooses it for new work. Claude and Codex are built-in plugins of this kind.
+The sweep asks a plugin with `changes` or `issues` for items. An action goes to the plugin that owns the item and declares the capability. A plugin with `agent` adds a coding agent under the plugin's name, and `skbd config set agent <name>` chooses it for new work. Claude and Codex are built-in plugins of this kind. A plugin with `hooks` is one `skbd hooks <name>` can ask to put its hook in, as described in [A hook plugin](#a-hook-plugin).
 
 ### Permissions
 
@@ -212,7 +213,7 @@ A plugin with the `agent` capability answers for one coding agent. The board sta
 | `hook_state`   | `{ "event" }`                           | what one of the agent's hook events says it is doing                                                                 |
 | `asking`       | `{ "event" }`                           | `{ "tool", "questions" }` when the event says the agent is about to ask with its own question tool                   |
 | `turn_away`    | `{ "reason" }`                          | what the hook prints to refuse that tool with that reason                                                            |
-| `set_hooks`    | `{ "command" }`                         | `{ "file", "changed", "problem" }`, after the board's hook went in or came out                                       |
+| `set_hooks`    | `{ "command" }`                         | `{ "file", "changed", "problem", "notes" }`, after the board's hook went in or came out                              |
 
 The first four are required, and a plugin without one of the rest is taken to have nothing to say. `bin` is the program's bare name. `takesSettings` says the program takes hooks as `--settings`, the way Claude Code does. The board finds an agent's session by the task id its opening prompt names, so `opening` must give the prompts as they were typed.
 
@@ -222,9 +223,30 @@ A whole sweep asks every plugin for `usage` and keeps the answers, and the board
 
 A plugin that has to run its agent's program to learn the plan passes `"within"` to `skbd_exec`, as a number of milliseconds. The program then runs in an empty directory and is ended after that long.
 
-An agent that reports its state through a hooks file of its own lists that file under `write`. `skbd hooks <agent>` calls `set_hooks` with the command the agent should run, which ends in `hook <agent>-state`, and `--remove` calls it with no command. The agent then runs that command on each event, and the board passes the event to `hook_state`. `hook_state` answers `working`, `blocked`, `idle`, or `gone` when the session ended. `skbd_write` takes `{ "path", "text" }`.
+An agent that reports its state through a hooks file of its own declares `hooks` beside `agent` and lists that file under `write`. `skbd hooks <agent>` calls `set_hooks` with the command the agent should run, which ends in `hook <agent>-state`, and `--remove` calls it with no command. The agent then runs that command on each event, and the board passes the event to `hook_state`. `hook_state` answers `working`, `blocked`, `idle`, or `gone` when the session ended. `skbd_write` takes `{ "path", "text" }`.
 
 In Rust, implement `skbd_plugin_sdk::api::agent::Adapter` and export it with `skbd_plugin_sdk::export_agent!(MyAgent::new(skbd_plugin_sdk::Board));`. The helpers in `api::sessions` read the start, the end or every line of a session.
+
+## A hook plugin
+
+A plugin with the `hooks` capability keeps a hook of the board's in another program. `skbd hooks` lists every plugin that declares it, and `skbd hooks <name>` asks that one to put its hook in. The built-in `git` plugin is one. It names a `pre-push` hook in git's global config, so the board reads a task again as soon as its branch is pushed. Its source is in `plugins/git`.
+
+| Function     | Request               | Answer                                                           |
+| ------------ | --------------------- | ---------------------------------------------------------------- |
+| `set_hooks`  | `{ "command" }`       | `{ "file", "changed", "problem", "notes" }`                      |
+| `hook_event` | `{ "args", "input" }` | what the run means to the board, or `null` when it means nothing |
+
+`set_hooks` gets the command the program should run, which is `"<skbd>" hook <name>`. The plugin adds whatever its program needs around it. `--remove` calls it with no command. In the answer, `file` says where the hook is kept, in words a person can read. `changed` says whether anything was written. `problem` says why the hook was left as it was, and `skbd hooks` fails with it. `skbd hooks` prints each line of `notes`.
+
+The program then runs that command, and the board calls `hook_event` with the arguments and the input the program gave it. The one answer the board acts on is a push:
+
+```json
+{ "pushed": { "url": "git@github.com:owner/repo.git", "branches": ["fix-it"], "after": "git" } }
+```
+
+The board reads again every task the push concerns. `after` names the program above the hook that is still sending. The board waits for that program to end first, because a hook that runs before a push would otherwise read the task too early.
+
+Pass `"each": true` to `skbd_exec` to run every program of a listed name on `PATH`. The answer is `{ "each": [{ "path", "ok", "stdout" }] }`, first found first. The `git` plugin uses it to find a git too old to run the hook. In Rust this is `exec_each`.
 
 ## Links to other providers
 
@@ -280,6 +302,7 @@ pub fn sweep(Json(scope): Json<Scope>) -> FnResult<Json<Scanned>> {
 | SDK function                | Needs   | Does                                                           |
 | --------------------------- | ------- | -------------------------------------------------------------- |
 | `exec(program, args)`       | `exec`  | runs a program and gives its exit status, output and errors    |
+| `exec_each(program, args)`  | `exec`  | runs every program of that name on `PATH`                      |
 | `read(path)`                | `read`  | reads a file as text                                           |
 | `read_part(path, at, len)`  | `read`  | reads part of a file. A negative `at` counts back from the end |
 | `env(name)`                 | `env`   | gives an environment variable, when it is set                  |

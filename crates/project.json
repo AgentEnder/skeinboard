@@ -13,13 +13,13 @@
       ]
     },
     "lint": {
-      "command": "cargo clippy --workspace --exclude skeinboard --all-targets -- -D warnings && cargo clippy --all-targets --manifest-path plugins/Cargo.toml -p skbd-plugin-github -p skbd-plugin-linear -p skbd-plugin-claude -p skbd-plugin-codex --target-dir app/target/plugins -- -D warnings",
+      "command": "cargo clippy --workspace --exclude skeinboard --all-targets -- -D warnings && cargo clippy --all-targets --manifest-path plugins/Cargo.toml -p skbd-plugin-github -p skbd-plugin-linear -p skbd-plugin-claude -p skbd-plugin-codex -p skbd-plugin-git --target-dir app/target/plugins -- -D warnings",
       "inputs": [
         "crates"
       ]
     },
     "test": {
-      "command": "cargo test --workspace --exclude skeinboard && cargo test --manifest-path plugins/Cargo.toml -p skbd-plugin-github -p skbd-plugin-linear -p skbd-plugin-claude -p skbd-plugin-codex --target-dir app/target/plugins",
+      "command": "cargo test --workspace --exclude skeinboard && cargo test --manifest-path plugins/Cargo.toml -p skbd-plugin-github -p skbd-plugin-linear -p skbd-plugin-claude -p skbd-plugin-codex -p skbd-plugin-git --target-dir app/target/plugins",
       "inputs": [
         "crates",
         "{workspaceRoot}/docs/cli-reference.md",

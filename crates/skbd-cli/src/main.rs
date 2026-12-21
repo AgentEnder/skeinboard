@@ -1,7 +1,7 @@
 //! `skbd`: Skeinboard's command line and daemon.
 
 mod cli;
-mod githook;
+mod hooks;
 mod scan;
 mod sys;
 mod term;
@@ -18,20 +18,16 @@ use skbd_config::config;
 /// its state. With a file it is a tmux agent's. Without one it is in a
 /// built-in terminal, which the daemon named in its environment.
 /// `skbd hook <agent>-state` is the same for any other agent in a built-in
-/// terminal, such as `codex-state`. `skbd hook git-push` is what git runs
-/// before a push. See [`githook`].
+/// terminal. `skbd hook <plugin>` is what a plugin's own hook runs, and
+/// `skbd hook pushed` is the process a push leaves behind. See [`hooks`].
 fn hook(args: &[String]) -> Result<()> {
     let agent = args.first().map(String::as_str);
-    match agent {
-        Some("git-push") => {
-            githook::pre_push(args);
-            return Ok(());
-        }
-        Some("git-pushed") => return githook::pushed(&args[1..]),
-        _ => {}
-    }
     let Some(kind) = agent.and_then(|agent| agent.strip_suffix("-state")) else {
-        bail!("hook wants <agent>-state, such as claude-state or codex-state");
+        return match agent {
+            Some("pushed") => hooks::pushed(&args[1..]),
+            Some(name) if hooks::names().iter().any(|known| known == name) => hooks::event(name, &args[1..]),
+            _ => bail!("hook wants <agent>-state or one of {}", hooks::names().join(", ")),
+        };
     };
     let mut event = String::new();
     std::io::stdin().read_to_string(&mut event)?;

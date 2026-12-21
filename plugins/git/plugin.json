@@ -1,0 +1,7 @@
+{
+  "name": "git",
+  "version": "0.1.0",
+  "api": 1,
+  "capabilities": ["hooks"],
+  "permissions": { "exec": ["git"] }
+}

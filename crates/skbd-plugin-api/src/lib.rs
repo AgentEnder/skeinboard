@@ -12,6 +12,7 @@
 //! text.
 
 pub mod agent;
+pub mod hook;
 pub mod item;
 pub mod sessions;
 
@@ -36,6 +37,8 @@ pub enum Capability {
     IssueActions,
     /// Start, resume and read the sessions of a coding agent.
     Agent,
+    /// Put a hook of the board's into another program, which `skbd hooks` asks for by the plugin's name.
+    Hooks,
 }
 
 /// What a plugin may reach on the machine. The host gives it nothing else.

@@ -390,39 +390,47 @@ pub(super) fn cleanup(ops: &Ops, argv: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// `skbd hooks <agent> [--remove]`.
+/// `skbd hooks [<plugin> [--remove]]`.
 pub(super) fn hooks(argv: &[String]) -> Result<()> {
     let f = Flags::parse(argv);
-    let Some(agent) = argv.first().filter(|agent| !agent.starts_with('-')) else {
-        anyhow::bail!("hooks wants an agent, such as codex, or git");
-    };
-    if agent == "git" {
-        return crate::githook::install(f.on("remove"));
-    }
-    let skbd = skbd_daemon_client::daemon::skbd_bin();
-    // Forward slashes, which every shell that runs the hook reads as a path.
-    let path = skbd.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
-    let command = format!("{} hook {agent}-state", serde_json::Value::String(path));
-    let adapter = skbd_agents::agents::named(agent)?;
-    let Some(done) = adapter.set_hooks((!f.on("remove")).then_some(command.as_str())) else {
-        anyhow::bail!(
-            "{agent} keeps no hooks file for the board to write. Claude takes its hooks from the board each time it starts."
+    let known = crate::hooks::names();
+    let Some(name) = argv.first().filter(|name| !name.starts_with('-')) else {
+        println!(
+            "skbd hooks <plugin> [--remove]\n\nPut the board's hook into another program, or take it out. The plugins that take one:"
         );
+        for name in &known {
+            println!("  {name}");
+        }
+        return Ok(());
+    };
+    if !known.contains(name) {
+        anyhow::bail!("{name} takes no hook from the board. One of {} does.", known.join(", "));
+    }
+    // An agent's hook reports its state, and its plugin knows where the agent's own files are.
+    let done = if skbd_agents::agents::names().contains(name) {
+        let skbd = skbd_daemon_client::daemon::skbd_bin();
+        // Forward slashes, which every shell that runs the hook reads as a path.
+        let path = skbd.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+        let command = format!("{} hook {name}-state", serde_json::Value::String(path));
+        let adapter = skbd_agents::agents::named(name)?;
+        let Some(done) = adapter.set_hooks((!f.on("remove")).then_some(command.as_str())) else {
+            anyhow::bail!("the {name} plugin keeps no hook for the board");
+        };
+        done
+    } else {
+        crate::hooks::set(name, f.on("remove"))?
     };
     if let Some(problem) = done.problem {
-        anyhow::bail!("{} was left as it is: {problem}", done.file);
+        anyhow::bail!("{} was left as it is. {problem}", done.file);
     }
     match (f.on("remove"), done.changed) {
-        (true, true) => println!("took the state hook out of {}", done.file),
-        (true, false) => println!("{} had no state hook", done.file),
-        (false, true) => {
-            println!("added the state hook to {}", done.file);
-            println!(
-                "{} skips a hook it has not been told to trust. Run /hooks in it once and trust it.",
-                adapter.title()
-            );
-        }
-        (false, false) => println!("{} already has the state hook", done.file),
+        (true, true) => println!("took the hook out of {}", done.file),
+        (true, false) => println!("{} had no hook", done.file),
+        (false, true) => println!("added the hook to {}", done.file),
+        (false, false) => println!("{} already has the hook", done.file),
+    }
+    for note in &done.notes {
+        println!("{note}");
     }
     Ok(())
 }

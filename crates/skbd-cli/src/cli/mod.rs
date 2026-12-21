@@ -106,12 +106,10 @@ fn usage(store: &Store) {
   ask-user --json <file>                ask the person in the board and wait for the answer. A task's
                                         agent runs it. The first line printed is status=answered,
                                         cancelled or timeout, and each question follows with its answer.
-  hooks <agent> [--remove]              add the hook that has an agent in a built-in terminal report whether
-                                        it is working, asking or idle, or take it out. Codex asks you to
-                                        trust a new hook: run /hooks in Codex once. Claude needs no setup
-  hooks git [--remove]                  add the hook that has the board read a task again as soon as its
-                                        branch is pushed, in any repo, or take it out. It is named in
-                                        git's global config, which takes git 2.54 or newer
+  hooks [<plugin> [--remove]]           put a plugin's hook into the program it is for, or take it out. Alone,
+                                        it lists the plugins that take one. An agent's hook has it report
+                                        whether it is working, asking or idle. git's has the board read a
+                                        task again as soon as its branch is pushed
   move [<id>...] [--agent <n>] [--to <driver>] [--force] [--dry-run]
                                         move agents to the chosen multiplexer, or the one named: each is ended
                                         where it is and its session resumed there. With no id, every agent.

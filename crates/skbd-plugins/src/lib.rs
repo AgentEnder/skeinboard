@@ -21,7 +21,8 @@ use anyhow::{Context, Result, bail};
 use extism::{PTR, PluginBuilder, UserData, Wasm, host_fn};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::json;
-use skbd_plugin_api::agent::{About, Activity, Adapter, ArgOpts, Asked, Asking, Hooked, Opening, Said, Transcript};
+use skbd_plugin_api::agent::{About, Activity, Adapter, ArgOpts, Asked, Asking, Opening, Said, Transcript};
+use skbd_plugin_api::hook::{Event, Happened, Hooked};
 use skbd_plugin_api::sessions::{self, Reading};
 use skbd_plugin_api::{
     Action, Actor, Capability, Done, Failure, Heard, Manifest, Plan, Provider, Ref, Scanned, Scope, Spent,
@@ -40,6 +41,9 @@ struct Exec {
     /// Run in an empty directory, and end it after this many milliseconds.
     #[serde(default)]
     within: Option<u64>,
+    /// Run every program of that name on `PATH`, and say what each printed.
+    #[serde(default)]
+    each: bool,
 }
 
 #[derive(Deserialize)]
@@ -54,13 +58,16 @@ fn refused(why: String) -> String {
 }
 
 fn exec(grant: &Grant, request: &str) -> String {
-    let Ok(Exec { program, args, within }) = serde_json::from_str(request) else {
+    let Ok(Exec { program: named, args, within, each }) = serde_json::from_str(request) else {
         return refused("exec takes {\"program\": \"name\", \"args\": [..]}".to_string());
     };
-    let program = match grant.program(&program) {
+    let program = match grant.program(&named) {
         Ok(program) => program,
         Err(why) => return refused(why),
     };
+    if each {
+        return json!({ "ok": true, "each": each_on_path(&named, &args) }).to_string();
+    }
     let mut command = Command::new(program);
     command.args(&args).stdin(Stdio::null());
     for name in &grant.withheld {
@@ -83,6 +90,26 @@ fn exec(grant: &Grant, request: &str) -> String {
         .to_string(),
         Err(err) => refused(format!("{program} could not be started: {err}")),
     }
+}
+
+/// What each program of a name on `PATH` printed, in the order a shell finds them.
+fn each_on_path(name: &str, args: &[String]) -> Vec<serde_json::Value> {
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let mut found: Vec<PathBuf> = Vec::new();
+    let mut ran = Vec::new();
+    for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+        let path = dir.join(&file);
+        // A directory listed twice, or one that links to another, holds the same program.
+        let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        if !path.is_file() || found.contains(&real) {
+            continue;
+        }
+        let Ok(out) = Command::new(&path).args(args).stdin(Stdio::null()).output() else { continue };
+        found.push(real);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        ran.push(json!({ "path": grant::shown(&path), "ok": out.status.success(), "stdout": stdout }));
+    }
+    ran
 }
 
 /// The longest a program with a limit may run.
@@ -205,11 +232,12 @@ pub struct Loaded {
 }
 
 /// The plugins the board is built with. Each is compiled by this crate's build script.
-const BUILT_IN: [(&str, &[u8]); 4] = [
+const BUILT_IN: [(&str, &[u8]); 5] = [
     (include_str!("../../../plugins/github/plugin.json"), include_bytes!(concat!(env!("OUT_DIR"), "/github.wasm"))),
     (include_str!("../../../plugins/linear/plugin.json"), include_bytes!(concat!(env!("OUT_DIR"), "/linear.wasm"))),
     (include_str!("../../../plugins/claude/plugin.json"), include_bytes!(concat!(env!("OUT_DIR"), "/claude.wasm"))),
     (include_str!("../../../plugins/codex/plugin.json"), include_bytes!(concat!(env!("OUT_DIR"), "/codex.wasm"))),
+    (include_str!("../../../plugins/git/plugin.json"), include_bytes!(concat!(env!("OUT_DIR"), "/git.wasm"))),
 ];
 
 /// What the board gives a plugin beyond what its manifest asks for.
@@ -670,6 +698,52 @@ pub fn actor(plugins: &Path, home: &Path, setup: &Setup, target: &str, needs: Ca
     bail!("no plugin can do that to {target}")
 }
 
+/// The plugin of a name that has a capability, loaded. A built-in one is found first.
+fn named(plugins: &Path, home: &Path, setup: &Setup, name: &str, can: Capability) -> Result<Option<Loaded>> {
+    let setup = &every(plugins, setup);
+    if setup.is_off(name) {
+        bail!("the {name} plugin is turned off");
+    }
+    let is = |manifest: &Manifest| manifest.name == name && manifest.can(can);
+    for (manifest, wasm) in BUILT_IN {
+        let manifest: Manifest = serde_json::from_str(manifest).context("a built-in manifest")?;
+        if is(&manifest) {
+            return ready(manifest, Wasm::data(wasm.to_vec()), home, setup).map(Some);
+        }
+    }
+    if manifest_in(&plugins.join(name)).is_ok_and(|m| m.refused().is_none() && is(&m)) {
+        return load_with(&plugins.join(name), home, setup).map(Some);
+    }
+    Ok(None)
+}
+
+/// A plugin that keeps a hook of the board's in another program.
+pub struct Hook(Loaded);
+
+/// The plugin of a name that takes a hook, loaded.
+pub fn hook(plugins: &Path, home: &Path, setup: &Setup, name: &str) -> Result<Hook> {
+    match named(plugins, home, setup, name, Capability::Hooks)? {
+        Some(loaded) => Ok(Hook(loaded)),
+        None => bail!("no plugin named {name} takes a hook"),
+    }
+}
+
+impl Hook {
+    /// Put the hook in so that it runs `command`, or take it out when there is none.
+    pub fn set(&mut self, command: Option<&str>) -> Result<Hooked> {
+        let hooked: Option<Hooked> = self.0.ask(Capability::Hooks, "set_hooks", &json!({ "command": command }))?;
+        hooked.with_context(|| format!("the {} plugin keeps no hook for the board", self.0.manifest.name))
+    }
+
+    /// What one run of the hook means, when the plugin says.
+    pub fn event(&mut self, event: &Event) -> Result<Option<Happened>> {
+        if !self.0.plugin.function_exists("hook_event") {
+            return Ok(None);
+        }
+        self.0.ask(Capability::Hooks, "hook_event", event)
+    }
+}
+
 /// The agents the plugins add, built-in ones first, by name.
 pub fn agents(plugins: &Path) -> Vec<String> {
     manifests(plugins).into_iter().filter(|manifest| manifest.can(Capability::Agent)).map(|m| m.name).collect()
@@ -677,23 +751,9 @@ pub fn agents(plugins: &Path) -> Vec<String> {
 
 /// The agent plugin of a name, loaded. A built-in one is found first.
 pub fn agent(plugins: &Path, home: &Path, setup: &Setup, name: &str) -> Result<Plugged> {
-    let setup = &every(plugins, setup);
-    if setup.is_off(name) {
-        bail!("the {name} plugin is turned off");
-    }
-    let is = |manifest: &Manifest| manifest.name == name && manifest.can(Capability::Agent);
-    let mut loaded = None;
-    for (manifest, wasm) in BUILT_IN {
-        let manifest: Manifest = serde_json::from_str(manifest).context("a built-in manifest")?;
-        if is(&manifest) {
-            loaded = Some(ready(manifest, Wasm::data(wasm.to_vec()), home, setup)?);
-            break;
-        }
-    }
-    if loaded.is_none() && manifest_in(&plugins.join(name)).is_ok_and(|m| m.refused().is_none() && is(&m)) {
-        loaded = Some(load_with(&plugins.join(name), home, setup)?);
-    }
-    let Some(mut loaded) = loaded else { bail!("no plugin adds an agent named {name}") };
+    let Some(mut loaded) = named(plugins, home, setup, name, Capability::Agent)? else {
+        bail!("no plugin adds an agent named {name}")
+    };
     let about: About = loaded.ask(Capability::Agent, "about", &json!({}))?;
     if about.bin.is_empty() {
         bail!("the {name} plugin names no program for its agent");

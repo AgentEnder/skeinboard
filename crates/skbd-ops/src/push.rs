@@ -22,13 +22,6 @@ pub fn repo_of(url: &str) -> String {
     path.rsplit(['/', ':']).next().unwrap_or_default().to_lowercase()
 }
 
-/// The branches on a `pre-push` hook's input, where each line reads
-/// `<local ref> <local sha> <remote ref> <remote sha>`.
-pub fn branches_of(input: &str) -> Vec<String> {
-    let branch = |line: &str| line.split_whitespace().nth(2)?.strip_prefix("refs/heads/").map(str::to_string);
-    input.lines().filter_map(branch).collect()
-}
-
 fn same_dir(a: &str, b: &str) -> bool {
     let real = |dir: &str| std::fs::canonicalize(dir).unwrap_or_else(|_| Path::new(dir).to_path_buf());
     !a.is_empty() && real(a) == real(b)
@@ -70,12 +63,6 @@ mod tests {
         for url in ["git@github.com:nrwl/nx.git", "https://github.com/Fork/NX", "ssh://git@github.com/nrwl/nx.git/"] {
             assert_eq!(repo_of(url), "nx", "{url}");
         }
-    }
-
-    #[test]
-    fn only_branches_are_read_from_what_a_push_sends() {
-        let input = "refs/heads/fix abc refs/heads/fix-it 000\nrefs/tags/v1 abc refs/tags/v1 000\n(delete) 000 refs/heads/old abc\n";
-        assert_eq!(branches_of(input), ["fix-it", "old"]);
     }
 
     #[test]

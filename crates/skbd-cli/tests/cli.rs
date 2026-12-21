@@ -1674,7 +1674,9 @@ fn the_push_hook_is_refused_with_advice_when_the_git_on_path_is_too_old() {
 
     let refused = s.bare(&[("PATH", &old)], &["hooks", "git"]);
     assert_eq!(refused.code, 1, "{}", refused.out);
-    let why = format!("skbd: The push hook needs git 2.54 or newer, and {old}/git is 2.44.0.\nUpdate git");
+    let why = format!(
+        "skbd: your global git config was left as it is. The push hook needs git 2.54 or newer, and {old}/git is 2.44.0.\nUpdate git"
+    );
     assert!(refused.err.starts_with(&why), "{}", refused.err);
     assert!(!s.path("home/.gitconfig").exists());
 
@@ -1695,10 +1697,16 @@ fn a_push_from_a_tasks_worktree_is_noticed_through_the_hook_in_gits_config() {
     }
     let s = Sandbox::new();
     let added = s.bare(&[], &["hooks", "git"]);
-    assert!(added.out.starts_with("Installed the push hook"), "{}{}", added.out, added.err);
-    assert!(s.bare(&[], &["hooks", "git"]).out.contains("The push hook is already installed."));
+    assert!(added.out.starts_with("added the hook to your global git config"), "{}{}", added.out, added.err);
+    assert!(s.bare(&[], &["hooks", "git"]).out.starts_with("your global git config already has the hook"));
     let config = std::fs::read_to_string(s.path("home/.gitconfig")).unwrap();
-    assert!(config.contains("event = pre-push") && config.contains("hook git-push"), "{config}");
+    assert!(config.contains("event = pre-push") && config.contains("hook git \\\"$@\\\" || true"), "{config}");
+
+    // Asked alone, it lists the plugins that take a hook, and it refuses one that takes none.
+    let listed = s.bare(&[], &["hooks", "--help"]);
+    assert!(listed.out.trim_end().ends_with("The plugins that take one:\n  codex\n  git"), "{}", listed.out);
+    let none = s.bare(&[], &["hooks", "claude"]);
+    assert_eq!((none.code, none.err.trim()), (1, "skbd: claude takes no hook from the board. One of codex, git does."));
 
     let (remote, tree) = (s.path("remote.git"), s.path("tree"));
     let git = |dir: &Path, args: &[&str]| {
@@ -1733,11 +1741,11 @@ fn a_push_from_a_tasks_worktree_is_noticed_through_the_hook_in_gits_config() {
     assert!(logged.expect("the push is logged").contains(&format!("{id} was pushed")));
 
     // A push that concerns no task says nothing, and the hook can be taken out again.
-    let none = s.bare(&[], &["hook", "git-pushed", "0", "/nowhere", "git@github.com:o/other.git", "main"]);
+    let none = s.bare(&[], &["hook", "pushed", "0", "/nowhere", "git@github.com:o/other.git", "main"]);
     assert_eq!((none.code, none.out.as_str()), (0, ""), "{}", none.err);
-    assert!(s.bare(&[], &["hooks", "git", "--remove"]).out.starts_with("Removed the push hook"));
-    assert!(!std::fs::read_to_string(s.path("home/.gitconfig")).unwrap().contains("git-push"));
-    assert!(s.bare(&[], &["hooks", "git", "--remove"]).out.contains("No push hook was installed."));
+    assert_eq!(s.bare(&[], &["hooks", "git", "--remove"]).out.trim(), "took the hook out of your global git config");
+    assert!(!std::fs::read_to_string(s.path("home/.gitconfig")).unwrap().contains("skeinboard"));
+    assert_eq!(s.bare(&[], &["hooks", "git", "--remove"]).out.trim(), "your global git config had no hook");
 }
 
 #[test]
@@ -2335,12 +2343,12 @@ fn a_plugin_is_added_listed_with_what_it_may_reach_and_removed() {
     let names: Vec<&str> = rows.as_array().unwrap().iter().filter_map(|row| row["name"].as_str()).collect();
     assert_eq!(
         names,
-        ["github", "linear", "claude", "codex", "tracker"],
+        ["github", "linear", "claude", "codex", "git", "tracker"],
         "the ones the board is built with come first"
     );
-    assert_eq!(rows[4]["reach"][0], json!({ "kind": "runs", "named": ["jira"] }));
+    assert_eq!(rows[5]["reach"][0], json!({ "kind": "runs", "named": ["jira"] }));
     assert_eq!(
-        (&rows[0]["built_in"], &rows[4]["built_in"], &rows[4]["on"]),
+        (&rows[0]["built_in"], &rows[5]["built_in"], &rows[5]["on"]),
         (&json!(true), &json!(false), &json!(true))
     );
 

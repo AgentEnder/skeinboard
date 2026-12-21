@@ -1,0 +1,18 @@
+# The board's tests build this crate natively from another workspace, which
+# cannot inherit from this one, so nothing here says `workspace = true`.
+[package]
+name = "skbd-plugin-git"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Skeinboard's git plugin: the hook that tells the board of a push."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+skbd-plugin-api = { path = "../../crates/skbd-plugin-api" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+extism-pdk = "1.4"
+skbd-plugin-sdk = { path = "../sdk" }

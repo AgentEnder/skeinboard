@@ -225,9 +225,14 @@ impl<M: Machine> Adapter for Codex<M> {
             Some(now) => self.machine.write(&file, &now).map(|()| true),
             None => Ok(false),
         });
+        // Codex skips a hook it has not been told to trust.
+        let trust = "Codex skips a hook it has not been told to trust. Run /hooks in it once and trust it.";
         Some(match done {
-            Ok(changed) => Hooked { file, changed, problem: None },
-            Err(problem) => Hooked { file, changed: false, problem: Some(problem) },
+            Ok(changed) => {
+                let notes = if changed && command.is_some() { vec![trust.to_string()] } else { Vec::new() };
+                Hooked { file, changed, problem: None, notes }
+            }
+            Err(problem) => Hooked { file, changed: false, problem: Some(problem), notes: Vec::new() },
         })
     }
 

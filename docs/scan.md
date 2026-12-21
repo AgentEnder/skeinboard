@@ -126,7 +126,7 @@ It asks GitHub about the refs the task holds and picks up any PR newly linked to
 
 ### Refetch on a push
 
-The board can refetch a task as soon as its branch is pushed, from any repo and by you or an agent. The hook is installed from a terminal.
+The board can refetch a task as soon as its branch is pushed, from any repo and by you or an agent. The built-in `git` plugin installs the hook, from a terminal.
 
 ```sh
 skbd hooks git            # name the hook in git's global config

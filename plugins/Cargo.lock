@@ -475,6 +475,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "skbd-plugin-git"
+version = "0.1.0"
+dependencies = [
+ "extism-pdk",
+ "skbd-plugin-api",
+ "skbd-plugin-sdk",
+]
+
+[[package]]
 name = "skbd-plugin-github"
 version = "0.1.0"
 dependencies = [

@@ -62,6 +62,24 @@ pub fn exec_within(program: &str, args: &[&str], milliseconds: u64) -> Result<Ra
     answer(unsafe { skbd_exec(request.to_string())? })
 }
 
+/// One program of a name on `PATH`, and what it printed.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Found {
+    pub path: String,
+    pub ok: bool,
+    pub stdout: String,
+}
+
+/// Run every program of a name on `PATH`, in the order a shell finds them. The first is the one a bare name runs.
+pub fn exec_each(program: &str, args: &[&str]) -> Result<Vec<Found>, Error> {
+    #[derive(Deserialize)]
+    struct Each {
+        each: Vec<Found>,
+    }
+    let request = json!({ "program": program, "args": args, "each": true });
+    Ok(answer::<Each>(unsafe { skbd_exec(request.to_string())? })?.each)
+}
+
 /// Read a file under a directory the manifest lists under `read`.
 pub fn read(path: &str) -> Result<String, Error> {
     Ok(read_part(path, 0, None)?.text)

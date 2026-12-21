@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::hook::Hooked;
+
 /// What goes on an agent's command line beside the prompt or the session.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ArgOpts<'a> {
@@ -73,16 +75,6 @@ pub struct Asking {
     /// `{ "questions": [{ "question", "header", "options", "multiSelect" }] }`,
     /// or null when the questions cannot be read.
     pub questions: serde_json::Value,
-}
-
-/// What became of an agent's hooks file.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Hooked {
-    pub file: String,
-    pub changed: bool,
-    /// Why the file was left alone, when it was.
-    pub problem: Option<String>,
 }
 
 /// What a plugin is given to build an agent's command line from.

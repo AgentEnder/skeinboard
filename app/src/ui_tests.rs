@@ -1489,7 +1489,7 @@ fn plugins_are_switched_installed_and_removed_in_the_window(cx: &mut TestAppCont
     view.read_with(cx, |v, _| {
         let config = v.configuring.as_ref().unwrap();
         let names: Vec<&str> = config.plugins.iter().map(|plugin| plugin.name.as_str()).collect();
-        assert_eq!(names, ["github", "linear", "claude", "codex"]);
+        assert_eq!(names, ["github", "linear", "claude", "codex", "git"]);
         assert_eq!(config.plugin, "github", "the first plugin is on show");
     });
     assert!(cx.debug_bounds("btn-plugin-remove-github").is_none(), "a built-in plugin cannot be removed");
