@@ -229,9 +229,9 @@ Each action sits beside what it acts on.
 | status       | a pill. Press it to lay out **done**, **dismissed** and **triaged**, then press one to set it |
 | agents       | a count, such as `1` or `none`. **focus**, **resume**, and **launch…** or **message…**        |
 | waiting on   | **hand to the community**, or **take back**                                                   |
-| a linked ref | opens its page. **copy link**, and on a PR **mark ready** or **approve CI** when they apply   |
+| a linked ref | opens its page, and **copy link** copies its address                                          |
 | FEEDBACK     | each waiting comment, with **address feedback** and **dismiss feedback**                      |
-| the foot     | **refetch**, **rebase**, **review PR**, the task's job button and what moves it on            |
+| the foot     | **refetch**, **rebase**, **review PR**, the job button, and **approve CI** and its like       |
 
 `esc` closes the details. Any other key closes them and then acts on the task, so a click followed by `w` still works it. A press outside the details closes them too.
 

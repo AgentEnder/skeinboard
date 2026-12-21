@@ -2,8 +2,8 @@
 //! ref with its whole title, and the notes written on the record.
 //!
 //! Each action sits beside the thing it acts on: copying the id by the id,
-//! marking a status in the status row, the agent's controls in the agent row,
-//! a PR's own actions on its row. The foot keeps only what moves the task on.
+//! marking a status in the status row, the agent's controls in the agent row.
+//! What moves the task on is at the foot, whichever PR or issue it acts on.
 //!
 //! A task whose agents run in built-in terminals has a strip of tabs: the
 //! details first, then one terminal for each of those agents.
@@ -387,7 +387,7 @@ impl BoardView {
             .into_any_element()
     }
 
-    fn detail_ref(&self, r: &Ref, actions: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+    fn detail_ref(&self, r: &Ref, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let provider = r.provider.to_uppercase();
         let kind = match (r.provider.as_str(), r.kind.as_str()) {
@@ -435,7 +435,6 @@ impl BoardView {
                     .children(derive::read_only_badge(r).map(|word| div().text_color(p.ink_dim).child(word)))
                     .children(who.map(|who| div().text_color(p.ink_faint).child(SharedString::from(who))))
                     .child(div().flex_1())
-                    .children(actions)
                     .children(copy),
             )
             .children(r.title.clone().filter(|title| !title.is_empty()).map(|title| {
@@ -627,27 +626,7 @@ impl BoardView {
         // NOTES below already holds a note that was written to the task's record.
         add("note", t.note.clone().filter(|note| !t.body.contains(note.trim())), cx);
 
-        let refs: Vec<AnyElement> = t
-            .issues
-            .iter()
-            .chain(&t.prs)
-            .map(|r| {
-                // A PR's own actions sit on its row.
-                let own: Vec<AnyElement> = items
-                    .iter()
-                    .filter_map(|item| match &item.action {
-                        Action::AskReady(pr) if *pr == r.label => Some(self.detail_act("mark ready", item, id, cx)),
-                        Action::Merge(pr) if *pr == r.label => Some(self.detail_act("merge", item, id, cx)),
-                        Action::AskClose(issue) if *issue == r.label => {
-                            Some(self.detail_act("close\u{2026}", item, id, cx))
-                        }
-                        Action::AskApprove(pr) if *pr == r.label => Some(self.detail_act("approve CI", item, id, cx)),
-                        _ => None,
-                    })
-                    .collect();
-                self.detail_ref(r, own, cx)
-            })
-            .collect();
+        let refs: Vec<AnyElement> = t.issues.iter().chain(&t.prs).map(|r| self.detail_ref(r, cx)).collect();
 
         // The record's notes, read the way the inbox reads them.
         let now = derive::now();
