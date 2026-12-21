@@ -231,7 +231,7 @@ Each action sits beside what it acts on.
 | waiting on   | **hand to the community**, or **take back**                                                   |
 | a linked ref | opens its page. **copy link**, and on a PR **mark ready** or **approve CI** when they apply   |
 | FEEDBACK     | each waiting comment, with **address feedback** and **dismiss feedback**                      |
-| the foot     | **refetch**, **rebase**, **review PR** and the task's job button                              |
+| the foot     | **refetch**, **rebase**, **review PR**, the task's job button and what moves it on            |
 
 `esc` closes the details. Any other key closes them and then acts on the task, so a click followed by `w` still works it. A press outside the details closes them too.
 

@@ -708,6 +708,37 @@ impl BoardView {
             let button = self.button("detail-dismiss", "dismiss feedback");
             foot(button.debug_selector(|| "detail-dismiss".to_string()), item, p.ink)
         });
+        // What moves the task on is at the foot, as on its card, wherever else it also shows.
+        let moves: Vec<gpui::base::Button> = {
+            let kind = |action: &Action| match action {
+                Action::AskApprove(on) => Some(("approve", "approve CI", on.clone(), false)),
+                Action::AskReady(on) => Some(("ready", "mark ready", on.clone(), false)),
+                Action::Merge(on) => Some(("merge", "merge", on.clone(), true)),
+                Action::AskClose(on) => Some(("close-issue", "close issue", on.clone(), true)),
+                Action::Address => Some(("address", "address feedback", String::new(), false)),
+                Action::Work if answers => Some(("address", "address feedback", String::new(), false)),
+                _ => None,
+            };
+            let found: Vec<_> = items.iter().filter_map(|item| Some((item, kind(&item.action)?))).collect();
+            let button = |(item, (key, label, on, gold)): &(&Item, (&str, &str, String, bool))| {
+                // With several of a kind, each says which PR or issue it is for.
+                let several = found.iter().filter(|(_, other)| other.0 == *key).count() > 1;
+                let which = on.rsplit_once('#').map_or_else(|| on.clone(), |(_, number)| format!("#{number}"));
+                let armed = self.confirming.as_ref().is_some_and(|(task, asked)| task == id && *asked == item.action);
+                let (name, text) = match (armed, several) {
+                    (true, true) => (format!("detail-foot-{key}-{which}"), "confirm?".to_string()),
+                    (true, false) => (format!("detail-foot-{key}"), "confirm?".to_string()),
+                    (false, true) => (format!("detail-foot-{key}-{which}"), format!("{label} {which}")),
+                    (false, false) => (format!("detail-foot-{key}"), label.to_string()),
+                };
+                if *gold {
+                    foot(self.gold(name, text), item, p.accent_lt)
+                } else {
+                    foot(self.button(name, text), item, p.ink)
+                }
+            };
+            found.iter().map(button).collect()
+        };
         // A press on the title edits it. A drag across it selects its text.
         let title = self.rename_inline(cx).unwrap_or_else(|| {
             let id = id.to_string();
@@ -991,6 +1022,7 @@ impl BoardView {
                 view.close_detail();
                 cx.notify();
             })))
+            .children(moves)
             .children(work);
 
         let details = div()

@@ -1991,7 +1991,7 @@ impl BoardView {
     }
 
     /// The accent-coloured button, for the one thing a place is there to do.
-    fn gold(&self, id: &'static str, label: impl Into<SharedString>) -> gpui::base::Button {
+    fn gold(&self, id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
         let p = &self.palette;
         self.key(id, label, p.accent_lt).text_color(p.accent_lt).border_color(mix(p.accent, BLACK, 0.3)).bg(
             linear_gradient(

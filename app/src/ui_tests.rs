@@ -814,6 +814,27 @@ fn held_workflow_runs_are_approved_only_on_a_second_press(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn what_moves_a_task_on_is_at_the_foot_of_its_details(cx: &mut TestAppContext) {
+    let store = Fixture::new("detail-moves");
+    let record = store.dir.join("tasks").join("t-o-r-4.md");
+    let text = std::fs::read_to_string(&record).unwrap();
+    std::fs::write(&record, text.replacen("  kind: pr\n", "  kind: pr\n  ci: approval\n  theirs: true\n", 1)).unwrap();
+
+    let (view, cx) = open(cx);
+    assert!(cx.debug_bounds("btn-approve").is_some(), "the card offers it");
+    view.update(cx, |v, cx| v.open_detail("t-o-r-4", cx));
+    cx.run_until_parked();
+    // The button is in the row of the foot, beside close, and not only on the PR's own row.
+    let (approve, close) = (bounds(cx, "btn-detail-foot-approve"), bounds(cx, "btn-detail-close"));
+    assert!((approve.center().y - close.center().y).abs() < px(2.), "{approve:?} {close:?}");
+    assert!(cx.debug_bounds("btn-detail-foot-merge").is_none(), "nothing here can be merged");
+
+    // It asks before it acts, as the card's button does.
+    click(cx, "btn-detail-foot-approve");
+    view.read_with(cx, |v, _| assert!(v.asked("t-o-r-4", "approve").is_some()));
+}
+
+#[gpui::test]
 fn a_community_pr_can_be_reviewed_and_shows_its_verdict(cx: &mut TestAppContext) {
     let store = Fixture::new("verdict");
     let record = store.dir.join("tasks").join("t-o-r-4.md");
