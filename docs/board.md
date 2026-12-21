@@ -78,6 +78,7 @@ The app raises a macOS notification each time a task moves into **your move**. T
 | ------------------- | ---------------------------------------------------------------------------------- |
 | When the app starts | Tasks already in **your move** are not announced.                                  |
 | While the app is up | A notification shows even when the board is the app in front.                      |
+| A click             | Opens the task's details, or the draft. One about several tasks opens the board.   |
 | Sound               | The notification is silent while the board's sound is muted.                       |
 | Switching them off  | Pick **View > Turn Notifications Off**. The choice is kept in `app-settings.json`. |
 | The first launch    | macOS asks once whether Skeinboard may notify you.                                 |

@@ -78,6 +78,7 @@ impl BoardView {
                     title: "Your agent asks".into(),
                     subtitle: task.clone(),
                     body: question.clone(),
+                    opens: notice::Opens::Task(ask.task.clone()),
                 };
                 notice::post(&notice, self.audio.muted());
             }
