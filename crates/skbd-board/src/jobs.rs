@@ -1051,8 +1051,8 @@ pub fn prompt_keys(action: &str, front: &Front, url: Option<&str>) -> Vec<String
 /// Your own instructions for one brief, from the `prompts` setting.
 ///
 /// The setting is keyed by owner/repo, with "*" for every repo, and then by
-/// brief, with `all` for every brief. An entry is the text itself or
-/// `{ "file": "<path>" }`. What applies is joined, widest first, and is added
+/// brief, with `all` for every brief. An entry is `{ "file": "<path>" }`,
+/// and the file holds the text. What applies is joined, widest first, and is added
 /// to the board's brief. It never replaces it, because the brief's own steps
 /// are how the board hears that the work is done.
 pub fn repo_prompt(
@@ -1071,11 +1071,10 @@ pub fn repo_prompt(
             let Some(value) = entry.and_then(|entry| entry.get(name)).filter(|value| !value.is_null()) else {
                 continue;
             };
-            let text = match (value.as_str(), value.get("file").and_then(Value::as_str)) {
-                (Some(text), _) => text.to_string(),
-                (None, Some(file)) => read_file(file)?,
-                (None, None) => bail!("prompts.{repo}.{name} must be text or {{ \"file\": \"<path>\" }}"),
+            let Some(file) = value.get("file").and_then(Value::as_str) else {
+                bail!("prompts.{repo}.{name} must be {{ \"file\": \"<path>\" }}")
             };
+            let text = read_file(file)?;
             if !text.trim().is_empty() {
                 found.push(text.trim().to_string());
             }
@@ -1722,14 +1721,14 @@ mod tests {
 
     #[test]
     fn what_applies_is_joined_widest_first() {
+        let at = |file: &str| json!({ "file": file });
         let said = json!({
-            "*": { "all": "everywhere" },
-            "O/R": { "all": "in o/r", "review": "any review", "review-mine": { "file": "m.md" }, "review-theirs": "be kind" },
+            "*": { "all": at("everywhere") },
+            "O/R": { "all": at("in o/r"), "review": at("any review"), "review-mine": at("mine"), "review-theirs": at("be kind") },
         });
-        let text = |slug: &str, keys: &[&str]| {
-            repo_prompt(&said, Some(slug), keys, |file| Ok(format!("from {file}"))).unwrap()
-        };
-        assert_eq!(text("o/r", &["review", "review-mine"]), "everywhere\n\nin o/r\n\nany review\n\nfrom m.md");
+        let text =
+            |slug: &str, keys: &[&str]| repo_prompt(&said, Some(slug), keys, |file| Ok(file.to_string())).unwrap();
+        assert_eq!(text("o/r", &["review", "review-mine"]), "everywhere\n\nin o/r\n\nany review\n\nmine");
         assert!(text("o/r", &["review", "review-theirs"]).ends_with("any review\n\nbe kind"), "theirs gets its own");
         assert_eq!(
             text("o/x", &["review", "review-mine"]),
@@ -1741,9 +1740,10 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_that_is_neither_text_nor_a_file_is_refused() {
-        let refused = repo_prompt(&json!({ "o/r": { "work": 3 } }), Some("o/r"), &["work"], |_| Ok(String::new()));
-        assert_eq!(refused.unwrap_err().to_string(), "prompts.o/r.work must be text or { \"file\": \"<path>\" }");
+    fn an_entry_that_names_no_file_is_refused() {
+        let refused =
+            repo_prompt(&json!({ "o/r": { "work": "inline" } }), Some("o/r"), &["work"], |_| Ok(String::new()));
+        assert_eq!(refused.unwrap_err().to_string(), "prompts.o/r.work must be { \"file\": \"<path>\" }");
     }
 
     #[test]

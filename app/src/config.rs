@@ -151,6 +151,14 @@ pub struct Config {
     pub section: String,
     /// The repo whose prompts are on show, or `*` for every repo.
     pub repo: String,
+    /// The brief open in the editor.
+    pub brief: Option<String>,
+    /// The instructions as they were read, which is what a revert goes back to.
+    pub loaded: String,
+    /// Whether the sidebar lists the repos under Prompts.
+    pub prompts_open: bool,
+    /// The repos whose briefs the sidebar lists.
+    pub unfolded: std::collections::BTreeSet<String>,
     /// Repos the board holds work for, which are the ones worth offering.
     pub known: Vec<String>,
     /// The setting being typed into, and what has been typed. A brief's
@@ -192,6 +200,17 @@ impl Config {
     fn prompts_of(&self, repo: &str) -> Option<&serde_json::Map<String, serde_json::Value>> {
         let all = self.rows.iter().find(|row| row.key == PROMPTS)?.value.as_ref()?.as_object()?;
         all.iter().find(|(name, _)| name.eq_ignore_ascii_case(repo))?.1.as_object()
+    }
+
+    /// Whether the open brief's text differs from what was read.
+    fn unsaved(&self) -> bool {
+        let typed = self.editing.as_ref().filter(|(key, _)| key.starts_with("prompt:"));
+        typed.is_some_and(|(_, draft)| draft.text().trim() != self.loaded.trim())
+    }
+
+    /// The file an entry names, as the setting holds it.
+    fn file_of(&self, repo: &str, brief: &str) -> Option<String> {
+        self.prompts_of(repo)?.get(brief)?.get("file")?.as_str().map(str::to_string)
     }
 
     /// Every repo first, then each repo with something set or with work on the board.
@@ -266,6 +285,10 @@ impl BoardView {
                     briefs: Vec::new(),
                     section: String::new(),
                     repo: EVERY.to_string(),
+                    brief: None,
+                    loaded: String::new(),
+                    prompts_open: false,
+                    unfolded: Default::default(),
                     known,
                     editing: None,
                     error: None,
@@ -298,8 +321,17 @@ impl BoardView {
             }
             return cx.notify();
         };
-        // A setting is one line, so a bare enter saves it. Instructions run to many.
-        if event.keystroke.key == "enter" && !key.starts_with("prompt:") {
+        if key.starts_with("prompt:") {
+            let stroke = &event.keystroke;
+            match stroke.key.as_str() {
+                "escape" => self.leave_brief(cx),
+                "s" | "enter" if stroke.modifiers.platform => self.save_config(cx),
+                _ => {}
+            }
+            return cx.notify();
+        }
+        // A setting is one line, so a bare enter saves it.
+        if event.keystroke.key == "enter" {
             return self.save_config(cx);
         }
         match field::key(event) {
@@ -324,47 +356,101 @@ impl BoardView {
             let flipped = if row.value == Some(serde_json::Value::Bool(true)) { "false" } else { "true" };
             return self.write_config(key.to_string(), Some(flipped.to_string()), cx);
         }
-        let field = if key.starts_with("prompt:") { Field::area(&row.text()) } else { Field::line(&row.text()) };
-        config.editing = Some((key.to_string(), field));
+        config.editing = Some((key.to_string(), Field::line(&row.text())));
         config.error = None;
         self.audio.play("press");
         cx.notify();
     }
 
-    /// Show another section, dropping whatever was half typed in this one.
-    fn show_section(&mut self, name: &str, cx: &mut Context<Self>) {
-        let Some(config) = self.configuring.as_mut() else { return };
-        config.section = name.to_string();
-        config.editing = None;
-        config.error = None;
-        self.audio.play("press");
-        cx.notify();
-    }
-
-    fn show_repo(&mut self, repo: &str, cx: &mut Context<Self>) {
-        let Some(config) = self.configuring.as_mut() else { return };
-        config.repo = repo.to_string();
-        config.editing = None;
-        config.error = None;
-        self.audio.play("press");
-        cx.notify();
-    }
-
-    /// Open a brief's instructions for typing. One kept in a file is edited there.
-    fn edit_prompt(&mut self, brief: &str, cx: &mut Context<Self>) {
-        let Some(config) = self.configuring.as_mut() else { return };
-        let key = format!("prompt:{brief}");
-        if config.editing.as_ref().is_some_and(|(editing, _)| *editing == key) {
-            return;
+    /// Save the open brief when its text has changed. Whatever leaves the
+    /// editor calls this first, so nothing typed is lost to a press elsewhere.
+    fn keep_prompt(&mut self) {
+        let Some(config) = self.configuring.as_mut().filter(|config| config.unsaved()) else { return };
+        let (Some(brief), Some((_, draft))) = (config.brief.clone(), config.editing.as_ref()) else { return };
+        let text = Some(draft.text().trim().to_string()).filter(|text| !text.is_empty());
+        let write = Write::Prompt { repo: config.repo.clone(), brief: brief.clone(), text };
+        let wrote = cli::guarded(|| Ok(write.run()?)).map_err(anyhow::Error::from).and_then(|()| listing());
+        match wrote {
+            Ok(listing) => {
+                cli::log("action", &format!("changed the {brief} instructions for {}", config.repo));
+                config.take(listing);
+            }
+            Err(err) => config.error = Some(format!("{err:#}")),
         }
-        let text = match config.prompts_of(&config.repo).and_then(|set| set.get(brief)) {
-            Some(serde_json::Value::String(text)) => text.clone(),
-            Some(_) => return,
+    }
+
+    /// Show another section. Pressing Prompts again folds its repos away.
+    fn show_section(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.keep_prompt();
+        let Some(config) = self.configuring.as_mut() else { return };
+        config.prompts_open = name == PROMPTS && !(config.section == PROMPTS && config.prompts_open);
+        config.section = name.to_string();
+        config.brief = None;
+        config.editing = None;
+        config.error = None;
+        self.audio.play("press");
+        cx.notify();
+    }
+
+    /// Show a repo's briefs. Pressing the repo on show folds its briefs away.
+    fn show_repo(&mut self, repo: &str, cx: &mut Context<Self>) {
+        self.keep_prompt();
+        let Some(config) = self.configuring.as_mut() else { return };
+        let shown = config.section == PROMPTS && config.brief.is_none() && config.repo.eq_ignore_ascii_case(repo);
+        if shown && config.unfolded.contains(repo) {
+            config.unfolded.remove(repo);
+        } else {
+            config.unfolded.insert(repo.to_string());
+        }
+        config.section = PROMPTS.to_string();
+        config.repo = repo.to_string();
+        config.brief = None;
+        config.editing = None;
+        config.error = None;
+        self.audio.play("press");
+        cx.notify();
+    }
+
+    /// Open one brief's file in the editor.
+    pub(crate) fn open_brief(&mut self, repo: &str, brief: &str, cx: &mut Context<Self>) {
+        self.keep_prompt();
+        let Some(config) = self.configuring.as_mut() else { return };
+        config.error = None;
+        let text = match config.file_of(repo, brief).map(|file| edit::read_prompt_file(&file)) {
+            Some(Ok(text)) => text,
+            Some(Err(err)) => {
+                config.error = Some(format!("{err:#}"));
+                String::new()
+            }
             None => String::new(),
         };
-        config.editing = Some((key, Field::area(&text)));
-        config.error = None;
+        config.section = PROMPTS.to_string();
+        config.prompts_open = true;
+        config.unfolded.insert(repo.to_string());
+        config.repo = repo.to_string();
+        config.brief = Some(brief.to_string());
+        config.loaded = text.trim().to_string();
+        config.editing = Some((format!("prompt:{brief}"), Field::code(text.trim_end())));
         self.audio.play("press");
+        cx.notify();
+    }
+
+    /// Go back from the editor to the repo's briefs.
+    fn leave_brief(&mut self, cx: &mut Context<Self>) {
+        self.keep_prompt();
+        let Some(config) = self.configuring.as_mut() else { return };
+        config.brief = None;
+        config.editing = None;
+        cx.notify();
+    }
+
+    /// Put back what was read from the file.
+    fn revert_prompt(&mut self, cx: &mut Context<Self>) {
+        let Some(config) = self.configuring.as_mut() else { return };
+        let loaded = config.loaded.clone();
+        if let Some((_, draft)) = config.editing.as_mut() {
+            draft.set(&loaded);
+        }
         cx.notify();
     }
 
@@ -443,7 +529,13 @@ impl BoardView {
     }
 
     fn write_prompt(&mut self, brief: String, text: Option<String>, cx: &mut Context<Self>) {
-        let Some(repo) = self.configuring.as_ref().map(|config| config.repo.clone()) else { return };
+        let Some(config) = self.configuring.as_mut() else { return };
+        let repo = config.repo.clone();
+        // What is written is what the editor holds from here on.
+        config.loaded = text.clone().unwrap_or_default();
+        if let (None, Some((_, draft))) = (&text, config.editing.as_mut()) {
+            draft.set("");
+        }
         let what = format!("the {brief} instructions for {repo}");
         self.write_settings(what, Write::Prompt { repo, brief, text }, cx);
     }
@@ -468,7 +560,10 @@ impl BoardView {
                 match outcome {
                     Ok(listing) => {
                         config.take(listing);
-                        config.editing = None;
+                        // A brief stays open in its editor after a save.
+                        if config.brief.is_none() {
+                            config.editing = None;
+                        }
                         config.error = None;
                         cli::log("action", &format!("changed {wrote}"));
                         view.audio.play("act");
@@ -624,12 +719,13 @@ impl BoardView {
         let config = self.configuring.as_ref()?;
         let p = self.palette;
         let close = |view: &mut Self, cx: &mut Context<Self>| {
+            view.keep_prompt();
             view.configuring = None;
             cx.notify();
         };
         let (title, about) = section(&config.section);
         let pane: Vec<AnyElement> = if config.section == PROMPTS {
-            self.prompt_pane(config, cx)
+            self.prompt_pane(config, viewport, cx)
         } else if config.section == PLUGINS {
             self.plugins_pane(config, cx)
         } else {
@@ -641,9 +737,13 @@ impl BoardView {
             }
             pane
         };
-        let tabs: Vec<AnyElement> = config.sections.iter().map(|name| self.config_tab(config, name, cx)).collect();
+        let mut tabs: Vec<AnyElement> = config.sections.iter().map(|name| self.config_tab(config, name, cx)).collect();
+        if config.prompts_open {
+            tabs.extend(self.prompt_tree(config, cx));
+        }
         let hint = if config.section == PROMPTS {
-            "Press a brief to write its instructions. \u{2318}\u{21a9} saves, and saving nothing clears it."
+            "Each brief's instructions are kept in a file. \u{2318}S saves, leaving the editor saves too, \
+             and saving nothing clears the entry."
         } else if config.section == PLUGINS {
             "Press a plugin to see what it may reach and its settings. A plugin that is off is not loaded: \
              a sweep skips it and its agent is not offered."
@@ -698,8 +798,9 @@ impl BoardView {
                         .min_h(px(0.))
                         .child(
                             div()
+                                .id("config-tabs")
                                 .flex_none()
-                                .w(px(176.))
+                                .w(px(216.))
                                 .flex()
                                 .flex_col()
                                 .gap(px(3.))
@@ -708,6 +809,7 @@ impl BoardView {
                                 .border_r_1()
                                 .border_color(p.line)
                                 .bg(gpui::Rgba { a: 0.18, ..BLACK })
+                                .overflow_y_scrollbar()
                                 .children(tabs),
                         )
                         .child(
@@ -1186,77 +1288,196 @@ impl BoardView {
             .into_any_element()
     }
 
-    /// The repos to pick from, then each brief with what this repo adds to it.
-    fn prompt_pane(&self, config: &Config, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// The repos under Prompts in the sidebar, each with its briefs when unfolded.
+    fn prompt_tree(&self, config: &Config, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let p = self.palette;
-        let repos = config.repos().into_iter().map(|repo| {
-            let on = repo.eq_ignore_ascii_case(&config.repo);
+        let on_prompts = config.section == PROMPTS;
+        let mut out: Vec<AnyElement> = Vec::new();
+        for repo in config.repos() {
+            let here = on_prompts && repo.eq_ignore_ascii_case(&config.repo);
+            let open = config.unfolded.contains(&repo);
             let count = config.prompts_of(&repo).map_or(0, |set| set.len());
             let label = if repo == EVERY { "every repo".to_string() } else { repo.clone() };
-            let id = format!("prompt-repo-{repo}");
-            div()
-                .id(SharedString::from(id.clone()))
-                .debug_selector(move || id)
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .px(px(9.))
-                .py(px(3.))
-                .rounded(px(12.))
-                .border_1()
-                .border_color(if on { p.accent } else { p.line })
-                .bg(if on { mix(p.accent, CLEAR, 0.18) } else { CLEAR })
-                .font_family(MONO)
-                .text_size(px(11.))
-                .text_color(if on { p.accent_lt } else { p.ink_dim })
-                .cursor_pointer()
-                .hover(|chip| chip.border_color(p.accent))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    cx.stop_propagation();
-                    view.show_repo(&repo, cx);
-                }))
-                .child(SharedString::from(label))
-                .children(
-                    (count > 0).then(|| div().text_color(p.accent_lt).child(SharedString::from(count.to_string()))),
-                )
-        });
-        let picker = div().flex().flex_wrap().gap(px(6.)).pb(px(6.)).children(repos).into_any_element();
-        let briefs = config.briefs.iter().map(|brief| self.prompt_row(config, brief, cx));
-        std::iter::once(picker).chain(briefs).collect()
+            let (id, to) = (format!("prompt-repo-{repo}"), repo.clone());
+            let lit = here && config.brief.is_none();
+            out.push(
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .debug_selector(move || id)
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .ml(px(10.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .rounded(px(6.))
+                    .bg(if lit { mix(p.accent, CLEAR, 0.16) } else { CLEAR })
+                    .font_family(MONO)
+                    .text_size(px(11.))
+                    .text_color(if here { p.accent_lt } else { p.ink_dim })
+                    .cursor_pointer()
+                    .hover(|row| row.bg(mix(p.accent, CLEAR, 0.1)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.show_repo(&to, cx);
+                    }))
+                    .child(div().flex_none().w(px(8.)).child(if open { "\u{25be}" } else { "\u{25b8}" }))
+                    .child(div().flex_1().min_w(px(0.)).truncate().child(SharedString::from(label)))
+                    .children(
+                        (count > 0).then(|| div().text_color(p.accent_lt).child(SharedString::from(count.to_string()))),
+                    )
+                    .into_any_element(),
+            );
+            if !open {
+                continue;
+            }
+            for brief in &config.briefs {
+                let set = config.prompts_of(&repo).is_some_and(|entry| entry.contains_key(&brief.key));
+                let lit = here && config.brief.as_deref() == Some(brief.key.as_str());
+                let id = format!("prompt-brief-{repo}-{}", brief.key);
+                let (to, name) = (repo.clone(), brief.key.clone());
+                out.push(
+                    div()
+                        .id(SharedString::from(id.clone()))
+                        .debug_selector(move || id)
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .ml(px(28.))
+                        .px(px(8.))
+                        .py(px(3.))
+                        .rounded(px(6.))
+                        .bg(if lit { mix(p.accent, CLEAR, 0.16) } else { CLEAR })
+                        .font_family(MONO)
+                        .text_size(px(11.))
+                        .text_color(if lit {
+                            p.accent_lt
+                        } else if set {
+                            p.ink
+                        } else {
+                            p.ink_faint
+                        })
+                        .cursor_pointer()
+                        .hover(|row| row.bg(mix(p.accent, CLEAR, 0.1)))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            cx.stop_propagation();
+                            view.open_brief(&to, &name, cx);
+                        }))
+                        .child(div().flex_1().child(SharedString::from(brief.key.clone())))
+                        .children(set.then(|| div().size(px(5.)).rounded_full().bg(p.accent_lt)))
+                        .into_any_element(),
+                );
+            }
+        }
+        out
     }
 
-    fn prompt_row(&self, config: &Config, brief: &Brief, cx: &mut Context<Self>) -> AnyElement {
+    /// The open brief in its editor, or each brief of the repo on show.
+    fn prompt_pane(
+        &self,
+        config: &Config,
+        viewport: gpui::Size<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let p = self.palette;
-        let set = config.prompts_of(&config.repo).and_then(|entry| entry.get(&brief.key));
-        let key = format!("prompt:{}", brief.key);
-        let editing = config.editing.as_ref().filter(|(editing, _)| *editing == key);
-        let (name, clear) = (brief.key.clone(), brief.key.clone());
-        let value = match (editing, set) {
-            (Some((_, draft)), _) => div()
-                .debug_selector(|| "prompt-input".to_string())
-                .min_h(px(84.))
-                .px(px(8.))
-                .py(px(6.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(p.accent)
-                .bg(gpui::Rgba { a: 0.35, ..BLACK })
-                .flex()
-                .flex_col()
-                .text_color(p.ink)
-                .children(draft.lines("prompt")),
-            (None, Some(serde_json::Value::String(text))) => {
-                div().text_color(p.accent_lt).overflow_hidden().line_clamp(4).child(SharedString::from(text.clone()))
+        let repo = if config.repo == EVERY { "every repo".to_string() } else { config.repo.clone() };
+        let open = config.brief.as_ref().and_then(|key| config.briefs.iter().find(|brief| brief.key == *key));
+        let (Some(brief), Some((_, draft))) = (open, config.editing.as_ref()) else {
+            let head = div()
+                .pb(px(4.))
+                .font_family(MONO)
+                .text_size(px(12.))
+                .text_color(p.accent_lt)
+                .child(SharedString::from(repo))
+                .into_any_element();
+            let briefs = config.briefs.iter().map(|brief| self.prompt_row(config, brief, cx));
+            return std::iter::once(head).chain(briefs).collect();
+        };
+
+        let file = config.file_of(&config.repo, &brief.key);
+        let kept = match &file {
+            Some(file) => edit::prompt_file(file).display().to_string(),
+            None => {
+                let home = edit::prompt_file(&edit::prompt_home(&config.repo, &brief.key));
+                format!("not saved yet \u{b7} it will be kept in {}", home.display())
             }
-            (None, Some(other)) => {
-                let file = other.get("file").and_then(|file| file.as_str()).unwrap_or("?");
-                div().text_color(p.ink_dim).child(SharedString::from(format!("read from {file}, so edit it there")))
-            }
-            (None, None) => div().text_color(p.ink_faint).child("(nothing added)"),
         };
         // What every repo is told reaches this one too.
         let inherited = config.repo != EVERY
             && config.prompts_of(EVERY).is_some_and(|all| all.contains_key(&brief.key) || all.contains_key("all"));
+        let unsaved = config.unsaved();
+        let faint = |text: String| div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(text));
+        let small = |id: &'static str, label: &'static str| self.button(id, label).px(px(8.)).py(px(3.));
+        let head = div()
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .font_family(MONO)
+                            .text_size(px(13.))
+                            .text_color(p.accent_lt)
+                            .child(SharedString::from(format!("{repo} \u{b7} {}", brief.key))),
+                    )
+                    .child(faint(format!("sent for {}", brief.about))),
+            )
+            .child(faint(kept).font_family(MONO).debug_selector(|| "prompt-file".to_string()))
+            .children(inherited.then(|| faint("also gets what is set for every repo".to_string())));
+        // The editor takes what the window has left under its own header and this one.
+        let tall = (f32::from(viewport.height) * 0.86 - 275.).max(160.);
+        let editor = div()
+            .debug_selector(|| "prompt-input".to_string())
+            .h(px(tall))
+            .rounded(px(6.))
+            .overflow_hidden()
+            .children(draft.lines("prompt"));
+        let buttons = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(small("prompt-save", "save  \u{2318}S").when(!unsaved, |b| b.opacity(0.5)).on_click(cx.listener(
+                |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.save_config(cx);
+                },
+            )))
+            .children(unsaved.then(|| {
+                small("prompt-revert", "revert").on_click(cx.listener(|view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.revert_prompt(cx);
+                }))
+            }))
+            .children(file.is_some().then(|| {
+                let clear = brief.key.clone();
+                small("prompt-clear", "clear")
+                    .tooltip(crate::overlay::tip("take this entry out of the settings"))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.write_prompt(clear.clone(), None, cx);
+                    }))
+            }))
+            .child(div().flex_1())
+            .child(faint(if unsaved { "unsaved".to_string() } else { "saved".to_string() }));
+        vec![head.into_any_element(), editor.into_any_element(), buttons.into_any_element()]
+    }
+
+    /// One brief of the repo on show, with the start of its instructions. A press opens it.
+    fn prompt_row(&self, config: &Config, brief: &Brief, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let set = config.prompts_of(&config.repo).and_then(|entry| entry.get(&brief.key));
+        let (repo, name) = (config.repo.clone(), brief.key.clone());
+        let value = match set {
+            Some(entry) => {
+                let file = entry.get("file").and_then(|file| file.as_str()).unwrap_or("?");
+                div().text_color(p.ink_dim).child(SharedString::from(format!("kept in {file}")))
+            }
+            None => div().text_color(p.ink_faint).child("(nothing added)"),
+        };
         let id = format!("prompt-{}", brief.key);
         div()
             .id(SharedString::from(id.clone()))
@@ -1268,12 +1489,12 @@ impl BoardView {
             .py(px(8.))
             .rounded(px(7.))
             .border_1()
-            .border_color(if set.is_some() || editing.is_some() { mix(p.accent, CLEAR, 0.35) } else { CLEAR })
+            .border_color(if set.is_some() { mix(p.accent, CLEAR, 0.35) } else { CLEAR })
             .cursor_pointer()
             .hover(|row| row.bg(mix(p.accent, CLEAR, 0.08)))
             .on_click(cx.listener(move |view, _, _, cx| {
                 cx.stop_propagation();
-                view.edit_prompt(&name, cx);
+                view.open_brief(&repo, &name, cx);
             }))
             .child(
                 div()
@@ -1296,31 +1517,9 @@ impl BoardView {
                             .text_size(px(11.))
                             .text_color(p.ink_faint)
                             .child(SharedString::from(brief.about.clone())),
-                    )
-                    .children(editing.is_some().then(|| {
-                        self.button(SharedString::from(format!("prompt-save-{}", brief.key)), "save  \u{2318}\u{21a9}")
-                            .px(px(6.))
-                            .py(px(2.))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                cx.stop_propagation();
-                                view.save_config(cx);
-                            }))
-                    }))
-                    .children((set.is_some() && editing.is_none()).then(|| {
-                        self.button(SharedString::from(format!("prompt-clear-{}", brief.key)), "clear")
-                            .px(px(6.))
-                            .py(px(2.))
-                            .tooltip(crate::overlay::tip("take these instructions out of the file"))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                cx.stop_propagation();
-                                view.write_prompt(clear.clone(), None, cx);
-                            }))
-                    })),
+                    ),
             )
             .child(value.font_family(MONO).text_size(px(12.)))
-            .children(inherited.then(|| {
-                div().text_size(px(10.)).text_color(p.ink_faint).child("also gets what is set for every repo")
-            }))
             .into_any_element()
     }
 

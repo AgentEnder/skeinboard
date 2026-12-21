@@ -5,7 +5,7 @@
 //! gives it a control when it first has the keyboard. The text is copied
 //! back on every edit, so reading a field never needs the control.
 
-use gpui::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui::component::input::{Editor, EditorState, Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui::{AnyElement, Context, Entity, EntityId, FocusHandle, Focusable, Subscription, Window, div, prelude::*, px};
 
 use crate::BoardView;
@@ -16,6 +16,7 @@ const ROWS: usize = 14;
 enum Control {
     Line(Entity<InputState>),
     Area(Entity<TextareaState>),
+    Code(Entity<EditorState>),
 }
 
 #[derive(Default)]
@@ -23,6 +24,8 @@ pub struct Field {
     text: String,
     /// One line, where enter belongs to the form around it.
     line: bool,
+    /// A code editor over a file of markdown, which fills the space it is given.
+    code: bool,
     /// `text` was set from outside and the control has yet to be told.
     stale: bool,
     control: Option<(Control, Subscription)>,
@@ -32,6 +35,10 @@ impl Field {
     /// A box of many lines, holding `text`.
     pub fn area(text: &str) -> Self {
         Field { text: text.to_string(), ..Field::default() }
+    }
+
+    pub fn code(text: &str) -> Self {
+        Field { text: text.to_string(), code: true, ..Field::default() }
     }
 
     pub fn line(text: &str) -> Self {
@@ -57,6 +64,7 @@ impl Field {
         self.control.as_ref().map(|(control, _)| match control {
             Control::Line(state) => state.entity_id(),
             Control::Area(state) => state.entity_id(),
+            Control::Code(state) => state.entity_id(),
         })
     }
 
@@ -64,6 +72,7 @@ impl Field {
         self.control.as_ref().map(|(control, _)| match control {
             Control::Line(state) => state.read(cx).focus_handle(cx),
             Control::Area(state) => state.read(cx).focus_handle(cx),
+            Control::Code(state) => state.read(cx).focus_handle(cx),
         })
     }
 
@@ -77,6 +86,12 @@ impl Field {
                 })
             }
             Some(Control::Area(state)) => {
+                self.text = state.update(cx, |state, cx| {
+                    state.replace(text.to_string(), window, cx);
+                    state.value().to_string()
+                })
+            }
+            Some(Control::Code(state)) => {
                 self.text = state.update(cx, |state, cx| {
                     state.replace(text.to_string(), window, cx);
                     state.value().to_string()
@@ -99,7 +114,14 @@ impl Field {
                 }
             };
         if self.control.is_none() {
-            self.control = Some(if self.line {
+            self.control = Some(if self.code {
+                let state =
+                    cx.new(|cx| EditorState::new(window, cx).language("markdown").line_number(true).soft_wrap(true));
+                let sub = cx.subscribe_in(&state, window, move |view, state, event: &InputEvent, _, cx| {
+                    heard(view, state.entity_id(), state.read(cx).value().to_string(), event, cx)
+                });
+                (Control::Code(state), sub)
+            } else if self.line {
                 let state = cx.new(|cx| InputState::new(window, cx));
                 let sub = cx.subscribe_in(&state, window, move |view, state, event: &InputEvent, _, cx| {
                     heard(view, state.entity_id(), state.read(cx).value().to_string(), event, cx)
@@ -126,6 +148,11 @@ impl Field {
                     state.set_value(text, window, cx);
                     state.set_selected_range(end..end, cx);
                 }),
+                // A file opens at its top.
+                Some(Control::Code(state)) => state.update(cx, |state, cx| {
+                    state.set_value(text, window, cx);
+                    state.set_selected_range(0..0, cx);
+                }),
                 None => {}
             }
         }
@@ -145,6 +172,7 @@ impl Field {
                 bare.child(Input::new(state).appearance(false).text_size(px(13.)).px_0().py_0().h(px(19.)))
             }
             Some(Control::Area(state)) => bare.child(Textarea::new(state).appearance(false).text_size(px(13.))),
+            Some(Control::Code(state)) => bare.h_full().child(Editor::new(state).h(gpui::relative(1.))),
             None => bare.child(gpui::SharedString::from(self.text.clone())),
         };
         vec![drawn.into_any_element()]

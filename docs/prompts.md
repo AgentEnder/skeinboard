@@ -8,15 +8,15 @@ The briefs name no repo and no tool beyond `git`, `gh` and `skbd`. What one repo
 
 ## Write your instructions
 
-Open the settings with `cmd-,`, or **Skeinboard > Settings…**, and pick **Prompts** in the sidebar.
+Open the settings with `cmd-,`, or **Skeinboard > Settings…**, and press **Prompts** in the sidebar. The sidebar unfolds in two steps.
 
-1. Pick a repo, or **every repo**. The window offers the repos the board holds work for, and it opens on your default repo.
-2. Press a brief to open its instructions for typing. The box takes as many lines as you need.
-3. Press `cmd-enter`, or **save**, to save. Saving an empty box clears the entry, and so does **clear**.
+1. **Prompts** lists **every repo** and then each repo the board holds work for. A number beside a repo counts its entries.
+2. A repo lists its briefs. A brief with an entry carries a dot.
+3. A brief opens in a code editor, with the path of its file above the text.
 
-A brief with nothing set reads `(nothing added)`. A brief of one repo that also takes instructions set for every repo says so under its box.
+Press `cmd-s`, or **save**, to save. Leaving the editor saves too, whether you press another brief, another section or `esc`. **revert** puts back what was read from the file. Saving an empty editor clears the entry, and so does **clear**.
 
-An entry kept in a file is shown by its path and is edited in that file. Only a command points an entry at a file. See [From the command line](#from-the-command-line).
+Pressing a repo shows all its briefs in one list, each with the file it is kept in or `(nothing added)`. A brief of one repo that also takes instructions set for every repo says so above its editor.
 
 ## The briefs
 
@@ -77,27 +77,31 @@ Reviews in other repos get none of the three. To reach them, pick **every repo**
 
 ## Where they are stored
 
-Entries are kept under `prompts` in `config.json`, which is `~/.skeinboard/config.json` unless `SKBD_DIR` names another directory. The setting is keyed by repo and then by brief. `*` is every repo.
+Every entry is a file. The `prompts` setting in `config.json` names the file for each repo and brief, and `*` is every repo. `config.json` is `~/.skeinboard/config.json` unless `SKBD_DIR` names another directory.
 
 ```json
 {
   "prompts": {
     "*": {
-      "all": "Write commit messages in the imperative."
+      "all": { "file": "prompts/every-repo/all.md" }
     },
     "owner/repo": {
-      "review": "Check the changelog entry.",
+      "review": { "file": "prompts/owner/repo/review.md" },
       "rebase": { "file": "~/prompts/rebase.md" }
     }
   }
 }
 ```
 
-Clearing the last entry for a repo removes the repo, and clearing the last entry of all removes the setting. Every other setting is listed in [Settings](./settings.md).
+A new entry is kept in `prompts/<owner>/<repo>/<brief>.md` beside `config.json`, or in `prompts/every-repo/<brief>.md` for every repo. An entry that already names a file keeps it, so saving writes to that file.
+
+A file is read each time an agent is started, so you can edit it in any editor. A path that starts with `~/` is under your home directory. Any other relative path is resolved from the directory that holds `config.json`. If a file is removed, starting an agent on that brief fails with the path it looked for.
+
+Clearing an entry deletes its file when the board made it, and leaves a file you named yourself. Clearing the last entry for a repo removes the repo, and clearing the last entry of all removes the setting. Every other setting is listed in [Settings](./settings.md).
 
 ## From the command line
 
-`skbd prompt` writes the same setting. It also does two things the settings window cannot. It keeps an entry in a file, and a dry run shows which instructions a brief would take.
+`skbd prompt` writes the same setting and the same files. It also points an entry at a file of your own, and a dry run shows which instructions a brief would take.
 
 ```text
 skbd prompt [<owner/repo|*> <brief> ["text" | --file <path> | --clear]]
@@ -114,13 +118,9 @@ skbd prompt --json                                  # the whole setting as JSON
 
 The first argument is `owner/repo`, or `*` for every repo. Quote the `*` so your shell does not expand it. The second argument is a brief from the table above.
 
-With no arguments, `skbd prompt` prints one line per entry with the repo, the brief and the first 90 characters of the text. An entry kept in a file is shown as `file <path>`.
+With no arguments, `skbd prompt` prints one line per entry with the repo, the brief and `file <path>`.
 
-### File entries
-
-A file is read each time an agent is started, so you can edit it without running `skbd prompt` again. A path that starts with `~/` is under your home directory. Any other relative path is resolved from the directory that holds `config.json`.
-
-`skbd prompt --file` refuses a path that does not exist. If the file is removed later, starting an agent on that brief fails with the path it looked for.
+Text given on the command line is written into the entry's file. `--file` points the entry at another file, and refuses a path that does not exist.
 
 ### See what a brief would take
 

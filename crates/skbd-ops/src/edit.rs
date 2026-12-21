@@ -671,7 +671,7 @@ pub fn review_loop(ops: &Ops, id: &str, on: bool) -> Result<LoopSet> {
 
 /// Where a file a `prompts` entry names is. `~` is home, and a bare path
 /// sits beside the settings file.
-fn prompt_file(file: &str) -> PathBuf {
+pub fn prompt_file(file: &str) -> PathBuf {
     match config::home_relative(file) {
         Some(rest) => config::home_dir().join(rest),
         None => config::dir().join(Path::new(file)),
@@ -679,12 +679,24 @@ fn prompt_file(file: &str) -> PathBuf {
 }
 
 /// Read a file a `prompts` entry names.
-pub(crate) fn read_prompt_file(file: &str) -> anyhow::Result<String> {
+pub fn read_prompt_file(file: &str) -> anyhow::Result<String> {
     let at = prompt_file(file);
     if !at.exists() {
         anyhow::bail!("the prompts setting names {}, which is not there", at.display());
     }
     Ok(std::fs::read_to_string(at)?)
+}
+
+/// The file the board keeps a brief's instructions in when no other was
+/// named, from the directory that holds the settings file.
+pub fn prompt_home(repo: &str, brief: &str) -> String {
+    let dir = if repo == "*" { "every-repo".to_string() } else { repo.to_lowercase() };
+    format!("prompts/{dir}/{brief}.md")
+}
+
+/// The file an entry of the `prompts` setting names.
+fn file_of(entry: Option<&Value>) -> Option<String> {
+    entry?.get("file")?.as_str().map(str::to_string)
 }
 
 /// Your own instructions for each repo's briefs, as the settings hold them.
@@ -698,6 +710,7 @@ pub fn prompts() -> Result<Map<String, Value>> {
 /// What to make of one brief's instructions.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PromptChange {
+    /// Text to keep in the entry's file, or in [`prompt_home`] when it names none.
     Text(String),
     /// A file that is read each time the brief is written.
     File(String),
@@ -710,6 +723,8 @@ pub struct PromptSet {
     pub repo: String,
     pub brief: String,
     pub cleared: bool,
+    /// The file the instructions are kept in, as the setting names it.
+    pub file: Option<String>,
 }
 
 /// Change your own instructions for one of a repo's briefs. `repo` is
@@ -723,18 +738,32 @@ pub fn set_prompt(repo: &str, brief: &str, change: Option<&PromptChange>) -> Res
         bail!("prompt needs a brief — one of {}", jobs::PROMPT_KEYS.join(", "));
     }
     let mut entry = all.get(repo).and_then(Value::as_object).cloned().unwrap_or_default();
-    match change {
+    let home = prompt_home(repo, brief);
+    let file = match change {
         Some(PromptChange::Clear) => {
-            entry.remove(brief);
+            // A file the board made goes with its entry. One you named is yours to keep.
+            if file_of(entry.remove(brief).as_ref()).as_deref() == Some(home.as_str()) {
+                let _ = std::fs::remove_file(prompt_file(&home));
+            }
+            None
         }
         Some(PromptChange::File(file)) => {
             read_prompt_file(file)?;
-            entry.insert(brief.to_string(), json!({ "file": file }));
+            Some(file.clone())
         }
         Some(PromptChange::Text(text)) => {
-            entry.insert(brief.to_string(), json!(text));
+            let file = file_of(entry.get(brief)).unwrap_or(home);
+            let at = prompt_file(&file);
+            if let Some(dir) = at.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(&at, format!("{}\n", text.trim_end()))?;
+            Some(file)
         }
         None => bail!("prompt needs the text, --file <path> or --clear"),
+    };
+    if let Some(file) = &file {
+        entry.insert(brief.to_string(), json!({ "file": file }));
     }
     if entry.is_empty() {
         all.remove(repo);
@@ -743,7 +772,7 @@ pub fn set_prompt(repo: &str, brief: &str, change: Option<&PromptChange>) -> Res
     }
     config::set("prompts", (!all.is_empty()).then_some(Value::Object(all)))?;
     let cleared = change == Some(&PromptChange::Clear);
-    Ok(PromptSet { repo: repo.to_string(), brief: brief.to_string(), cleared })
+    Ok(PromptSet { repo: repo.to_string(), brief: brief.to_string(), cleared, file })
 }
 
 /// Park a task as waiting on somebody else.

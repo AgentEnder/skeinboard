@@ -185,6 +185,7 @@ pub fn draw(args: &[String]) {
                 v.open_config(cx);
             }),
         ),
+        ("settings-prompt", Box::new(|v, cx| v.open_brief("*", "work", cx))),
         (
             "inbox",
             Box::new(|v, cx| {

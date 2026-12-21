@@ -1561,24 +1561,38 @@ fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContex
     bounds(cx, "config-row-reposDir");
     view.read_with(cx, |v, _| assert_eq!(v.configuring.as_ref().unwrap().section, "repos"));
 
-    // Instructions for a repo's briefs are written in the prompts section.
+    // Prompts unfolds to the repos, a repo unfolds to its briefs, and a brief opens in the editor.
+    assert!(cx.debug_bounds("prompt-repo-*").is_none(), "the repos are folded away");
     click(cx, "config-tab-prompts");
     click(cx, "prompt-repo-*");
-    click(cx, "prompt-review-mine");
+    click(cx, "prompt-brief-*-review-mine");
     cx.simulate_input("check the changelog");
     cx.simulate_keystrokes("enter");
     cx.simulate_input("and the docs");
-    cx.simulate_keystrokes("cmd-enter");
+    cx.simulate_keystrokes("cmd-s");
     cx.run_until_parked();
-    assert_eq!(
-        stored("prompts").and_then(|all| all["*"]["review-mine"].as_str().map(String::from)).as_deref(),
-        Some("check the changelog\nand the docs")
-    );
-    view.read_with(cx, |v, _| assert!(v.configuring.as_ref().unwrap().editing.is_none()));
-    click(cx, "btn-prompt-clear-review-mine");
+    let kept = store.dir.join("prompts/every-repo/review-mine.md");
+    let named = || stored("prompts").and_then(|all| all["*"]["review-mine"]["file"].as_str().map(String::from));
+    assert_eq!(named().as_deref(), Some("prompts/every-repo/review-mine.md"), "the setting names a file");
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "check the changelog\nand the docs\n");
+    view.read_with(cx, |v, _| assert!(v.configuring.as_ref().unwrap().editing.is_some(), "the editor stays open"));
+
+    // Leaving the editor saves what was typed.
+    cx.simulate_input("!");
+    click(cx, "prompt-brief-*-work");
+    assert!(std::fs::read_to_string(&kept).unwrap().contains('!'), "a press elsewhere saved it");
+    view.read_with(cx, |v, _| assert_eq!(v.configuring.as_ref().unwrap().brief.as_deref(), Some("work")));
+
+    // Clear takes the entry and its file away.
+    click(cx, "prompt-brief-*-review-mine");
+    click(cx, "btn-prompt-clear");
     cx.run_until_parked();
     assert_eq!(stored("prompts"), None);
+    assert!(!kept.exists());
 
+    // Escape leaves the editor, and again closes the settings.
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(v.configuring.as_ref().unwrap().brief.is_none()));
     cx.simulate_keystrokes("escape");
     view.read_with(cx, |v, _| assert!(v.configuring.is_none()));
 }

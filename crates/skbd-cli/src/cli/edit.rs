@@ -8,7 +8,7 @@ use skbd_ops::edit::{
 };
 
 use super::view::pretty;
-use super::{Flags, clip, owned, pad, told, word};
+use super::{Flags, owned, pad, told, word};
 
 /// The named fields a command line gives, in the order the names are listed.
 fn given(f: &Flags, names: &[&str]) -> Vec<(String, String)> {
@@ -171,8 +171,8 @@ pub(super) fn review_loop(ops: &Ops, argv: &[String]) -> Result<()> {
 /// Show or change your own instructions for a repo's briefs.
 ///
 ///     skbd prompt                                  list them
-///     skbd prompt nrwl/nx review "text"            set one
-///     skbd prompt nrwl/nx review --file ~/r.md     set one from a file, read each time
+///     skbd prompt nrwl/nx review "text"            write one into its file
+///     skbd prompt nrwl/nx review --file ~/r.md     keep one in a file of your own
 ///     skbd prompt nrwl/nx review --clear           drop one
 pub(super) fn prompt(argv: &[String]) -> Result<()> {
     let f = Flags::parse(argv);
@@ -184,10 +184,7 @@ pub(super) fn prompt(argv: &[String]) -> Result<()> {
         let mut listed = false;
         for (name, entry) in &all {
             for (key, value) in entry.as_object().into_iter().flatten() {
-                let shown = match value.as_str() {
-                    Some(text) => clip(&text.split_whitespace().collect::<Vec<_>>().join(" "), 90),
-                    None => format!("file {}", value["file"].as_str().unwrap_or("undefined")),
-                };
+                let shown = format!("file {}", value["file"].as_str().unwrap_or("undefined"));
                 println!("{} {} {shown}", pad(name, 18), pad(key, 8));
                 listed = true;
             }
@@ -210,7 +207,10 @@ pub(super) fn prompt(argv: &[String]) -> Result<()> {
         None
     };
     let set = edit::set_prompt(repo, word(&f, 1), change.as_ref())?;
-    println!("{} {} {}", set.repo, set.brief, if set.cleared { "cleared" } else { "set" });
+    match &set.file {
+        Some(file) => println!("{} {} set in {file}", set.repo, set.brief),
+        None => println!("{} {} cleared", set.repo, set.brief),
+    }
     Ok(())
 }
 

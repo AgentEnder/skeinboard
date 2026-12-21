@@ -667,10 +667,16 @@ fn a_ref_is_split_off_and_a_repo_gets_instructions_of_its_own() {
     let set = s.work(&["prompt", "nrwl/nx", "review-mine", "check", "the", "changelog"]);
     assert_eq!(
         (set.code, set.out.as_str()),
-        (0, "nrwl/nx review-mine set"),
+        (0, "nrwl/nx review-mine set in prompts/nrwl/nx/review-mine.md"),
         "an instruction is set from the command line"
     );
-    assert_eq!(s.work(&["prompt"]).out, "nrwl/nx            review-mine check the changelog", "and listed");
+    let kept = s.store().join("prompts/nrwl/nx/review-mine.md");
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "check the changelog\n", "and kept in a file");
+    assert_eq!(
+        s.work(&["prompt"]).out,
+        "nrwl/nx            review-mine file prompts/nrwl/nx/review-mine.md",
+        "and listed"
+    );
     assert_eq!(s.work(&["prompt", "nrwl/nx", "reviewing", "x"]).code, 1, "a brief nobody sends is refused");
     let missing = s.work(&["prompt", "nrwl/nx", "rebase", "--file", "/nonexistent/r.md"]);
     assert_eq!(missing.code, 1, "a file that is not there is refused");
@@ -688,6 +694,7 @@ fn a_ref_is_split_off_and_a_repo_gets_instructions_of_its_own() {
     );
     assert!(!dry(&["--action", "rebase"]).contains("with your instructions"), "and a rebase does not");
     assert_eq!(s.work(&["prompt", "nrwl/nx", "review-mine", "--clear"]).out, "nrwl/nx review-mine cleared");
+    assert!(!kept.exists(), "the file the board made goes with its entry");
     assert_eq!(s.work(&["prompt", "--json"]).out, "{}", "cleared, nothing is left in the settings");
 }
 
