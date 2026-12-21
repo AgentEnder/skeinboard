@@ -1562,9 +1562,6 @@ impl BoardView {
             Some(file) => edit::prompt_file(file).display().to_string(),
             None => edit::prompt_file(&edit::prompt_home(&config.repo, &brief.key)).display().to_string(),
         };
-        // What every repo is told reaches this one too.
-        let inherited = config.repo != EVERY
-            && config.prompts_of(EVERY).is_some_and(|all| all.contains_key(&brief.key) || all.contains_key("all"));
         let unsaved = config.unsaved();
         let faint = |text: String| div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(text));
         let small = |id: &'static str, label: &'static str| self.button(id, label).px(px(8.)).py(px(3.));
@@ -1591,8 +1588,7 @@ impl BoardView {
                     .font_family(MONO)
                     .when(gone, |line| line.text_color(p.bad))
                     .debug_selector(|| "prompt-file".to_string()),
-            )
-            .children(inherited.then(|| faint("added to the instructions for every repo".to_string())));
+            );
         // The two boxes share what the window has left under its own header and this one.
         let room = (f32::from(viewport.height) * 0.86 - 190.).max(200.);
         let label = |text: &'static str| div().text_size(px(11.)).text_color(p.ink_dim).child(text);
@@ -1609,13 +1605,8 @@ impl BoardView {
                     }
                     cx.notify();
                 }));
-            let head = div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(label(if config.replace { "the brief your text is used in place of" } else { "the brief" }))
-                .child(div().flex_1())
-                .child(toggle);
+            let head =
+                div().flex().items_center().gap(px(8.)).child(label("the brief")).child(div().flex_1()).child(toggle);
             let text = config.sent_shown.then(|| {
                 div()
                     .id("prompt-sent")
@@ -1668,7 +1659,7 @@ impl BoardView {
             .items_center()
             .gap(px(6.))
             .child(label(match (every, brief.template.is_empty()) {
-                (true, false) => "the template every repo uses",
+                (true, false) => "template",
                 _ => "your instructions",
             }))
             .child(div().flex_1())
