@@ -90,7 +90,7 @@ pub fn pushed(args: &[String]) -> Result<()> {
     for task in push::tasks_of(&ops, &push) {
         println!("{task}");
         if !board {
-            ops.store.log("action", &format!("{task} was pushed, with no daemon running to refetch it"));
+            ops.store.log("action", &format!("{task} was pushed, but no daemon is running to refetch it"));
             continue;
         }
         // The refetch reads the task's worktree again too, and not what was remembered of it.
@@ -131,10 +131,9 @@ impl Git {
         version_of(&self.says).is_some_and(|found| found >= NEEDS)
     }
 
-    /// Its version as a reader wants it, such as `2.50.1 (Apple Git-155)`.
-    fn version(&self) -> &str {
-        let says = self.says.strip_prefix("git version ").unwrap_or(&self.says);
-        if says.is_empty() { "of no version it would say" } else { says }
+    /// Its version number alone, such as `2.50.1`.
+    fn version(&self) -> Option<&str> {
+        self.says.split_whitespace().nth(2)
     }
 }
 
@@ -159,47 +158,40 @@ fn gits_on_path() -> Vec<Git> {
 /// Why the hook cannot be installed with these gits on `PATH`, and what to do about it.
 /// `None` when the first of them runs it.
 fn too_old(gits: &[Git]) -> Option<String> {
-    let needs = format!("{}.{}", NEEDS.0, NEEDS.1);
+    let needs = format!("The push hook needs git {}.{} or newer", NEEDS.0, NEEDS.1);
+    let again = "run `skbd hooks git` again";
     let Some(first) = gits.first() else {
-        return Some(format!("No git is on PATH. The push hook takes git {needs} or newer."));
+        return Some(format!("{needs}, and no git is on your PATH."));
     };
     if first.runs_the_hook() {
         return None;
     }
-    let mut lines = vec![
-        format!("The git on PATH is {}, which is {}.", first.path.display(), first.version()),
-        format!("A hook named in git's config takes git {needs} or newer, and an older git skips it without a word."),
-    ];
+    let found = match first.version() {
+        Some(version) => format!("{} is {version}", first.path.display()),
+        None => format!("{} did not report a version", first.path.display()),
+    };
     let dir = |git: &Git| git.path.parent().unwrap_or(Path::new("")).display().to_string();
-    match gits.iter().find(|git| git.runs_the_hook()) {
-        Some(newer) => lines.push(format!(
-            "{} is {} and would run it. Put {} ahead of {} on PATH, then run `skbd hooks git` again.",
+    let fix = match gits.iter().find(|git| git.runs_the_hook()) {
+        Some(newer) => format!(
+            "{} is {}. Put {} before {} in your PATH and {again}.",
             newer.path.display(),
-            newer.version(),
+            newer.version().unwrap_or_default(),
             dir(newer),
             dir(first)
-        )),
-        None if cfg!(target_os = "macos") => lines.push(
-            "Update it with `brew upgrade git`, or `brew install git` when this is the git Apple ships, \
-             then run `skbd hooks git` again."
-                .to_string(),
         ),
-        None => lines.push("Update git, then run `skbd hooks git` again.".to_string()),
-    }
-    Some(lines.join("\n"))
+        None if cfg!(target_os = "macos") => format!("Update git with `brew install git` and {again}."),
+        None => format!("Update git and {again}."),
+    };
+    Some(format!("{needs}, and {found}.\n{fix}"))
 }
 
 /// The gits further along `PATH` that skip the hook, for a reader whose tools run one of them by its path.
 fn skipped_by(gits: &[Git]) -> Vec<String> {
-    let old = gits.iter().skip(1).filter(|git| !git.runs_the_hook());
-    old.map(|git| {
-        format!(
-            "{} is {} and skips the hook, so a tool that runs it pushes unnoticed.",
-            git.path.display(),
-            git.version()
-        )
-    })
-    .collect()
+    let note = |git: &Git| {
+        let version = git.version().map(|version| format!(" is {version}, which")).unwrap_or_default();
+        format!("{}{version} is too old to run the hook. The board won't see a push made with it.", git.path.display())
+    };
+    gits.iter().skip(1).filter(|git| !git.runs_the_hook()).map(note).collect()
 }
 
 /// What git is told to run. A skbd that has gone, or that fails, must not stop a push.
@@ -214,21 +206,21 @@ pub fn install(remove: bool) -> Result<()> {
     let had = git(&["config", "--global", "--get-all", &command_key])?.1;
     if remove {
         if had.is_empty() {
-            println!("git's global config had no push hook");
+            println!("No push hook was installed.");
         } else {
             git(&["config", "--global", "--remove-section", NAME])?;
-            println!("took the push hook out of git's global config");
+            println!("Removed the push hook from your global git config.");
         }
         return Ok(());
     }
     let gits = gits_on_path();
     if let Some(why) = too_old(&gits) {
-        bail!("git's global config was left as it is.\n{why}");
+        bail!("{why}");
     }
     let wanted = command(&daemon::skbd_bin());
     let events = git(&["config", "--global", "--get-all", &event_key])?.1;
     if had == wanted && events == "pre-push" {
-        println!("git's global config already has the push hook");
+        println!("The push hook is already installed.");
         for line in skipped_by(&gits) {
             println!("{line}");
         }
@@ -236,11 +228,11 @@ pub fn install(remove: bool) -> Result<()> {
     }
     for (key, value) in [(&command_key, wanted.as_str()), (&event_key, "pre-push")] {
         if !git(&["config", "--global", "--replace-all", key, value])?.0 {
-            bail!("git's global config was left as it is: git would not set {key}");
+            bail!("git would not set {key} in your global config, so the push hook is not installed.");
         }
     }
-    println!("added the push hook to git's global config");
-    println!("A push in any repo now has the board read the pushed task again as soon as it lands.");
+    println!("Installed the push hook in your global git config.");
+    println!("The board now refetches a task as soon as its branch is pushed.");
     for line in skipped_by(&gits) {
         println!("{line}");
     }
@@ -266,22 +258,23 @@ mod tests {
         let brew = git("/opt/homebrew/bin/git", "git version 2.56.1");
 
         assert_eq!(too_old(&[brew.clone(), apple.clone()]), None);
-        assert_eq!(skipped_by(&[brew.clone(), apple.clone()]).len(), 1);
-        assert!(skipped_by(&[brew.clone(), apple.clone()])[0].starts_with("/usr/bin/git is 2.50.1 (Apple Git-155)"));
+        assert_eq!(
+            skipped_by(&[brew.clone(), apple.clone()]),
+            ["/usr/bin/git is 2.50.1, which is too old to run the hook. The board won't see a push made with it."]
+        );
         assert!(skipped_by(std::slice::from_ref(&brew)).is_empty());
 
         // A newer git further along PATH is pointed at, since no update is needed.
-        let shadowed = too_old(&[apple.clone(), brew]).unwrap();
-        assert!(
-            shadowed.starts_with("The git on PATH is /usr/bin/git, which is 2.50.1 (Apple Git-155)."),
-            "{shadowed}"
+        assert_eq!(
+            too_old(&[apple.clone(), brew]).unwrap(),
+            "The push hook needs git 2.54 or newer, and /usr/bin/git is 2.50.1.\n\
+             /opt/homebrew/bin/git is 2.56.1. Put /opt/homebrew/bin before /usr/bin in your PATH \
+             and run `skbd hooks git` again."
         );
-        assert!(shadowed.contains("Put /opt/homebrew/bin ahead of /usr/bin on PATH"), "{shadowed}");
-
         let alone = too_old(&[apple]).unwrap();
-        assert!(alone.contains("takes git 2.54 or newer") && alone.contains("run `skbd hooks git` again"), "{alone}");
-        assert!(too_old(&[git("/bin/git", "")]).unwrap().contains("which is of no version it would say"));
-        assert!(too_old(&[]).unwrap().starts_with("No git is on PATH"));
+        assert!(alone.contains("\nUpdate git") && alone.ends_with("and run `skbd hooks git` again."), "{alone}");
+        assert!(too_old(&[git("/bin/git", "")]).unwrap().contains("and /bin/git did not report a version."));
+        assert_eq!(too_old(&[]).unwrap(), "The push hook needs git 2.54 or newer, and no git is on your PATH.");
     }
 
     #[test]

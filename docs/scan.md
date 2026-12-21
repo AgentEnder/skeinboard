@@ -133,7 +133,7 @@ skbd hooks git            # name the hook in git's global config
 skbd hooks git --remove   # take it out
 ```
 
-The hook is a `pre-push` hook named `skeinboard` in git's global config, which takes git 2.54 or newer. `skbd hooks git` checks the `git` on your `PATH` first. When that git is older it changes nothing and says which git it found and how to get a newer one in front of it. An older git skips the hook without a word, so the command also names any older git further along your `PATH`, such as the one Apple ships at `/usr/bin/git`. It runs beside a repo's own hooks and replaces none of them. Git has no hook for after a push, so this one starts a process of its own that waits for the push to end and then asks the daemon for the refetch. It adds a fraction of a second to a push and cannot fail one.
+The hook is a `pre-push` hook named `skeinboard` in git's global config, which takes git 2.54 or newer. `skbd hooks git` checks the `git` on your `PATH` first. If that git is too old, the command changes nothing and tells you which git it found and how to fix it. An older git ignores the hook and gives no warning, so the command also lists any older git later in your `PATH`, such as Apple's `/usr/bin/git`. It runs beside a repo's own hooks and replaces none of them. Git has no hook for after a push, so this one starts a process of its own that waits for the push to end and then asks the daemon for the refetch. It adds a fraction of a second to a push and cannot fail one.
 
 A push concerns a task in three cases:
 

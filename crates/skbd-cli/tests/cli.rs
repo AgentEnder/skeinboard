@@ -1664,13 +1664,13 @@ fn the_push_hook_is_refused_with_advice_when_the_git_on_path_is_too_old() {
 
     let refused = s.bare(&[("PATH", &old)], &["hooks", "git"]);
     assert_eq!(refused.code, 1, "{}", refused.out);
-    assert!(refused.err.contains(&format!("The git on PATH is {old}/git, which is 2.44.0.")), "{}", refused.err);
-    assert!(refused.err.contains("takes git 2.54 or newer"), "{}", refused.err);
+    let why = format!("skbd: The push hook needs git 2.54 or newer, and {old}/git is 2.44.0.\nUpdate git");
+    assert!(refused.err.starts_with(&why), "{}", refused.err);
     assert!(!s.path("home/.gitconfig").exists());
 
     // A newer git that an older one stands in front of is pointed at.
     let shadowed = s.bare(&[("PATH", &format!("{old}:{new}"))], &["hooks", "git"]);
-    assert!(shadowed.err.contains(&format!("{new}/git is 2.56.1 and would run it. Put {new} ahead of {old} on PATH")));
+    assert!(shadowed.err.contains(&format!("{new}/git is 2.56.1. Put {new} before {old} in your PATH")));
 }
 
 #[test]
@@ -1685,8 +1685,8 @@ fn a_push_from_a_tasks_worktree_is_noticed_through_the_hook_in_gits_config() {
     }
     let s = Sandbox::new();
     let added = s.bare(&[], &["hooks", "git"]);
-    assert!(added.out.starts_with("added the push hook"), "{}{}", added.out, added.err);
-    assert!(s.bare(&[], &["hooks", "git"]).out.contains("already has the push hook"));
+    assert!(added.out.starts_with("Installed the push hook"), "{}{}", added.out, added.err);
+    assert!(s.bare(&[], &["hooks", "git"]).out.contains("The push hook is already installed."));
     let config = std::fs::read_to_string(s.path("home/.gitconfig")).unwrap();
     assert!(config.contains("event = pre-push") && config.contains("hook git-push"), "{config}");
 
@@ -1725,9 +1725,9 @@ fn a_push_from_a_tasks_worktree_is_noticed_through_the_hook_in_gits_config() {
     // A push that concerns no task says nothing, and the hook can be taken out again.
     let none = s.bare(&[], &["hook", "git-pushed", "0", "/nowhere", "git@github.com:o/other.git", "main"]);
     assert_eq!((none.code, none.out.as_str()), (0, ""), "{}", none.err);
-    assert!(s.bare(&[], &["hooks", "git", "--remove"]).out.starts_with("took the push hook out"));
+    assert!(s.bare(&[], &["hooks", "git", "--remove"]).out.starts_with("Removed the push hook"));
     assert!(!std::fs::read_to_string(s.path("home/.gitconfig")).unwrap().contains("git-push"));
-    assert!(s.bare(&[], &["hooks", "git", "--remove"]).out.contains("had no push hook"));
+    assert!(s.bare(&[], &["hooks", "git", "--remove"]).out.contains("No push hook was installed."));
 }
 
 #[test]
