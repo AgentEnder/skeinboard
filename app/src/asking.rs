@@ -321,7 +321,7 @@ impl BoardView {
                 let typing = self.answering.as_ref() == Some(&(id.clone(), n));
                 let empty = asking.typed[n].is_empty();
                 let ask = id.clone();
-                let placeholder = if question.options.is_empty() { "type your answer" } else { "or type an answer" };
+                let placeholder = if question.options.is_empty() { "answer" } else { "another answer" };
                 let lines = if typing {
                     asking.typed[n].lines(name)
                 } else if empty {
@@ -412,21 +412,14 @@ impl BoardView {
                 .border_1()
                 .border_color(mix(p.mine, CLEAR, 0.6))
                 .bg(mix(p.mine, CLEAR, 0.08))
-                .child(
-                    div()
-                        .flex()
-                        .items_baseline()
-                        .gap(px(8.))
-                        .child(div().text_size(px(10.)).text_color(p.mine).child("THE AGENT ASKS"))
-                        .when(more > 0, |row| {
-                            row.child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(p.ink_faint)
-                                    .child(SharedString::from(format!("{more} more after this"))),
-                            )
-                        }),
-                )
+                .when(more > 0, |form| {
+                    form.child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(p.ink_faint)
+                            .child(SharedString::from(format!("{more} more after this"))),
+                    )
+                })
                 .children(questions)
                 .child(
                     div()
@@ -443,18 +436,15 @@ impl BoardView {
                         )
                         .child(div().flex_1())
                         .child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(p.ink_faint)
-                                .child("\u{2318}\u{21b5} in a box sends \u{b7} esc leaves the box"),
-                        )
-                        .child(
-                            self.gold("ask-send", "send the answer")
-                                .debug_selector(|| "ask-send".to_string())
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    cx.stop_propagation();
-                                    view.send_answers(&send, cx);
-                                })),
+                            self.gold(
+                                "ask-send",
+                                if self.answering.is_some() { "send  \u{2318}\u{21b5}" } else { "send" },
+                            )
+                            .debug_selector(|| "ask-send".to_string())
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                cx.stop_propagation();
+                                view.send_answers(&send, cx);
+                            })),
                         ),
                 )
                 .into_any_element(),

@@ -119,18 +119,16 @@ enum Did {
 /// The repo name that stands for every repo.
 const EVERY: &str = "*";
 
-/// A section's title and what it holds.
-fn section(name: &str) -> (&'static str, &'static str) {
+/// A section's title.
+fn section(name: &str) -> &'static str {
     match name {
-        "sweeps" => ("Sweeps", "What a sweep of your providers covers, and how often it runs."),
-        "repos" => ("Repos", "Where repos are checked out and where worktrees are made."),
-        "agents" => ("Agents", "Which agent does the work, where its tab opens and how far it goes alone."),
-        "board" => ("Board", "Where the board keeps its own files."),
-        PLUGINS => ("Plugins", "What adds providers and agents to the board, what each may reach, and its settings."),
-        PROMPTS => {
-            ("Prompts", "Your own instructions, added to the briefs agents are sent. They never replace a brief.")
-        }
-        _ => ("Other", ""),
+        "sweeps" => "Sweeps",
+        "repos" => "Repos",
+        "agents" => "Agents",
+        "board" => "Board",
+        PLUGINS => "Plugins",
+        PROMPTS => "Prompts",
+        _ => "Other",
     }
 }
 
@@ -811,7 +809,6 @@ impl BoardView {
             view.configuring = None;
             cx.notify();
         };
-        let (title, about) = section(&config.section);
         let pane: Vec<AnyElement> = if config.section == PROMPTS {
             self.prompt_pane(config, viewport, cx)
         } else if config.section == PLUGINS {
@@ -829,16 +826,6 @@ impl BoardView {
         if config.prompts_open || config.folding("").is_some() {
             tabs.push(self.prompt_tree(config, cx));
         }
-        let hint = if config.section == PROMPTS {
-            "Each brief's instructions are kept in a file. \u{2318}S saves, leaving the editor saves too, \
-             and saving nothing clears the entry."
-        } else if config.section == PLUGINS {
-            "Press a plugin to see what it may reach and its settings. A plugin that is off is not loaded: \
-             a sweep skips it and its agent is not offered."
-        } else {
-            "Press a setting to change it. Enter saves, and an empty value takes it out of the file. \
-             The store and the sweep timer are read when the board opens."
-        };
         Some(
             div()
                 .id("config-box")
@@ -911,14 +898,6 @@ impl BoardView {
                                 .py(px(16.))
                                 .child(
                                     div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(3.))
-                                        .child(div().text_size(px(16.)).text_color(p.ink).child(title))
-                                        .child(div().text_size(px(12.)).text_color(p.ink_dim).child(about)),
-                                )
-                                .child(
-                                    div()
                                         .id("config-rows")
                                         .flex()
                                         .flex_col()
@@ -930,8 +909,7 @@ impl BoardView {
                                 )
                                 .children(config.error.as_ref().map(|error| {
                                     div().text_size(px(12.)).text_color(p.bad).child(SharedString::from(error.clone()))
-                                }))
-                                .child(div().text_size(px(11.)).text_color(p.ink_faint).child(hint)),
+                                })),
                         ),
                 )
                 .into_any_element(),
@@ -950,7 +928,7 @@ impl BoardView {
                 div().font_family(MONO).text_size(px(11.)).text_color(p.ink_dim).child(SharedString::from(text))
             };
             if reach.is_empty() {
-                return vec![line("reaches nothing on this machine".to_string()).into_any_element()];
+                return vec![line("no access to this machine".to_string()).into_any_element()];
             }
             reach.iter().map(|r| line(format!("{}: {}", r.kind, r.named.join(", "))).into_any_element()).collect()
         };
@@ -974,21 +952,20 @@ impl BoardView {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(small(self, "plugin-add".to_string(), "install\u{2026}").on_click(cx.listener(
-                    |view, _, _, cx| {
-                        cx.stop_propagation();
-                        view.ask_where_plugins_are(cx);
-                    },
-                )))
+                .child(
+                    small(self, "plugin-add".to_string(), "install\u{2026}")
+                        .tooltip(crate::overlay::tip("from a folder or a git URL"))
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            cx.stop_propagation();
+                            view.ask_where_plugins_are(cx);
+                        })),
+                )
                 .child(small(self, "plugin-folder".to_string(), "choose a folder\u{2026}").on_click(cx.listener(
                     |view, _, _, cx| {
                         cx.stop_propagation();
                         view.choose_plugin_folder(cx);
                     },
-                )))
-                .child(faint(
-                    "from a folder, or the address of a git repository that holds one plugin or several".to_string(),
-                )),
+                ))),
         };
         let mut pane = vec![from.into_any_element()];
         if let Some(doing) = &config.busy {
@@ -1006,8 +983,8 @@ impl BoardView {
             let each = offer.plugins.iter().map(|plugin| {
                 let state = match (&plugin.problem, plugin.built, plugin.installed) {
                     (Some(why), ..) => div().text_color(p.bad).child(SharedString::from(format!("left out: {why}"))),
-                    (None, false, _) => div().text_color(p.accent_lt).child("not compiled, so it is built here"),
-                    (None, true, true) => div().text_color(p.accent_lt).child("replaces the one installed"),
+                    (None, false, _) => div().text_color(p.accent_lt).child("needs building"),
+                    (None, true, true) => div().text_color(p.accent_lt).child("replaces the installed one"),
                     (None, true, false) => div(),
                 };
                 div()
@@ -1046,10 +1023,10 @@ impl BoardView {
                 cx.notify();
             }));
             let warned = offer.needs_build().then(|| {
-                div().text_size(px(11.)).text_color(p.bad).child(
-                    "Building runs this source's build scripts on this machine, outside the limits a plugin runs in. \
-                     Build only what you trust.",
-                )
+                div()
+                    .text_size(px(11.))
+                    .text_color(p.bad)
+                    .child("Building runs this source's build scripts on this machine, outside the plugin sandbox.")
             });
             pane.push(
                 div()
@@ -1064,9 +1041,6 @@ impl BoardView {
                     .border_color(mix(p.accent, CLEAR, 0.55))
                     .child(faint(format!("{}{commit}", offer.from)).font_family(MONO))
                     .children(each)
-                    .child(faint(
-                        "A plugin reaches only what is listed under it. Read the list before you install.".to_string(),
-                    ))
                     .children(warned)
                     .child(div().flex().gap(px(8.)).children(install).child(cancel))
                     .into_any_element(),
@@ -1087,7 +1061,7 @@ impl BoardView {
             let remove = (!plugin.built_in).then(|| {
                 let name = plugin.name.clone();
                 let asked = config.removing.as_deref() == Some(name.as_str());
-                small(self, format!("plugin-remove-{name}"), if asked { "really remove" } else { "remove" }).on_click(
+                small(self, format!("plugin-remove-{name}"), if asked { "confirm remove" } else { "remove" }).on_click(
                     cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.remove_plugin(name.clone(), cx);
@@ -1138,9 +1112,6 @@ impl BoardView {
                 let own = |row: &&Row| row.plugin.as_deref() == Some(plugin.name.as_str());
                 let rows: Vec<AnyElement> =
                     config.rows.iter().filter(own).map(|row| self.config_row(config, row, cx)).collect();
-                if rows.is_empty() {
-                    more.push(faint("It has no settings.".to_string()).into_any_element());
-                }
                 more.extend(rows);
             }
             pane.push(
@@ -1183,16 +1154,7 @@ impl BoardView {
         let p = self.palette;
         let home = skbd_config::config::home_dir();
         let short = |path: &str| crate::checkout::tilde(std::path::Path::new(path), &home);
-        let head = div()
-            .flex()
-            .flex_col()
-            .gap(px(3.))
-            .pt(px(14.))
-            .child(div().text_size(px(14.)).text_color(p.ink).child("Checkouts"))
-            .child(div().text_size(px(12.)).text_color(p.ink_dim).child(
-                "Each repo's main checkout, which worktrees are made from. Checkouts on this machine are found by their remotes.",
-            ))
-            .into_any_element();
+        let head = div().pt(px(14.)).text_size(px(14.)).text_color(p.ink).child("Checkouts").into_any_element();
         let Some(repos) = &config.checkouts else {
             let looking =
                 div().px(px(8.)).text_size(px(12.)).text_color(p.ink_faint).child("Looking for checkouts\u{2026}");
@@ -1205,11 +1167,11 @@ impl BoardView {
             let slug = repo.slug.clone();
             let place = match (&repo.path, repo.from.as_str()) {
                 (Some(path), "checkouts") if repo.missing => {
-                    div().text_color(p.bad).child(SharedString::from(format!("{}  (no checkout there)", short(path))))
+                    div().text_color(p.bad).child(SharedString::from(format!("{}  (missing)", short(path))))
                 }
                 (Some(path), "checkouts") => div().text_color(p.accent_lt).child(SharedString::from(short(path))),
                 (Some(path), _) => {
-                    div().text_color(p.ink_dim).child(SharedString::from(format!("{}  (under reposDir)", short(path))))
+                    div().text_color(p.ink_dim).child(SharedString::from(format!("{}  (from reposDir)", short(path))))
                 }
                 (None, _) => div().text_color(p.ink_faint).child("not chosen"),
             };
@@ -1225,7 +1187,7 @@ impl BoardView {
             let forget = (repo.from == "checkouts").then(|| {
                 let slug = slug.clone();
                 small(self, format!("checkout-forget-{slug}"), "forget")
-                    .tooltip(crate::overlay::tip("take this repo out of checkouts, with the ref it pins"))
+                    .tooltip(crate::overlay::tip("remove the checkout and its pinned base"))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.write_checkout(&slug, None, cx);
@@ -1251,7 +1213,7 @@ impl BoardView {
                 (None, None, Some(detected)) => {
                     div().text_color(p.ink_dim).child(SharedString::from(format!("{detected}  (detected)")))
                 }
-                (None, None, None) => div().text_color(p.ink_faint).child("detected when work starts"),
+                (None, None, None) => div().text_color(p.ink_faint).child("detected later"),
             };
             let base = {
                 let (id, slug) = (format!("checkout-base-{slug}"), slug.clone());
@@ -1266,7 +1228,7 @@ impl BoardView {
                         cx.stop_propagation();
                         view.edit_base(&slug, cx);
                     }))
-                    .child(div().flex_none().w(px(170.)).text_color(p.ink_faint).child("  new work is cut from"))
+                    .child(div().flex_none().w(px(170.)).text_color(p.ink_faint).child("  base"))
                     .child(base)
             };
             let others = repo.found.iter().enumerate().map(|(at, other)| {
@@ -1275,7 +1237,7 @@ impl BoardView {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().flex_none().w(px(170.)).text_color(p.ink_faint).child("  also found at"))
+                    .child(div().flex_none().w(px(170.)).text_color(p.ink_faint).child("  also at"))
                     .child(
                         div()
                             .flex_1()
@@ -1363,7 +1325,7 @@ impl BoardView {
                 view.show_section(&to, cx);
             }))
             .children((name == PROMPTS).then(|| chevron(config.prompts_open, config.folding(""))))
-            .child(div().flex_1().child(section(name).0))
+            .child(div().flex_1().child(section(name)))
             .children((set > 0).then(|| {
                 div()
                     .px(px(6.))
@@ -1516,16 +1478,10 @@ impl BoardView {
         let gone = config.is_missing(&config.repo, &brief.key);
         let kept = match &file {
             Some(file) if gone => {
-                format!(
-                    "{} is missing \u{b7} save to make it again, or clear the entry",
-                    edit::prompt_file(file).display()
-                )
+                format!("{} is missing", edit::prompt_file(file).display())
             }
             Some(file) => edit::prompt_file(file).display().to_string(),
-            None => {
-                let home = edit::prompt_file(&edit::prompt_home(&config.repo, &brief.key));
-                format!("not saved yet \u{b7} it will be kept in {}", home.display())
-            }
+            None => edit::prompt_file(&edit::prompt_home(&config.repo, &brief.key)).display().to_string(),
         };
         // What every repo is told reaches this one too.
         let inherited = config.repo != EVERY
@@ -1549,7 +1505,7 @@ impl BoardView {
                             .text_color(p.accent_lt)
                             .child(SharedString::from(format!("{repo} \u{b7} {}", brief.key))),
                     )
-                    .child(faint(format!("sent for {}", brief.about))),
+                    .child(faint(brief.about.clone())),
             )
             .child(
                 faint(kept)
@@ -1557,9 +1513,9 @@ impl BoardView {
                     .when(gone, |line| line.text_color(p.bad))
                     .debug_selector(|| "prompt-file".to_string()),
             )
-            .children(inherited.then(|| faint("also gets what is set for every repo".to_string())));
+            .children(inherited.then(|| faint("added to the instructions for every repo".to_string())));
         // The two boxes share what the window has left under its own header and this one.
-        let room = (f32::from(viewport.height) * 0.86 - 275.).max(200.);
+        let room = (f32::from(viewport.height) * 0.86 - 190.).max(200.);
         let label = |text: &'static str| div().text_size(px(11.)).text_color(p.ink_dim).child(text);
         let sent = (!brief.sent.is_empty()).then(|| {
             let toggle = self
@@ -1577,7 +1533,7 @@ impl BoardView {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(label("The board sends this, here written for a made-up task. It cannot be changed."))
+                .child(label("the board's brief, for an example task"))
                 .child(div().flex_1())
                 .child(toggle);
             let text = config.sent_shown.then(|| {
@@ -1604,11 +1560,7 @@ impl BoardView {
             (Some(_), false) => room - 50.,
             (None, _) => room - 22.,
         };
-        let yours = label(if brief.sent.is_empty() {
-            "Your instructions, added to every brief below."
-        } else {
-            "Your instructions, added after it."
-        });
+        let yours = label("your instructions");
         let editor = div()
             .debug_selector(|| "prompt-input".to_string())
             .h(px(tall))
@@ -1634,14 +1586,14 @@ impl BoardView {
             .children(file.is_some().then(|| {
                 let clear = brief.key.clone();
                 small("prompt-clear", "clear")
-                    .tooltip(crate::overlay::tip("take this entry out of the settings"))
+                    .tooltip(crate::overlay::tip("remove these instructions from the settings"))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.write_prompt(clear.clone(), None, cx);
                     }))
             }))
             .child(div().flex_1())
-            .child(faint(if unsaved { "unsaved".to_string() } else { "saved".to_string() }));
+            .children(unsaved.then(|| faint("unsaved".to_string())));
         let mut pane = vec![head.into_any_element()];
         pane.extend(sent.map(IntoElement::into_any_element));
         pane.extend([yours.into_any_element(), editor.into_any_element(), buttons.into_any_element()]);
@@ -1653,17 +1605,14 @@ impl BoardView {
         let p = self.palette;
         let set = config.prompts_of(&config.repo).and_then(|entry| entry.get(&brief.key));
         let (repo, name) = (config.repo.clone(), brief.key.clone());
-        let value = match set {
-            Some(entry) => {
-                let file = entry.get("file").and_then(|file| file.as_str()).unwrap_or("?");
-                if config.is_missing(&config.repo, &brief.key) {
-                    div().text_color(p.bad).child(SharedString::from(format!("{file} is missing")))
-                } else {
-                    div().text_color(p.ink_dim).child(SharedString::from(format!("kept in {file}")))
-                }
+        let value = set.map(|entry| {
+            let file = entry.get("file").and_then(|file| file.as_str()).unwrap_or("?");
+            if config.is_missing(&config.repo, &brief.key) {
+                div().text_color(p.bad).child(SharedString::from(format!("{file} is missing")))
+            } else {
+                div().text_color(p.ink_dim).child(SharedString::from(file.to_string()))
             }
-            None => div().text_color(p.ink_faint).child("(nothing added)"),
-        };
+        });
         let id = format!("prompt-{}", brief.key);
         div()
             .id(SharedString::from(id.clone()))
@@ -1709,14 +1658,14 @@ impl BoardView {
                         self.button(SharedString::from(format!("prompt-clear-{}", brief.key)), "clear")
                             .px(px(6.))
                             .py(px(2.))
-                            .tooltip(crate::overlay::tip("take this entry out of the settings"))
+                            .tooltip(crate::overlay::tip("remove these instructions from the settings"))
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 cx.stop_propagation();
                                 view.write_prompt(clear.clone(), None, cx);
                             }))
                     })),
             )
-            .child(value.font_family(MONO).text_size(px(12.)))
+            .children(value.map(|value| value.font_family(MONO).text_size(px(12.))))
             .into_any_element()
     }
 
@@ -1735,7 +1684,7 @@ impl BoardView {
                 .flex()
                 .flex_col()
                 .children(draft.lines("config")),
-            (None, None) => div().text_color(p.ink_faint).child("(unset)"),
+            (None, None) => div().text_color(p.ink_faint).child("unset"),
             (None, Some(_)) => div()
                 .text_color(if row.from == "fallback" { p.ink_dim } else { p.accent_lt })
                 .overflow_hidden()
@@ -1744,7 +1693,7 @@ impl BoardView {
         };
         // Where the value comes from, when that is not the file.
         let source = match (row.from.as_str(), &row.env) {
-            ("env", Some(env)) => Some(format!("from {env}, which overrides the file")),
+            ("env", Some(env)) => Some(format!("from {env}")),
             ("fallback", _) => Some("default".to_string()),
             _ => None,
         };
@@ -1781,7 +1730,7 @@ impl BoardView {
                         self.button(SharedString::from(format!("config-reset-{}", row.key)), "reset")
                             .px(px(6.))
                             .py(px(2.))
-                            .tooltip(crate::overlay::tip("take this setting out of the file"))
+                            .tooltip(crate::overlay::tip("back to the default"))
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 cx.stop_propagation();
                                 view.write_config(reset.clone(), None, cx);

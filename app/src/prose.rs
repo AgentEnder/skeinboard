@@ -633,22 +633,8 @@ impl BoardView {
         }
         let text = self.draft_text(reading, cx);
         let verdict = self.verdict_now();
-        let hint = if !self.draft_has_keys() {
-            "press here to give the draft the keyboard".to_string()
-        } else if reading.writing.is_some() {
-            "\u{2318}\u{21b5} keep the note  \u{00b7}  esc drops it".to_string()
-        } else if reading.editing.is_some() {
-            "\u{2318}\u{21b5} keep the edit  \u{00b7}  esc drops it".to_string()
-        } else {
-            format!(
-                "\u{2191}\u{2193} move  \u{00b7}  C note  \u{00b7}  E edit  \u{00b7}  drag over words to note on them  \u{00b7}  \u{2318}\u{21b5} {}",
-                if verdict == "approved" { "approve" } else { "ask for changes" }
-            )
-        };
-        let from = match &reading.preview.task {
-            Some(task) => format!("from the agent on {task}"),
-            None => "from an agent".to_string(),
-        };
+        let keys = self.draft_has_keys() && reading.writing.is_none() && reading.editing.is_none();
+        let from = reading.preview.task.clone();
         let close = |view: &mut Self, cx: &mut Context<Self>| {
             view.reading = None;
             cx.notify();
@@ -658,6 +644,10 @@ impl BoardView {
                 cx.stop_propagation();
                 view.answer_draft(verdict, cx);
             })
+        };
+        // The verdict the keys would send carries their label.
+        let keyed = |label: &str, answers: &str| {
+            if keys && verdict == answers { format!("{label}  \u{2318}\u{21b5}") } else { label.to_string() }
         };
         let over_details = self.detail.is_some();
         let draft = div()
@@ -678,7 +668,6 @@ impl BoardView {
             .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
             .shadow_lg()
             .on_click(|_, _, cx| cx.stop_propagation())
-            .child(crate::card::lettering("draft to read".to_string(), 13., &p))
             .child(
                 div()
                     .flex()
@@ -690,7 +679,11 @@ impl BoardView {
                             .text_color(p.ink)
                             .child(SharedString::from(reading.preview.title.clone())),
                     )
-                    .child(div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(from))),
+                    .children(
+                        from.map(|task| {
+                            div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(task))
+                        }),
+                    ),
             )
             .children(reading.preview.on_accept.as_ref().map(|what| {
                 div()
@@ -705,7 +698,6 @@ impl BoardView {
                     .child(SharedString::from(format!("Approving lets the agent {what}.")))
             }))
             .child(text)
-            .child(div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(hint)))
             .child(
                 div()
                     .flex()
@@ -727,8 +719,10 @@ impl BoardView {
                             .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
                     )
                     .child(self.button("draft-reject", "reject").on_click(answer("rejected")))
-                    .child(self.button("draft-changes", "ask for changes").on_click(answer("changes")))
-                    .child(self.gold("draft-approve", "approve").on_click(answer("approved"))),
+                    .child(
+                        self.button("draft-changes", keyed("ask for changes", "changes")).on_click(answer("changes")),
+                    )
+                    .child(self.gold("draft-approve", keyed("approve", "approved")).on_click(answer("approved"))),
             );
         if float.is_some() {
             return Some(draft.into_any_element());
@@ -857,7 +851,7 @@ impl BoardView {
                 )
                 .when(editing.is_none(), |gutter| {
                     gutter
-                        .child(tool("note", "+", "note on this, or on the words selected in it").on_click(cx.listener(
+                        .child(tool("note", "+", "note on this or the selected words (C)").on_click(cx.listener(
                             move |view, _, _, cx| {
                                 cx.stop_propagation();
                                 if let Some(reading) = view.reading_mut() {
@@ -866,7 +860,7 @@ impl BoardView {
                                 cx.notify();
                             },
                         )))
-                        .child(tool("edit", "\u{270e}", "edit this").on_click(cx.listener(move |view, _, _, cx| {
+                        .child(tool("edit", "\u{270e}", "edit (E)").on_click(cx.listener(move |view, _, _, cx| {
                             cx.stop_propagation();
                             if let Some(reading) = view.reading_mut() {
                                 reading.start_edit(at);
@@ -1005,7 +999,7 @@ impl BoardView {
             .font_family(MONO)
             .text_color(p.ink)
             .children(editing.draft.lines("draft-edit-input"));
-        self.draft_box(div().flex().flex_col().gap(px(6.)).child(text), "keep the edit  \u{2318}\u{21b5}", cx)
+        self.draft_box(div().flex().flex_col().gap(px(6.)).child(text), "save edit  \u{2318}\u{21b5}", cx)
             .into_any_element()
     }
 
@@ -1021,7 +1015,7 @@ impl BoardView {
             .child(note_head(&p, writing.lines))
             .children(writing.quote.as_deref().map(|words| quoted(&p, words)))
             .child(text);
-        self.draft_box(inside, "keep the note  \u{2318}\u{21b5}", cx).into_any_element()
+        self.draft_box(inside, "save note  \u{2318}\u{21b5}", cx).into_any_element()
     }
 
     fn note_card(&self, at: usize, note: &Note, cx: &Context<Self>) -> AnyElement {
@@ -1034,7 +1028,7 @@ impl BoardView {
             .text_color(p.ink_faint)
             .cursor_pointer()
             .hover(move |x| x.text_color(p.ink))
-            .tooltip(crate::overlay::tip("take this note back"))
+            .tooltip(crate::overlay::tip("delete note"))
             .child("\u{00d7}")
             .on_click(cx.listener(move |view, _, _, cx| {
                 cx.stop_propagation();
@@ -1046,7 +1040,7 @@ impl BoardView {
             .border_color(mix(p.mine, CLEAR, 0.5))
             .cursor_pointer()
             .hover(move |card| card.border_color(p.mine))
-            .tooltip(crate::overlay::tip("change this note"))
+            .tooltip(crate::overlay::tip("edit note"))
             .on_click(cx.listener(move |view, _, _, cx| {
                 cx.stop_propagation();
                 if let Some(reading) = view.reading_mut().filter(|reading| at < reading.notes.len()) {
@@ -1077,7 +1071,7 @@ impl BoardView {
                     .cursor_pointer()
                     .text_color(p.ink_dim)
                     .hover(move |x| x.text_color(p.ink))
-                    .child("\u{00d7} put back")
+                    .child("\u{00d7} undo")
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.revert_edit(at, cx);

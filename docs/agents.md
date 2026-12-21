@@ -24,11 +24,11 @@ The other jobs have their own buttons and menu items.
 
 | Job                        | On the card                       | In the card menu                   | In the details                |
 | -------------------------- | --------------------------------- | ---------------------------------- | ----------------------------- |
-| rebase the task's open PRs | **rebase**, and the `b` key       | **rebase it**                      | **rebase it**                 |
-| review a PR                | **review pr** or **review again** | **review its PR**                  | **review pr**                 |
+| rebase the task's open PRs | **rebase**, and the `b` key       | **rebase**                         | **rebase**                    |
+| review a PR                | **review PR** or **review again** | **review PR**                      | **review PR**                 |
 | answer waiting comments    | **address feedback**              | **address review feedback**        | **address feedback**          |
 | start a review loop        |                                   | **review and fix until it passes** |                               |
-| something you type         |                                   | **launch an agent…**               | **launch…** beside **agents** |
+| something you type         |                                   | **launch agent…**                  | **launch…** beside **agents** |
 
 The board refetches the task before it sends the waiting comments, so the brief quotes the comments on the task's Linear tickets.
 
@@ -44,49 +44,49 @@ The board also opens queued reviews and drives review loops. [Reviews](./reviews
 
 ## Tell an agent something
 
-Right-click a card and pick **launch an agent…**. A box opens for what the agent should do. Press `cmd-enter` to start it, or `esc` to cancel.
+Right-click a card and pick **launch agent…**. A box opens for what the agent should do. Press `cmd-enter` to start it, or `esc` to cancel.
 
 The agent gets what you typed, then the task's tickets, issues, PRs and notes. With nothing typed, the agent reads the task, says what it needs next and waits. This job leaves the task's status alone. Every other job sets it to `running`.
 
 The menu item changes with the state of the task's agent.
 
-| Item                       | Shown when                      | What happens                                                                                   |
-| -------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------- |
-| **launch an agent…**       | the task has no agent           | a new agent starts on what you typed                                                           |
-| **tell its agent…**        | the task's agent is alive       | the live agent is told what you typed, and no second one starts                                |
-| **tell its agent…**        | the task's agent has stopped    | the agent is resumed in its own session and told what you typed                                |
-| **hand to a fresh agent…** | the task has an agent on record | a new agent starts on what you typed, and the old one keeps its terminal                       |
-| **add another agent…**     | the task has a live agent       | a second agent of the kind you pick starts beside the live one, named for the role you give it |
+| Item               | Shown when                      | What happens                                                                                   |
+| ------------------ | ------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **launch agent…**  | the task has no agent           | a new agent starts on what you typed                                                           |
+| **message agent…** | the task's agent is alive       | the live agent is told what you typed, and no second one starts                                |
+| **message agent…** | the task's agent has stopped    | the agent is resumed in its own session and told what you typed                                |
+| **replace agent…** | the task has an agent on record | a new agent starts on what you typed, and the old one keeps its terminal                       |
+| **add agent…**     | the task has a live agent       | a second agent of the kind you pick starts beside the live one, named for the role you give it |
 
-The details have **launch…** or **tell it…** beside **agents**.
+The details have **launch…** or **message…** beside **agents**.
 
 ## Where the job goes
 
 A job goes to the task's lead agent. Skeinboard closes the task's extra agents that have stopped, and then looks at the lead before it opens anything.
 
-1. **The lead is live.** The job is sent to it as a message, so the agent that fixed CI is the one asked to rebase. An agent that is blocked is refused, because a pasted prompt would answer the question it is asking. Answer it first, or pick **hand to a fresh agent…**.
+1. **The lead is live.** The job is sent to it as a message, so the agent that fixed CI is the one asked to rebase. An agent that is blocked is refused, because a pasted prompt would answer the question it is asking. Answer it first, or pick **replace agent…**.
 2. **The lead is gone and its session is on record.** A new terminal opens on the lead's resume command, in the directory the session ran in, with the job as its first message.
 3. **Neither.** A new terminal opens and a fresh agent starts on the brief, in the lead's place.
 
 When the lead's terminal is gone and an extra agent is alive, the first live one gets the job. In practice that is an extra agent that is working or in the middle of a review. One that has stopped is closed first, and the job then reopens the lead.
 
-**hand to a fresh agent…** beside a live agent starts a fresh agent and adds it to the end of the task's list. The live agent keeps its terminal and stays the lead. The fresh one is an extra agent, so it is closed once it stops. With no agent alive, the fresh agent opens in the lead's place.
+**replace agent…** beside a live agent starts a fresh agent and adds it to the end of the task's list. The live agent keeps its terminal and stays the lead. The fresh one is an extra agent, so it is closed once it stops. With no agent alive, the fresh agent opens in the lead's place.
 
 Every job that changes code runs in the task's worktree. Skeinboard finds that worktree before any of the three cases, and makes it when the task has none. [Worktrees](./worktrees.md#how-a-task-gets-its-worktree) covers which directory it is.
 
 A review and a typed job run in the task's worktree only when one already exists, and they make none. With no worktree, the agent starts in the repo's main checkout. A review's brief then tells the agent to read the PR through `gh` as its reviewer would see it, and not to check the PR out there. [Worktrees](./worktrees.md#a-review-makes-no-worktree) covers the rule.
 
-Four cases skip the saved session and start a fresh agent. They are a review, **address review** on a PR with changes requested, **hand to a fresh agent…**, and a session whose directory no longer exists.
+Four cases skip the saved session and start a fresh agent. They are a review, **address review** on a PR with changes requested, **replace agent…**, and a session whose directory no longer exists.
 
 ## Find and focus agents
 
-| To                                     | Do this                                                                         |
-| -------------------------------------- | ------------------------------------------------------------------------------- |
-| go to one task's agent                 | press `f` on the card, its **focus** button, or **focus its agent** in the menu |
-| go to the agent that is waiting on you | click **● N blocked** in the header                                             |
-| go to the agent that most needs a look | press `cmd-j`, or click **terminals** in the footer                             |
-| see every agent of one task            | open the card's details, where each agent has a tab                             |
-| see which agents are waiting on you    | look in **your move** for the `? agent is asking` chip                          |
+| To                                     | Do this                                                                     |
+| -------------------------------------- | --------------------------------------------------------------------------- |
+| go to one task's agent                 | press `f` on the card, its **focus** button, or **focus agent** in the menu |
+| go to the agent that is waiting on you | click **● N blocked** in the header                                         |
+| go to the agent that most needs a look | press `cmd-j`, or click **terminals** in the footer                         |
+| see every agent of one task            | open the card's details, where each agent has a tab                         |
+| see which agents are waiting on you    | look in **your move** for the `? agent is asking` chip                      |
 
 A card's chip shows the state of its lead agent, and each extra agent with a terminal has one more chip. In the details, each agent has a tab named by its job and kind, with its state. The **agents** fact counts them, as in `2, in their tabs`.
 
@@ -96,7 +96,7 @@ When the agent's terminal is gone, focus fails and the board offers **resume it*
 
 ## Resume an agent
 
-A card whose agent is gone says `its agent's tab is gone` and has a **resume agent** button. The card menu has **resume its agent**, and the details have **resume** beside **agents**.
+A card whose agent is gone says `its agent's tab is gone` and has a **resume agent** button. The card menu has **resume agent**, and the details have **resume** beside **agents**.
 
 Resume reopens the task's lead agent in its saved session and sends it nothing. The agent comes back with everything it had read and waits. The task's status does not change. With no session on record, a fresh agent picks the task up with the job it last had.
 
@@ -106,7 +106,7 @@ Sending a job to a task whose agent is gone resumes the session and gives it the
 
 ## Let an agent go
 
-Pick **detach its agent** in the card menu. The task lets its lead agent go, and the agent's terminal stays open. The lead's entry keeps the session and the name for a later resume. A `running` status goes back to `pr-open` when the task has a PR and to `triaged` when it has none.
+Pick **detach agent** in the card menu. The task lets its lead agent go, and the agent's terminal stays open. The lead's entry keeps the session and the name for a later resume. A `running` status goes back to `pr-open` when the task has a PR and to `triaged` when it has none.
 
 ## Agent states
 
@@ -402,13 +402,13 @@ skbd ask-user "Which base should this go on?" --option "master: the default" --o
 
 The board plays its alert, sends a notification and shows **? 1 question** in the header. The task moves to **your move** with the reason `its agent asks`. Press the header button, or open the task's details, to see the form. It sits under the agent's terminal, and under the details on the other tab.
 
-| To                      | Do this                                                                                        |
-| ----------------------- | ---------------------------------------------------------------------------------------------- |
-| pick a choice           | press it. A question marked **pick any** takes several                                         |
-| type an answer          | click the box under the choices and type. A typed answer can stand alone or go with a choice   |
-| send                    | press **send the answer**, or `cmd-enter` in a box. Every question needs a choice or some text |
-| go back to the terminal | press `esc` in a box, or click the terminal                                                    |
-| take the question down  | press **dismiss**. The agent is told it was cancelled                                          |
+| To                      | Do this                                                                                      |
+| ----------------------- | -------------------------------------------------------------------------------------------- |
+| pick a choice           | press it. A question marked **pick any** takes several                                       |
+| type an answer          | click the box under the choices and type. A typed answer can stand alone or go with a choice |
+| send                    | press **send**, or `cmd-enter` in a box. Every question needs a choice or some text          |
+| go back to the terminal | press `esc` in a box, or click the terminal                                                  |
+| take the question down  | press **dismiss**. The agent is told it was cancelled                                        |
 
 What you picked and typed is kept while the question waits, so you can read the terminal and come back.
 
@@ -553,7 +553,7 @@ skbd spawn t-owner-repo-123 --dry-run
 | `--resume`              | reopen the task's lead agent in the session it had                                                |
 | `--dry-run`             | say what would happen and do nothing                                                              |
 
-`--force` is what **hand to a fresh agent…** does. **add another agent…** passes `--force`, `--agent` and `--role` together. `--resume` on a task whose lead agent is still live is refused. `skbd config set agent codex` changes the `agent` setting.
+`--force` is what **replace agent…** does. **add agent…** passes `--force`, `--agent` and `--role` together. `--resume` on a task whose lead agent is still live is refused. `skbd config set agent codex` changes the `agent` setting.
 
 ### Find and focus
 
@@ -591,7 +591,7 @@ Run by an agent in a terminal the board does not know, such as a plain terminal 
 - `--driver <name>` says which multiplexer when the environment does not.
 - The board never closes an adopted pane. A finished task forgets it.
 
-`skbd adopt 123 --clear` is what **detach its agent** does. `--clear --agent <n>` lets go of the agent at that place in the list, counted from 1. An extra agent is forgotten whole, session included.
+`skbd adopt 123 --clear` is what **detach agent** does. `--clear --agent <n>` lets go of the agent at that place in the list, counted from 1. An extra agent is forgotten whole, session included.
 
 ### Move agents to another multiplexer
 

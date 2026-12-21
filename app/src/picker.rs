@@ -43,18 +43,19 @@ impl BoardView {
         &self,
         id: impl Into<SharedString>,
         on: bool,
-        word: &'static str,
+        word: Option<&'static str>,
         about: Option<&'static str>,
         cx: &mut Context<Self>,
         flip: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> gpui::Div {
         let id: SharedString = id.into();
         let name = format!("btn-{id}");
-        let switch =
-            Switch::new(id).checked(on).label(word).small().on_click(cx.listener(move |view, _: &bool, _, cx| {
+        let switch = Switch::new(id).checked(on).when_some(word, |switch, word| switch.label(word)).small().on_click(
+            cx.listener(move |view, _: &bool, _, cx| {
                 view.audio.play("press");
                 flip(view, cx);
-            }));
+            }),
+        );
         div()
             .debug_selector(move || name)
             .flex()
@@ -81,7 +82,7 @@ impl BoardView {
                 .px(px(8.))
                 .py(px(4.))
                 .text_size(px(10.))
-                .tooltip(tip("pick one at random each time"))
+                .tooltip(tip("go back to a random pick"))
                 .on_click(cx.listener(move |view, _, _, cx| clear(view, cx)))
                 .into_any_element();
         }
@@ -100,30 +101,13 @@ impl BoardView {
             .tooltip(tip(pack.manifest.blurb.clone()))
             .children(pack.icon("logo").map(|path| img(path).size(px(28.)).flex_none()))
             .child(
-                div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if now { p.accent_lt } else { p.ink })
-                            .child(SharedString::from(pack.manifest.name.clone())),
-                    )
-                    .child(
-                        div()
-                            .font_family(".SystemUIFont")
-                            .text_size(px(11.))
-                            .text_color(p.ink_faint)
-                            .overflow_hidden()
-                            .line_clamp(1)
-                            .text_ellipsis()
-                            .child(SharedString::from(pack.manifest.blurb.clone())),
-                    ),
+                div().relative().flex().flex_col().flex_1().min_w(px(0.)).gap(px(2.)).child(
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if now { p.accent_lt } else { p.ink })
+                        .child(SharedString::from(pack.manifest.name.clone())),
+                ),
             )
             // Pressing the pinned pack again lets chance choose once more.
             .on_click(cx.listener(move |view, _, _, cx| {
@@ -320,9 +304,9 @@ impl BoardView {
                     .mb(px(12.))
                     .min_h(px(22.))
                     .child(lettering("themes", 13., &p))
-                    .child(self.chance("theme-clear", pinned_theme, "a different one each time", cx, |view, cx| {
-                        view.choose_theme(None, cx)
-                    })),
+                    .child(
+                        self.chance("theme-clear", pinned_theme, "random", cx, |view, cx| view.choose_theme(None, cx)),
+                    ),
             )
             .child(
                 div()
@@ -424,33 +408,29 @@ impl BoardView {
                             .child(self.switch(
                                 "backdrop-switch",
                                 self.backdrop_on,
-                                if self.backdrop_on { "shown" } else { "hidden" },
-                                Some("show the backdrop behind the board \u{2014} press v"),
+                                None,
+                                Some("show or hide the backdrop (v)"),
                                 cx,
                                 |view, cx| {
                                     view.toggle_backdrop();
                                     cx.notify();
                                 },
                             ))
-                            .child(self.chance(
-                                "backdrop-clear",
-                                pinned_backdrop,
-                                "picked at random",
-                                cx,
-                                |view, cx| view.pin_slot("backdrop", None, cx),
-                            )),
+                            .child(self.chance("backdrop-clear", pinned_backdrop, "random", cx, |view, cx| {
+                                view.pin_slot("backdrop", None, cx)
+                            })),
                     )
                     .child(div().flex().flex_wrap().gap(px(9.)).children(
                         pack.manifest.backdrops.iter().map(|backdrop| self.backdrop_tile(&pack, backdrop, tile, cx)),
                     ))
                     .child(
                         section()
-                            .child(heading("SOUND AND MUSIC"))
+                            .child(heading("SOUND"))
                             .child(self.switch(
                                 "sound-switch",
                                 !self.audio.muted(),
-                                if self.audio.muted() { "muted" } else { "on" },
-                                Some("sound effects and music \u{2014} press m"),
+                                None,
+                                Some("mute or unmute (m)"),
                                 cx,
                                 |view, cx| view.toggle_mute(cx),
                             ))
@@ -459,10 +439,10 @@ impl BoardView {
                                     .px(px(8.))
                                     .py(px(4.))
                                     .text_size(px(10.))
-                                    .tooltip(tip("a level and a switch for each sound and track"))
+                                    .tooltip(tip("set the level of each sound and track"))
                                     .on_click(cx.listener(|view, _, _, cx| view.run(Command::Mixer, cx))),
                             )
-                            .child(self.chance("music-clear", pinned_track, "picked at random", cx, |view, cx| {
+                            .child(self.chance("music-clear", pinned_track, "random", cx, |view, cx| {
                                 view.pin_slot("music", None, cx)
                             })),
                     )
@@ -479,16 +459,11 @@ impl BoardView {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .justify_between()
-                    .gap(px(12.))
+                    .justify_end()
                     .px(px(22.))
                     .py(px(12.))
                     .border_t_1()
                     .border_color(p.line)
-                    .font_family(MONO)
-                    .text_size(px(11.))
-                    .text_color(p.ink_faint)
-                    .child("nothing chosen means a random pick each load; choices are kept per theme")
                     .child(self.gold("picker-done", "done").on_click(cx.listener(|view, _, _, cx| {
                         view.picking = false;
                         cx.notify();

@@ -119,12 +119,12 @@ pub fn link_entries(link: &Linked, can_spawn: bool) -> Vec<Entry> {
             out.push(row("work it", Do::Work(link.typed.clone())));
         }
         if link.review && can_spawn {
-            out.push(row("review it", Do::Review(link.typed.clone())));
+            out.push(row("review", Do::Review(link.typed.clone())));
         }
-        out.push(row("track it as a task", Do::Track(link.typed.clone())));
+        out.push(row("track as a task", Do::Track(link.typed.clone())));
     }
     if link.typed.starts_with("http") {
-        out.push(row("open it in the browser", Do::Browse(link.typed.clone())));
+        out.push(row("open in browser", Do::Browse(link.typed.clone())));
     }
     out
 }
@@ -360,17 +360,16 @@ impl BoardView {
         });
         let more = found.len().saturating_sub(end);
         let about = match (self.spotlight_link(), open.task.as_deref().and_then(|id| self.shown_task(id))) {
-            (Some(link), _) => link,
-            (None, Some(t)) => format!("for {}  \u{b7}  {}", t.title, t.id),
-            (None, None) => "No task is selected, so these are the board's own commands.".to_string(),
+            (Some(link), _) => Some(link),
+            (None, Some(t)) => Some(format!("{}  \u{b7}  {}", t.title, t.id)),
+            (None, None) => None,
         };
-        let nothing = found.is_empty().then(|| {
-            div().px(px(10.)).text_size(px(12.)).text_color(p.ink_faint).child("Nothing matches what you typed.")
-        });
+        let nothing =
+            found.is_empty().then(|| div().px(px(10.)).text_size(px(12.)).text_color(p.ink_faint).child("no matches"));
         let prompt = open
             .text
             .is_empty()
-            .then(|| div().text_color(p.ink_faint).child("Type what to do or the name of a task, or paste a link"));
+            .then(|| div().text_color(p.ink_faint).child("search tasks and commands, or paste a link"));
         Some(
             div()
                 .id("spotlight-box")
@@ -404,18 +403,18 @@ impl BoardView {
                         .child(div().w(px(7.)).h(px(16.)).mr(px(6.)).bg(p.accent_lt))
                         .children(prompt),
                 )
-                .child(div().truncate().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(about)))
+                .children(about.map(|about| {
+                    div().truncate().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(about))
+                }))
                 // The list keeps its height, so the box does not jump as the matches change.
                 .child(div().flex().flex_col().h(px(26. * SHOWN as f32)).children(rows).children(nothing))
-                .child(
+                .children((more > 0).then(|| {
                     div()
-                        .flex()
+                        .px(px(10.))
                         .text_size(px(11.))
                         .text_color(p.ink_faint)
-                        .child("\u{21b5} run  \u{b7}  \u{2191}\u{2193} move  \u{b7}  esc close")
-                        .child(div().flex_1())
-                        .children((more > 0).then(|| SharedString::from(format!("{more} more")))),
-                )
+                        .child(SharedString::from(format!("{more} more")))
+                }))
                 .into_any_element(),
         )
     }
@@ -514,13 +513,13 @@ mod tests {
         assert_eq!(held.last().unwrap().run, Do::Browse("https://github.com/o/r/issues/7".into()));
 
         let issue = link_entries(&link("https://github.com/o/r/issues/7", true, false, vec![]), true);
-        assert_eq!(labels(&issue), ["work it", "track it as a task", "open it in the browser"]);
+        assert_eq!(labels(&issue), ["work it", "track as a task", "open in browser"]);
         let pr = link_entries(&link("https://github.com/o/r/pull/7", false, true, vec![]), true);
-        assert_eq!(labels(&pr), ["review it", "track it as a task", "open it in the browser"]);
+        assert_eq!(labels(&pr), ["review", "track as a task", "open in browser"]);
         // A bare number on GitHub may be either, and an id is no link to open.
         let bare = link_entries(&link("o/r#7", true, true, vec![]), true);
-        assert_eq!(labels(&bare), ["work it", "review it", "track it as a task"]);
+        assert_eq!(labels(&bare), ["work it", "review", "track as a task"]);
         // With agents off, a task can still be made.
-        assert_eq!(labels(&link_entries(&link("o/r#7", true, true, vec![]), false)), ["track it as a task"]);
+        assert_eq!(labels(&link_entries(&link("o/r#7", true, true, vec![]), false)), ["track as a task"]);
     }
 }

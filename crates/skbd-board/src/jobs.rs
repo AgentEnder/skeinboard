@@ -994,18 +994,18 @@ pub fn note_ci_fix(front: &mut Front, at: &str) {
 /// The briefs a repo can add its own instructions to, each with when it is
 /// sent. `all` is every one of them.
 pub const PROMPT_BRIEFS: &[(&str, &str)] = &[
-    ("all", "every brief below"),
-    ("work", "\"work it\" on an issue, a ticket or a PR that needs a look"),
+    ("all", "added to every brief"),
+    ("work", "\"work it\" and \"look at it\""),
     ("ci", "\"fix CI\""),
     ("rebase", "a rebase"),
-    ("restack", "the PR under a stacked one has new commits"),
-    ("address", "review feedback from a provider is to be answered"),
+    ("restack", "new commits on the PR below"),
+    ("address", "review feedback"),
     ("review", "any review"),
-    ("review-mine", "a review of your PR, which in a review loop is the agent's own work"),
-    ("review-theirs", "a review of anybody else's PR"),
-    ("fix", "a review loop sends the agent to fix what a review found"),
-    ("start", "a new task is started from the board, with no issue or ticket behind it"),
-    ("ask", "you typed what to tell the agent"),
+    ("review-mine", "a review of your PR"),
+    ("review-theirs", "a review of someone else's PR"),
+    ("fix", "fixes a review loop asked for"),
+    ("start", "a new task"),
+    ("ask", "a message you typed"),
 ];
 
 /// The names in [`PROMPT_BRIEFS`], in its order.

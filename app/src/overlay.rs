@@ -70,31 +70,31 @@ pub const KEYS: [(&str, &str); 28] = [
     ("j k", "move down / up the column"),
     ("h l", "move between columns"),
     ("1 \u{2013} 6", "jump to a column"),
-    ("enter", "open the PR, or the issue if there is none"),
-    ("w", "work it \u{2014} opens a tab, or queues it"),
-    ("b", "rebase it"),
-    ("f", "focus its agent: its terminal tab here, or its multiplexer"),
-    ("\u{2318}J", "open the terminal of the agent that most needs a look"),
-    ("\u{2318}K", "the command palette: the task's actions, the board's commands and tasks by name"),
+    ("enter", "open the PR or issue"),
+    ("w", "work it"),
+    ("b", "rebase"),
+    ("f", "focus agent"),
+    ("\u{2318}J", "go to the agent that most needs you"),
+    ("\u{2318}K", "command palette"),
     ("c", "copy the task id"),
-    ("right-click", "a card's menu: open, refetch, work, rebase, mark"),
-    ("/", "search the cards by text; esc clears"),
-    ("F", "open the filter menu: organizations, repositories, teams and more"),
-    ("a", "only tasks with a PR you authored"),
-    ("g", "scan every provider now"),
+    ("right-click", "card menu"),
+    ("/", "search"),
+    ("F", "filter"),
+    ("a", "only my PRs"),
+    ("g", "scan now"),
     ("r", "reload from disk"),
-    ("d", "show what is done"),
-    ("t", "another game"),
-    ("m", "sound and music on / off"),
-    ("i", "the inbox: every task as a thread, or back to the board"),
+    ("d", "show done tasks"),
+    ("t", "switch theme"),
+    ("m", "mute / unmute"),
+    ("i", "inbox / board"),
     ("v", "backdrop on / off"),
-    ("o", "order: smart, last update, last commit, priority"),
-    ("s", "draft a Slack message asking for review"),
-    ("R", "review a pull request: paste its link"),
-    ("n", "start a new task with no issue or ticket behind it"),
-    ("?", "this"),
-    ("esc", "close whatever is open, a terminal tab too"),
-    ("\u{21e7}esc", "send escape to the program in a terminal"),
+    ("o", "change sort order"),
+    ("s", "ask for review on Slack"),
+    ("R", "review PRs"),
+    ("n", "new task"),
+    ("?", "keyboard shortcuts"),
+    ("esc", "close"),
+    ("\u{21e7}esc", "send esc to the terminal"),
 ];
 
 impl BoardView {
@@ -272,9 +272,8 @@ impl BoardView {
             Action::StopLoop => {
                 self.act("review loop stopped", cx, move || cli::run(|ops| edit::review_loop(ops, &owned, false)))
             }
-            Action::DismissFeedback => {
-                self.act("feedback set aside", cx, move || cli::run(|ops| view::dismiss_feedback(ops, Some(&owned))))
-            }
+            Action::DismissFeedback => self
+                .act("dismissed the feedback", cx, move || cli::run(|ops| view::dismiss_feedback(ops, Some(&owned)))),
             Action::Hold(true) => {
                 self.act("held until their branch moves", cx, move || cli::run(|ops| edit::hold(ops, &owned, None)))
             }
@@ -369,7 +368,7 @@ impl BoardView {
         }
         Some(
             self.button("ask-review", format!("ask for review {count}"))
-                .tooltip(tip("draft a Slack message for the PRs in review \u{2014} press s"))
+                .tooltip(tip("draft a Slack message (s)"))
                 .on_click(cx.listener(|view, _, _, cx| view.open_composer(cx)))
                 .into_any_element(),
         )
@@ -447,86 +446,71 @@ impl BoardView {
                 .text_size(px(12.))
                 .child(div().text_color(p.ink_faint).child("link to"))
                 .child(div().flex_1().children(address))
-                .child(div().text_color(p.ink_faint).child("enter links \u{b7} empty unlinks \u{b7} esc cancels"))
+                .child(div().text_color(p.ink_faint).child("\u{21b5} link  \u{b7}  esc cancel"))
         });
         Some(
             div()
-                        .id("slack-box")
+                .id("slack-box")
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .w(px(680.))
+                .p(px(20.))
+                .rounded(px(p.radius + 4.))
+                .border_1()
+                .border_color(p.line)
+                .bg(p.panel)
+                .shadow_lg()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(crate::card::lettering("ask for review", 15., &p))
+                .child(div().id("picks").flex().flex_col().max_h(px(170.)).overflow_y_scrollbar().children(picks))
+                .child(
+                    div()
+                        .id("draft")
                         .flex()
                         .flex_col()
-                        .gap(px(10.))
-                        .w(px(680.))
-                        .p(px(20.))
-                        .rounded(px(p.radius + 4.))
+                        .gap(px(3.))
+                        .min_h(px(150.))
+                        .max_h(px(420.))
+                        .p(px(12.))
+                        .rounded(px(7.))
                         .border_1()
-                        .border_color(p.line)
-                        .bg(p.panel)
-                        .shadow_lg()
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(crate::card::lettering("ask for review", 15., &p))
-                        .child(div().text_size(px(12.)).text_color(p.ink_dim).child(format!(
-                            "{} of {} PR{} in review picked. Click one to put it in or take it out. Edit freely; the links paste into Slack as links. \u{2318}K links the selection, \u{2318}+click opens a link.",
-                            composer.picked(),
-                            composer.picks.len(),
-                            if composer.picks.len() == 1 { "" } else { "s" }
-                        )))
+                        .border_color(p.accent)
+                        .bg(alpha(BLACK, 0.35))
+                        .overflow_y_scroll()
+                        .children(lines),
+                )
+                .children(linking)
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
                         .child(
-                            div()
-                                .id("picks")
-                                .flex()
-                                .flex_col()
-                                .max_h(px(170.))
-                                .overflow_y_scrollbar()
-                                .children(picks),
-                        )
-                        .child(
-                            div()
-                                .id("draft")
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .min_h(px(150.))
-                                .max_h(px(420.))
-                                .p(px(12.))
-                                .rounded(px(7.))
-                                .border_1()
-                                .border_color(p.accent)
-                                .bg(alpha(BLACK, 0.35))
-                                .overflow_y_scroll()
-                                .children(lines),
-                        )
-                        .children(linking)
-                        .child(
-                            div()
-                                .flex()
-                                .gap(px(8.))
-                                .child(
-                                    self.button("draft-reset", "reset")
-                                        .tooltip(tip("rebuild the picks and the draft from the board"))
-                                        .on_click(cx.listener(|view, _, _, cx| {
-                                            view.composing = None;
-                                            view.open_composer(cx);
-                                        })),
-                                )
-                                .child(
-                                    self.button("draft-link", "link")
-                                        .tooltip(tip("link the selected text \u{2014} \u{2318}K"))
-                                        .on_click(cx.listener(|view, _, _, cx| {
-                                            view.start_link(cx);
-                                            cx.notify();
-                                        })),
-                                )
-                                .child(div().flex_1())
-                                .child(self.button("draft-close", "close").on_click(cx.listener(|view, _, _, cx| {
+                            self.button("draft-reset", "reset")
+                                .tooltip(tip("discard your changes to the picks and the draft"))
+                                .on_click(cx.listener(|view, _, _, cx| {
                                     view.composing = None;
-                                    cx.notify();
-                                })))
-                                .child(
-                                    self.gold("draft-copy", "copy  \u{2318}\u{21b5}")
-                                        .tooltip(tip("copy \u{2014} \u{2318}\u{21b5}"))
-                                        .on_click(cx.listener(|view, _, _, cx| view.copy_draft(cx))),
-                                ),
+                                    view.open_composer(cx);
+                                })),
                         )
+                        .child(
+                            self.button("draft-link", "link  \u{2318}K")
+                                .tooltip(tip("link the selected text"))
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.start_link(cx);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(div().flex_1())
+                        .child(self.button("draft-close", "close").on_click(cx.listener(|view, _, _, cx| {
+                            view.composing = None;
+                            cx.notify();
+                        })))
+                        .child(
+                            self.gold("draft-copy", "copy  \u{2318}\u{21b5}")
+                                .on_click(cx.listener(|view, _, _, cx| view.copy_draft(cx))),
+                        ),
+                )
                 .into_any_element(),
         )
     }
@@ -663,9 +647,6 @@ impl BoardView {
         use gpui::component::WindowExt as _;
 
         let p = self.palette;
-        let manifest = self.pack.as_ref().map(|pack| &pack.manifest);
-        let name = manifest.map_or("skbd board".to_string(), |m| m.name.clone());
-        let blurb = manifest.map(|m| m.blurb.clone()).unwrap_or_default();
         let can_spawn = self.can_spawn;
         let board = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, _, _| {
@@ -689,31 +670,35 @@ impl BoardView {
                         close(&key, cx);
                     }
                 })
-                        .child(crate::card::lettering(name.clone(), 13., &p))
-                        .child(div().mt(px(4.)).mb(px(16.)).text_size(px(12.)).italic().text_color(p.ink_faint).child(SharedString::from(blurb.clone())))
-                        .child(div().flex().flex_col().gap(px(8.)).children(KEYS.iter().map(|(key, what)| {
-                            div()
-                                .flex()
-                                .items_baseline()
-                                .gap(px(14.))
-                                .child(div().flex().flex_none().w(px(84.)).child(
-                                    gpui::component::kbd::Kbd::label(*key).font_family(MONO).text_size(px(11.)).text_color(p.accent),
-                                ))
-                                .child(div().text_size(px(12.)).text_color(p.ink_dim).child(*what))
-                        })))
-                        // With agents off the work keys behave differently, so the sheet says so.
-                        .when(!can_spawn, |sheet| {
-                            sheet.child(
-                                div()
-                                    .mt(px(16.))
-                                    .pt(px(14.))
-                                    .border_t_1()
-                                    .border_color(p.line)
-                                    .text_size(px(12.))
-                                    .text_color(p.ink_faint)
-                                    .child("Agents are off, so w and b queue the task instead of opening a tab. Drain the queue with `skbd take`."),
-                            )
-                        });
+                .child(div().mb(px(16.)).child(crate::card::lettering("keyboard shortcuts".to_string(), 13., &p)))
+                .child(div().flex().flex_col().gap(px(6.)).children(KEYS.iter().map(|(key, what)| {
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(14.))
+                        .child(
+                            div().flex().flex_none().w(px(84.)).child(
+                                gpui::component::kbd::Kbd::label(*key)
+                                    .font_family(MONO)
+                                    .text_size(px(11.))
+                                    .text_color(p.accent),
+                            ),
+                        )
+                        .child(div().text_size(px(12.)).text_color(p.ink_dim).child(*what))
+                })))
+                // With agents off the work keys behave differently, so the sheet says so.
+                .when(!can_spawn, |sheet| {
+                    sheet.child(
+                        div()
+                            .mt(px(16.))
+                            .pt(px(14.))
+                            .border_t_1()
+                            .border_color(p.line)
+                            .text_size(px(12.))
+                            .text_color(p.ink_faint)
+                            .child("Agents are off, so w and b queue the task for `skbd take`."),
+                    )
+                });
             dialog
                 .close_button(false)
                 .w(px(520.))

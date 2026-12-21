@@ -178,7 +178,7 @@ A PR row ends with two markers.
 | `✓ review passed`, `✕ changes needed` | the last review verdict. Its note is the tooltip. It dims and adds `pushed since` when the PR has a newer commit                                                                                                              |
 | `review loop next`                    | a review loop is set, and no review has started because the agent is still on the work. The chip is dim until the first review is sent                                                                                        |
 | `reviewing 2/5`                       | review 2 of up to 5 is running. `fixing review 2/5` means the agent is fixing what that review found. The chip reads `codex reviewing 1/5` while the second reviewer has the PR. The verdict chip is hidden while a loop runs |
-| `✕ review gave no verdict`            | the reviewer stopped without a verdict, so the loop is not moving. The task is in **your move**. Pick **review it again** or **stop its review loop** from the card's menu                                                    |
+| `✕ review gave no verdict`            | the reviewer stopped without a verdict, so the loop is not moving. The task is in **your move**. Pick **review again** or **stop review loop** from the card's menu                                                           |
 | `✕ review could not finish`           | the agent reviewing the PR reported that it failed, so there is no verdict and any review loop has stopped. The chip's tooltip gives the agent's reason. `✕ agent failed` is the same for any other job                       |
 | `⧖ review queued 2/4`                 | a review the board owes the task is second of four waiting for one of the three review places. The tooltip gives the count. It reads `review starting` or `fix starting` once the step is being sent                          |
 | the branch name                       | the branch recorded on the task                                                                                                                                                                                               |
@@ -199,17 +199,17 @@ A card carries only the buttons that apply to it.
 | **resume agent**                                            | its agent's tab is gone                                                                                                                         | reopens the agent in the session it had                         |
 | **rebase**                                                  | an open PR conflicts or is behind                                                                                                               | sends a rebase to an agent                                      |
 | **address feedback**                                        | comments arrived after the last push                                                                                                            | sends the comments to an agent                                  |
-| **review pr**, **review again**                             | somebody else's PR is open                                                                                                                      | starts a review of it                                           |
+| **review PR**, **review again**                             | somebody else's PR is open                                                                                                                      | starts a review of it                                           |
 | **cancel review**                                           | a review is queued                                                                                                                              | takes it out of the queue                                       |
 | **mark ready**                                              | a draft of yours is open                                                                                                                        | marks it ready for review on GitHub                             |
-| **approve ci**                                              | workflow runs are held                                                                                                                          | approves the runs on the PR's head commit                       |
+| **approve CI**                                              | workflow runs are held                                                                                                                          | approves the runs on the PR's head commit                       |
 | **merge**                                                   | a PR is ready to merge                                                                                                                          | squash-merges it                                                |
 | **close issue**                                             | the task is not reproducible and its issue is open                                                                                              | shows a comment to edit, then closes the issue                  |
 | **✕ failed**                                                | the last action on the task failed                                                                                                              | opens the details, with the error at the top                    |
 
 While an action runs, its button shows a spinner and takes no presses. It shows a tick when the action works.
 
-**mark ready** and **approve ci** write to GitHub, so they take two presses. The first press turns the button into **confirm?**. A second press within six seconds runs it, and `esc` disarms it.
+**mark ready** and **approve CI** write to GitHub, so they take two presses. The first press turns the button into **confirm?**. A second press within six seconds runs it, and `esc` disarms it.
 
 A failure stays on the task until you dismiss it or act on the task again. It is also written to `board.log` in the store.
 
@@ -223,15 +223,15 @@ A task with no agent opens its details as a compact box. A task with an agent op
 
 Each action sits beside what it acts on.
 
-| Row                      | Actions                                                                                                                |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| task                     | **copy** the id                                                                                                        |
-| status                   | a pill. Press it to lay out **done**, **dismissed** and **triaged**, then press one to set it                          |
-| agents                   | a count, such as `1, in its tab`, `2, in their tabs` or `none`. **focus**, **resume**, and **launch…** or **tell it…** |
-| waiting on               | **hand to the community**, or **take it back**                                                                         |
-| a linked ref             | opens its page. **copy link**, and on a PR **mark ready** or **approve CI** when they apply                            |
-| SAID SINCE THE LAST PUSH | each waiting comment, with **address feedback** and **not review feedback**                                            |
-| the foot                 | **refetch**, **rebase it**, **review pr** and the task's job button                                                    |
+| Row          | Actions                                                                                       |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| task         | **copy** the id                                                                               |
+| status       | a pill. Press it to lay out **done**, **dismissed** and **triaged**, then press one to set it |
+| agents       | a count, such as `1` or `none`. **focus**, **resume**, and **launch…** or **message…**        |
+| waiting on   | **hand to the community**, or **take back**                                                   |
+| a linked ref | opens its page. **copy link**, and on a PR **mark ready** or **approve CI** when they apply   |
+| FEEDBACK     | each waiting comment, with **address feedback** and **dismiss feedback**                      |
+| the foot     | **refetch**, **rebase**, **review PR** and the task's job button                              |
 
 `esc` closes the details. Any other key closes them and then acts on the task, so a click followed by `w` still works it. A press outside the details closes them too.
 
@@ -256,7 +256,7 @@ A right click on an agent's tab opens a menu for that agent, and so does the **�
 | **open in herdr**         | brings an agent in another multiplexer to the front there                 |
 | **resume in builtin**     | reopens a gone agent in its session, in the multiplexer picked on its tab |
 | **detach from this task** | takes the agent off the task and leaves its terminal open                 |
-| **add another agent…**    | opens the form that starts one more agent on the task                     |
+| **add agent…**            | opens the form that starts one more agent on the task                     |
 
 **+ new agent** under the tabs opens the same form. Pick the kind of agent, give it a role, and say what it should do.
 
@@ -272,7 +272,7 @@ On a terminal tab, every key typed without `cmd` goes to the terminal's program,
 
 The keys that change tabs work on the details tab too, and stepping past the last tab wraps round to the first. **hide** at the end of the column closes the details. The wheel scrolls back through 10,000 lines. A terminal whose program ended keeps its last screen, and its tab shows **✕** to forget it.
 
-`f` on a card, the card's **focus** button and the menu's **focus its agent** open the details on the tab of the agent that needs you, when that agent is in a built-in terminal. An agent in another multiplexer comes to the front there. `cmd-j` and the **terminals** chip in the footer open the built-in terminal that most needs a look on the whole board. Both pick an asking agent first, then an idle one, then a working one. The chip counts the terminals and the agents that are asking.
+`f` on a card, the card's **focus** button and the menu's **focus agent** open the details on the tab of the agent that needs you, when that agent is in a built-in terminal. An agent in another multiplexer comes to the front there. `cmd-j` and the **terminals** chip in the footer open the built-in terminal that most needs a look on the whole board. Both pick an asking agent first, then an idle one, then a working one. The chip counts the terminals and the agents that are asking.
 
 ## The card menu
 
@@ -287,22 +287,22 @@ Right-click a card for its menu. Arrow keys and `enter` work inside it. An item 
 | approve CI on `#N`                          | workflow runs are held                                        | approves the held runs, after a second press on the card                                                          |
 | details                                     | always                                                        | opens the details                                                                                                 |
 | refetch                                     | always                                                        | brings this one task up to date from every provider                                                               |
-| focus its agent                             | its agent is alive                                            | goes to the agent that needs you                                                                                  |
-| resume its agent                            | its agent is gone                                             | reopens the agent in the session it had                                                                           |
+| focus agent                                 | its agent is alive                                            | goes to the agent that needs you                                                                                  |
+| resume agent                                | its agent is gone                                             | reopens the agent in the session it had                                                                           |
 | work it, fix CI, address review, look at it | the card is in **to start**, **your move** or **with others** | starts the job the label names, or sends it to the live agent                                                     |
-| launch an agent…, tell its agent…           | agents can be opened                                          | asks what to say, then starts an agent on it or tells the task's agent                                            |
-| hand to a fresh agent…                      | the task has an agent                                         | asks what to say, then starts a new agent and leaves the old one running                                          |
-| add another agent…                          | the task has a live agent                                     | asks which agent to start, what it is for and what to say, then starts it in a tab of its own beside the live one |
-| detach its agent                            | the task has an agent                                         | the task lets its agent go, and the agent's terminal stays open                                                   |
-| rebase it                                   | an open PR whose branch takes a push                          | sends a rebase to an agent                                                                                        |
-| review its PR, review its PR again          | any open PR, yours included                                   | starts a review of the PR                                                                                         |
+| launch agent…, message agent…               | agents can be opened                                          | asks what to say, then starts an agent on it or tells the task's agent                                            |
+| replace agent…                              | the task has an agent                                         | asks what to say, then starts a new agent and leaves the old one running                                          |
+| add agent…                                  | the task has a live agent                                     | asks which agent to start, what it is for and what to say, then starts it in a tab of its own beside the live one |
+| detach agent                                | the task has an agent                                         | the task lets its agent go, and the agent's terminal stays open                                                   |
+| rebase                                      | an open PR whose branch takes a push                          | sends a rebase to an agent                                                                                        |
+| review PR, review PR again                  | any open PR, yours included                                   | starts a review of the PR                                                                                         |
 | review and fix until it passes              | the task has an open PR you can push to                       | starts a review loop                                                                                              |
-| review it again                             | a review loop's reviewer stopped without a verdict            | starts the loop again from its first review                                                                       |
-| stop its review loop                        | a review loop is on                                           | stops the loop                                                                                                    |
+| review again                                | a review loop's reviewer stopped without a verdict            | starts the loop again from its first review                                                                       |
+| stop review loop                            | a review loop is on                                           | stops the loop                                                                                                    |
 | address review feedback                     | comments are waiting                                          | sends the waiting comments to an agent                                                                            |
-| not review feedback                         | comments are waiting                                          | sets the waiting comments aside                                                                                   |
-| waiting on the community                    | the card is in **your move**, **in review** or **to start**   | holds the task                                                                                                    |
-| take it back                                | the task is held                                              | releases the hold                                                                                                 |
+| dismiss feedback                            | comments are waiting                                          | sets the waiting comments aside                                                                                   |
+| hand to the community                       | the card is in **your move**, **in review** or **to start**   | holds the task                                                                                                    |
+| take back                                   | the task is held                                              | releases the hold                                                                                                 |
 | rename…                                     | always                                                        | edits the task's name, in the header when its details are open. Emptied, it takes its issue's or PR's title again |
 | copy task id, copy link                     | always, and when a ref has a link                             | copies to the clipboard                                                                                           |
 | mark done, mark dismissed, mark triaged     | the task does not already have that status                    | sets the status. A finished task you put back stays in **your move** until you finish it again                    |
@@ -320,8 +320,8 @@ Press `?` for this list in the app.
 | `1` to `6` | jump to a column                                      |
 | `enter`    | open the PR, or the issue when there is none          |
 | `w`        | work it                                               |
-| `b`        | rebase it                                             |
-| `f`        | focus its agent                                       |
+| `b`        | rebase                                                |
+| `f`        | focus agent                                           |
 | `cmd-j`    | open the terminal of the agent that most needs a look |
 | `cmd-k`    | open the command palette                              |
 | `c`        | copy the task id                                      |
@@ -424,7 +424,7 @@ Between the messages, a quiet line marks each thing that happened to the task. E
 
 While a task's agent is at work, its row in the list has a spinner, and the thread says what the agent is on under its messages, as in `✻ Claude is running Bash`. The words are `is thinking`, `is typing`, `is running <tool>`, `is waiting on a command` and `is waiting on background work`, which is an agent whose own turn has ended while its subagents run. The last is for an agent that ended its turn with a background command still out, which otherwise reads as idle. A task with several agents at work has a line for each, with its job, as in `◎ Codex (review) is running shell`. The inbox reads this from the end of the agent's session every two seconds, for Claude and for Codex.
 
-While review comments wait on a task, the thread has two buttons under its messages. A button you press shows dots until its work is sent, and once an agent has the feedback the buttons give way to a line that says so. **address feedback** starts an agent on what the reviewers said, and **not review feedback** sets the comments aside. Both do what the same items in the task's menu do.
+While review comments wait on a task, the thread has two buttons under its messages. A button you press shows dots until its work is sent, and once an agent has the feedback the buttons give way to a line that says so. **address feedback** starts an agent on what the reviewers said, and **dismiss feedback** sets the comments aside. Both do what the same items in the task's menu do.
 
 While you scroll the list or a thread, a handle on its right edge shows where you are in it, and it fades out when you stop. Scrolling past either end pulls the list or the thread a little way, and it goes back when you let go. The board's columns do the same.
 
@@ -445,7 +445,7 @@ Opening a thread counts its messages as read. What you have read is kept between
 
 ## The header
 
-The header has the **+ new task** and **review a pr** buttons, the search box, the **filter** button, the order button, **scan** and **?**. The **scan** button's tooltip says when the last sweep ran and what it read.
+The header has the **+ new task** and **review PRs** buttons, the search box, the **filter** button, the order button, **scan** and **?**. The **scan** button's tooltip says when the last sweep ran and what it read.
 
 While an agent waits on an answer from you, the header shows **? 1 question**. [Agents](./agents.md#an-agent-asks-you-a-question) covers the form it opens.
 

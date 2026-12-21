@@ -39,7 +39,7 @@ A job that finds no checkout of its repo fails and says so. The failure has a **
 
 ### The checkout picker
 
-The picker is a path box with a list under it, headed `where is owner/repo?`. It opens on any checkout of the repo that Skeinboard found by itself, so the usual answer is one press of return.
+The picker is a path box with a list under it, headed `checkout of owner/repo`. It opens on any checkout of the repo that Skeinboard found by itself, so the usual answer is one press of return.
 
 - A path that ends in `/` lists that directory. Text after the last `/` narrows the list.
 - A checkout whose remote is the repo comes first. A checkout with the repo's name and another remote comes next, then other checkouts, then plain directories.

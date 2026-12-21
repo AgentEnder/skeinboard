@@ -192,15 +192,10 @@ impl BoardView {
             .text_size(px(12.))
             .text_color(if heard { p.ink } else { p.ink_faint })
             .child(
-                self.switch(
-                    format!("mix-on-{}", strip.id),
-                    channel.on,
-                    if channel.on { "on" } else { "off" },
-                    None,
-                    cx,
-                    move |view, cx| view.set_channel(&key, Channel { on: !channel.on, ..channel }, cx),
-                )
-                .w(px(64.)),
+                self.switch(format!("mix-on-{}", strip.id), channel.on, None, None, cx, move |view, cx| {
+                    view.set_channel(&key, Channel { on: !channel.on, ..channel }, cx)
+                })
+                .flex_none(),
             )
             .child(
                 div()
@@ -225,7 +220,7 @@ impl BoardView {
                     .px(px(7.))
                     .py(px(3.))
                     .text_size(px(9.))
-                    .tooltip(tip("play it at this level"))
+                    .tooltip(tip("play at this level"))
                     .on_click(cx.listener(move |view, _, _, _| view.audio.play(&name)))
             }))
             .child(self.level_bar(&strip))
@@ -351,8 +346,8 @@ impl BoardView {
                         self.switch(
                             "mixer-sound",
                             !muted,
-                            if muted { "muted" } else { "on" },
-                            Some("sound effects and music \u{2014} press m"),
+                            Some("sound"),
+                            Some("mute or unmute (m)"),
                             cx,
                             |view, cx| view.toggle_mute(cx),
                         )
@@ -368,9 +363,8 @@ impl BoardView {
                     .min_h(px(0.))
                     .gap(px(4.))
                     .px(px(20.))
-                    .pb(px(14.))
+                    .py(px(14.))
                     .overflow_y_scrollbar()
-                    .child(heading("MASTER"))
                     .children(rows(
                         vec![
                             master("master-sfx", MASTER_SFX, "all effects"),
@@ -379,10 +373,10 @@ impl BoardView {
                         cx,
                     ))
                     .child(heading("EFFECTS"))
-                    .when(effects.is_empty(), |body| body.child(none("this theme has no sound effects")))
+                    .when(effects.is_empty(), |body| body.child(none("none in this theme")))
                     .children(rows(effects, cx))
                     .child(heading("MUSIC"))
-                    .when(tracks.is_empty(), |body| body.child(none("this theme has no music")))
+                    .when(tracks.is_empty(), |body| body.child(none("none in this theme")))
                     .children(rows(tracks, cx)),
             )
             .child(
@@ -390,16 +384,11 @@ impl BoardView {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .justify_between()
-                    .gap(px(12.))
+                    .justify_end()
                     .px(px(20.))
                     .py(px(12.))
                     .border_t_1()
                     .border_color(p.line)
-                    .font_family(MONO)
-                    .text_size(px(11.))
-                    .text_color(p.ink_faint)
-                    .child("effects are kept by name across themes; music is kept per track")
                     .child(
                         self.gold("mixer-done", "done").on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
                     ),

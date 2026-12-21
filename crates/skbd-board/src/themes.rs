@@ -244,20 +244,11 @@ pub fn validate(manifest: &Value, dir: Option<&Path>) -> Vec<String> {
     if let Some(ready) = get(icons, "ready") {
         asset(&mut problems, dir, "icons.ready", Some(ready), IMAGE);
     }
-    let hints = field("hints");
-    if get(hints, "ready").is_some_and(|hint| !hint.is_string()) {
-        problems.push("hints.ready must be text".to_string());
-    }
     for (lane, rel) in entries(field("laneSfx")) {
         if !OPTIONAL_LANES.contains(&lane.as_str()) {
             problems.push(format!("laneSfx.{lane} is not a column"));
         } else {
             asset(&mut problems, dir, &format!("laneSfx.{lane}"), Some(&rel), AUDIO);
-        }
-    }
-    for lane in LANES {
-        if !get(hints, lane).is_some_and(Value::is_string) {
-            problems.push(format!("hints.{lane} is required"));
         }
     }
     for (lane, motion) in entries(field("motion")) {
@@ -582,7 +573,7 @@ mod tests {
         assert_eq!(validate(&json!("skein"), None), ["theme.json is not an object"]);
         let empty = validate(&json!({}), None);
         assert_eq!(empty[0], "schema must be 1, got undefined");
-        assert!(empty.contains(&"hints.todo is required".to_string()));
+        assert!(empty.contains(&"icons.todo is required".to_string()));
     }
 
     #[test]

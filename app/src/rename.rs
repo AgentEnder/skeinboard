@@ -80,11 +80,7 @@ impl BoardView {
     pub fn rename_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (id, draft) = self.renaming.as_ref().filter(|_| !self.renaming_inline())?;
         let p = self.palette;
-        let note = if draft.text().trim().is_empty() {
-            "empty, it takes the title of its issue or PR again"
-        } else {
-            "a scan keeps the name you give it"
-        };
+        let note = draft.text().trim().is_empty().then_some("resets to the title of its issue or PR");
         Some(
             div()
                 .id("rename-box")
@@ -115,7 +111,7 @@ impl BoardView {
                         .text_size(px(12.))
                         .children(draft.lines("rename")),
                 )
-                .child(div().text_size(px(12.)).text_color(p.ink_faint).child(note))
+                .children(note.map(|note| div().text_size(px(12.)).text_color(p.ink_faint).child(note)))
                 .child(
                     div()
                         .flex()

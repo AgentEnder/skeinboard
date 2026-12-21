@@ -135,7 +135,7 @@ Skeinboard reads GitHub and Linear. It writes to GitHub in four ways, each from 
 | Action                                     | On the card                                                        |
 | ------------------------------------------ | ------------------------------------------------------------------ |
 | mark your draft PR ready for review        | **mark ready**, then **confirm?**                                  |
-| approve workflow runs held on another's PR | **approve ci**, then **confirm?**                                  |
+| approve workflow runs held on another's PR | **approve CI**, then **confirm?**                                  |
 | squash-merge an approved, green, clean PR  | **merge**                                                          |
 | close the issue of a not-reproducible task | **close issue**, which shows the comment to edit before it is sent |
 

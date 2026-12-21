@@ -224,9 +224,9 @@ impl BoardView {
             let path = row.path.clone();
             let remote = row.remote.clone().unwrap_or_default();
             let (mark, tone, note) = match row.kind {
-                Kind::Match => ("\u{25cf}", p.accent_lt, format!("a checkout of {remote}")),
+                Kind::Match => ("\u{25cf}", p.accent_lt, remote),
                 Kind::Namesake if remote.is_empty() => ("\u{25cb}", p.ink, "same name, no remote".to_string()),
-                Kind::Namesake => ("\u{25cb}", p.ink, format!("same name, but a checkout of {remote}")),
+                Kind::Namesake => ("\u{25cb}", p.ink, format!("same name, remote is {remote}")),
                 Kind::Checkout => ("\u{25cb}", p.ink_dim, remote),
                 Kind::Dir => (" ", p.ink_dim, String::new()),
             };
@@ -267,9 +267,9 @@ impl BoardView {
         let more = picker.rows.len().saturating_sub(first + shown.len());
         let hint = match picker.selected() {
             _ if picker.busy => "Saving\u{2026}".to_string(),
-            None => "Nothing here matches. Keep typing, or delete back to a folder that exists.".to_string(),
-            Some(row) if row.is_checkout() => "\u{21b5} use this checkout  \u{00b7}  \u{21e5} look inside  \u{00b7}  \u{2191}\u{2193} move".to_string(),
-            Some(_) => "\u{21b5} or \u{21e5} open the folder  \u{00b7}  \u{2191}\u{2193} move  \u{00b7}  \u{2325}\u{232b} up a folder".to_string(),
+            None => "no matching folder".to_string(),
+            Some(row) if row.is_checkout() => "\u{21b5} use  \u{00b7}  \u{21e5} open".to_string(),
+            Some(_) => "\u{21b5} open  \u{00b7}  \u{2325}\u{232b} up a folder".to_string(),
         };
         let close = |view: &mut Self, cx: &mut Context<Self>| {
             if !view.choosing.as_ref().is_some_and(|picker| picker.busy) {
@@ -293,7 +293,7 @@ impl BoardView {
                 .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
                 .shadow_lg()
                 .on_click(|_, _, cx| cx.stop_propagation())
-                .child(crate::card::lettering(format!("where is {}?", picker.slug), 13., &p))
+                .child(crate::card::lettering(format!("checkout of {}", picker.slug), 13., &p))
                 .child(
                     div()
                         .debug_selector(|| "checkout-input".to_string())

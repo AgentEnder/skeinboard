@@ -40,13 +40,6 @@
     "active": "spin",
     "mine": "pulse"
   },
-  "hints": {
-    "todo": "not started",
-    "active": "in progress",
-    "mine": "waiting on you",
-    "review": "with a reviewer",
-    "community": "with someone else"
-  },
   "layout": {
     "selection": "outline",
     "density": "compact"

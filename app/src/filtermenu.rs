@@ -317,7 +317,7 @@ impl BoardView {
         let button = self
             .button("filters", format!("{} \u{25be}", self.filter_label()))
             .when(self.filters_narrowed(), |b| b.text_color(p.accent_lt).border_color(mix(p.accent, BLACK, 0.3)))
-            .tooltip(crate::overlay::tip("filter by organization, repository, team and more \u{2014} press F"))
+            .tooltip(crate::overlay::tip("filter (F)"))
             .on_click(cx.listener(|view, _, _, cx| view.run(crate::menubar::Command::Filters, cx)));
         div().relative().child(button).child(
             gpui::canvas(
@@ -375,7 +375,7 @@ impl BoardView {
         match row {
             Row::Mine { count } => line("facet-mine".into())
                 .child(check(self.filters.own_prs))
-                .child(label("only tasks with a PR of mine", self.filters.own_prs))
+                .child(label("my PRs", self.filters.own_prs))
                 .child(tally(*count))
                 .into_any_element(),
             Row::Head(section) => {
@@ -420,6 +420,7 @@ impl BoardView {
                 let name = facet.name(value);
                 let shown = if under.is_some() { name.split_once('/').map_or(name, |(_, repo)| repo) } else { name };
                 line(format!("facet-{}-{name}", facet.key()))
+                    .tooltip(crate::overlay::tip("\u{2325} click for only this"))
                     .when(under.is_some(), |row| row.pl(px(28.)))
                     .when(*under == Some(true), |row| row.opacity(0.4))
                     .child(check(on))
@@ -515,13 +516,7 @@ impl BoardView {
                     .children(rows)
                     .vertical_scrollbar(&self.filter_scroll),
             )
-            .when(bare, |menu| menu.child(hint("nothing on the board to filter by yet")))
-            .child(
-                hint("click turns one on or off \u{b7} \u{2325} click shows only that one")
-                    .mt(px(4.))
-                    .border_t_1()
-                    .border_color(p.line),
-            );
+            .when(bare, |menu| menu.child(hint("nothing to filter yet")));
         let close = |view: &mut Self, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Self>| {
             view.filter_menu = false;
             cx.notify();

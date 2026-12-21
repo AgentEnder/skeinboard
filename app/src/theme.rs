@@ -20,7 +20,6 @@ pub struct Manifest {
     pub name: String,
     pub blurb: String,
     pub tokens: HashMap<String, String>,
-    pub hints: HashMap<String, String>,
     /// A pack's own names for the columns, where it gives any.
     pub headings: HashMap<String, String>,
     pub icons: HashMap<String, String>,

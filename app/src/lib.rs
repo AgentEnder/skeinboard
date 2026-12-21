@@ -1613,7 +1613,7 @@ impl BoardView {
             div()
                 .id("shells-chip")
                 .debug_selector(|| "shells-chip".to_string())
-                .tooltip(overlay::tip("show the terminals no task owns"))
+                .tooltip(overlay::tip("terminals with no task"))
                 .px(px(8.))
                 .py(px(3.))
                 .rounded(px(6.))
@@ -2031,23 +2031,7 @@ impl BoardView {
                     .gap(px(9.))
                     .h_full()
                     .children(self.icon("logo", 18.))
-                    .child(card::lettering("skein", 15., p))
-                    // The store is watched for as long as the app runs.
-                    .child(
-                        div()
-                            .id("live")
-                            .size(px(7.))
-                            .rounded(px(4.))
-                            .bg(p.good)
-                            .shadow(vec![gpui::BoxShadow {
-                                inset: false,
-                                color: mix(p.good, CLEAR, 0.8).into(),
-                                offset: gpui::point(px(0.), px(0.)),
-                                blur_radius: px(7.),
-                                spread_radius: px(0.),
-                            }])
-                            .tooltip(overlay::tip("watching the store for changes")),
-                    ),
+                    .child(card::lettering("skein", 15., p)),
             )
             // The per-column counts repeat the column headers, so they are the
             // first thing to go when the window is narrow.
@@ -2096,12 +2080,12 @@ impl BoardView {
             .children(self.review_button(cx))
             .child(
                 self.button("new-task", "+ new task")
-                    .tooltip(overlay::tip("start an agent on work with no issue or ticket behind it \u{2014} press n"))
+                    .tooltip(overlay::tip("press n"))
                     .on_click(cx.listener(|view, _, _, cx| view.open_new_task(cx))),
             )
             .child(
-                self.button("review-pr", "review a pr")
-                    .tooltip(overlay::tip("paste a PR link and review it in a tab of its own \u{2014} press R"))
+                self.button("review-pr", "review PRs")
+                    .tooltip(overlay::tip("press R"))
                     .on_click(cx.listener(|view, _, _, cx| view.open_review(cx))),
             )
             .children(self.error.clone().map(|e| div().text_size(px(11.)).font_family(MONO).text_color(p.bad).child(e)))
@@ -2109,7 +2093,6 @@ impl BoardView {
                 div()
                     .id("filter")
                     .debug_selector(|| "filter".to_string())
-                    .tooltip(overlay::tip("search the cards by text \u{2014} press /, esc clears"))
                     .w(px(200.))
                     .px(px(10.))
                     .py(px(6.))
@@ -2130,19 +2113,17 @@ impl BoardView {
                     })),
             )
             .child(self.filter_button(cx))
-            .child(
-                self.button("sort", self.filters.sort.label())
-                    .tooltip(overlay::tip("how columns are ordered \u{2014} press o"))
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.next_sort();
-                        cx.notify();
-                    })),
-            )
+            .child(self.button("sort", self.filters.sort.label()).tooltip(overlay::tip("sort order (o)")).on_click(
+                cx.listener(|view, _, _, cx| {
+                    view.next_sort();
+                    cx.notify();
+                }),
+            ))
             .children(self.scan_trouble())
             .child(
                 self.gold("scan", "scan")
                     .debug_selector(|| "scan".to_string())
-                    .tooltip(overlay::tip(format!("{} \u{2014} press g to scan now", self.last_scan())))
+                    .tooltip(overlay::tip(format!("{} (g)", self.last_scan())))
                     .flex()
                     .items_center()
                     .gap(px(5.))
@@ -2157,7 +2138,7 @@ impl BoardView {
             })))
             .child(
                 self.key("close", "\u{2715}", p.bad)
-                    .tooltip(overlay::tip("close the board"))
+                    .tooltip(overlay::tip("close"))
                     .on_click(|_, window, _| window.remove_window()),
             )
     }
@@ -2187,9 +2168,7 @@ impl BoardView {
             self.button("notices-off", "\u{1f515} notifications are off")
                 .debug_selector(|| "notices-off".to_string())
                 .text_color(p.mine)
-                .tooltip(overlay::tip(
-                    "macOS does not let Skeinboard notify. Press to open its Notifications settings.",
-                ))
+                .tooltip(overlay::tip("macOS is blocking them; open its Notifications settings"))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.audio.play("press");
                     cx.open_url(notice::SETTINGS);
@@ -2395,9 +2374,9 @@ impl BoardView {
                     .id("agents-in")
                     .debug_selector(|| "agents-in".to_string())
                     .tooltip(overlay::tip(if self.can_spawn {
-                        "where new agents run \u{2014} click for the next multiplexer"
+                        "where new agents run; click to change"
                     } else {
-                        "this multiplexer is not reachable \u{2014} click for the next one"
+                        "not reachable; click to change"
                     }))
                     .px(px(8.))
                     .py(px(3.))
@@ -2424,7 +2403,7 @@ impl BoardView {
                 div()
                     .id("terminals-chip")
                     .debug_selector(|| "terminals-chip".to_string())
-                    .tooltip(overlay::tip("open the terminal of the agent that most needs a look (\u{2318}J)"))
+                    .tooltip(overlay::tip("go to the agent that most needs you (\u{2318}J)"))
                     .px(px(8.))
                     .py(px(3.))
                     .rounded(px(6.))
@@ -2496,7 +2475,7 @@ impl BoardView {
             cx.stop_propagation();
             if cancel {
                 let id = id.clone();
-                view.act("took it back", cx, move || cli::run(|ops| edit::clear_request(ops, &id)));
+                view.act("cancelled the request", cx, move || cli::run(|ops| edit::clear_request(ops, &id)));
             } else {
                 view.spawn_agent(&id, action, cx);
             }
@@ -2533,7 +2512,7 @@ impl BoardView {
                 small("failed", "\u{2715} failed")
                     .text_color(p.bad)
                     .border_color(mix(p.bad, CLEAR, 0.5))
-                    .tooltip(overlay::tip("the last action on this task failed \u{2014} open it to read why"))
+                    .tooltip(overlay::tip("open to see why"))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.open_detail(&id, cx);
@@ -2545,7 +2524,7 @@ impl BoardView {
             let id = t.id.clone();
             out.push(
                 small("focus", "focus")
-                    .tooltip(overlay::tip("bring its tab to front"))
+                    .tooltip(overlay::tip("focus agent (f)"))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.focus_agent(&id, cx);
@@ -2557,10 +2536,7 @@ impl BoardView {
             let (id, issue) = (t.id.clone(), open.label.clone());
             out.push(
                 small("close", "close issue")
-                    .tooltip(overlay::tip(format!(
-                        "comment on {} and close it \u{2014} shows the comment first",
-                        open.label
-                    )))
+                    .tooltip(overlay::tip(open.label.clone()))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.ask_close(&id, &issue, cx);
@@ -2572,10 +2548,7 @@ impl BoardView {
             let (id, pr) = (t.id.clone(), ready.label.clone());
             out.push(
                 small("merge", "merge")
-                    .tooltip(overlay::tip(format!(
-                        "squash and merge {}, with its title and body as the commit",
-                        ready.label
-                    )))
+                    .tooltip(overlay::tip(format!("squash and merge {}", ready.label)))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.merge(&id, &pr, cx);
@@ -2589,10 +2562,7 @@ impl BoardView {
             let action = self.asked(&id, "ready").unwrap_or(menu::Action::AskReady(draft.label.clone()));
             out.push(
                 small("ready", "mark ready")
-                    .tooltip(overlay::tip(format!(
-                        "mark {} ready for review, which notifies its reviewers \u{2014} takes a second press",
-                        draft.label
-                    )))
+                    .tooltip(overlay::tip(format!("mark {} ready and notify its reviewers", draft.label)))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.ask(&id, action.clone(), cx);
@@ -2604,11 +2574,10 @@ impl BoardView {
             let id = t.id.clone();
             out.push(
                 small("unqueue", "cancel review")
-                    .tooltip(overlay::tip("take this review out of the queue"))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         let id = id.clone();
-                        view.act("took it out of the queue", cx, move || cli::run(|ops| edit::clear_request(ops, &id)));
+                        view.act("cancelled the review", cx, move || cli::run(|ops| edit::clear_request(ops, &id)));
                     }))
                     .into_any_element(),
             );
@@ -2617,12 +2586,8 @@ impl BoardView {
             let id = t.id.clone();
             let action = self.asked(&id, "approve").unwrap_or(menu::Action::AskApprove(held.label.clone()));
             out.push(
-                small("approve", "approve ci")
-                    .tooltip(overlay::tip(
-                        format!(
-                            "approve the workflow runs held on {}, which lets its author's code run in CI \u{2014} takes a second press",
-                            held.label
-                        )))
+                small("approve", "approve CI")
+                    .tooltip(overlay::tip(format!("let the author's code on {} run in CI", held.label)))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.ask(&id, action.clone(), cx);
@@ -2633,7 +2598,7 @@ impl BoardView {
         if menu::resumable(t) && self.can_spawn {
             out.push(
                 small("resume", "resume agent")
-                    .tooltip(overlay::tip("its tab is gone \u{2014} open a new one in the Claude session it had"))
+                    .tooltip(overlay::tip("its tab is gone; reopen its session"))
                     .on_click(self.job_click(t, "resume", cx))
                     .into_any_element(),
             );
@@ -2641,10 +2606,10 @@ impl BoardView {
         if t.prs.iter().any(derive::is_stale) && t.status.as_deref() != Some("running") {
             let label = if !self.can_spawn && queued == Some("rebase") { "cancel" } else { "rebase" };
             let about = match (self.can_spawn, live) {
-                (false, _) => "queue a rebase for the drainer",
-                (true, true) => "tell the agent in its tab to rebase it",
-                (true, false) if menu::resumable(t) => "resume its agent and have it rebase it",
-                (true, false) => "open a tab and rebase it",
+                (false, _) => "queue for an agent",
+                (true, true) => "send to the agent",
+                (true, false) if menu::resumable(t) => "resume agent",
+                (true, false) => "start an agent",
             };
             out.push(
                 small("rebase", label)
@@ -2658,24 +2623,19 @@ impl BoardView {
             let label = if !self.can_spawn && queued == Some("address") { "cancel" } else { "address feedback" };
             out.push(
                 small("address", label)
-                    .tooltip(overlay::tip(
-                        if menu::resumable(t) {
-                            "resume its agent on the comments that arrived after the last push; the task's details show them"
-                        } else {
-                            "start an agent on the comments that arrived after the last push; the task's details show them"
-                        }))
+                    .tooltip(overlay::tip(if menu::resumable(t) { "resume agent" } else { "start agent" }))
                     .on_click(self.job_click(t, "address", cx))
                     .into_any_element(),
             );
         }
         if menu::reviewable(t) && queued != Some("review") {
             let about = match (self.can_spawn, t.review.is_some()) {
-                (false, _) => "queue a review of its PR",
-                (true, false) => "start an agent reviewing its PR; the verdict lands on this card",
-                (true, true) => "review its PR again; the new verdict replaces this one",
+                (false, _) => "queue for an agent",
+                (true, false) => "start an agent",
+                (true, true) => "replaces this verdict",
             };
             out.push(
-                small("review", if t.review.is_some() { "review again" } else { "review pr" })
+                small("review", if t.review.is_some() { "review again" } else { "review PR" })
                     .tooltip(overlay::tip(about))
                     .on_click(self.job_click(t, "review", cx))
                     .into_any_element(),
@@ -2684,10 +2644,10 @@ impl BoardView {
         if (lane == "todo" || lane == "mine") && menu::offers_job(t) {
             let label = if !self.can_spawn && queued == Some("work") { "cancel" } else { menu::job_label(&t.job) };
             let about = match (self.can_spawn, live) {
-                (false, _) => "queue this for an agent",
-                (true, true) => "send this to the agent in its tab",
-                (true, false) if menu::resumable(t) && t.job != "review" => "resume its agent and send it this",
-                (true, false) => "open a tab for this",
+                (false, _) => "queue for an agent",
+                (true, true) => "send to the agent",
+                (true, false) if menu::resumable(t) && t.job != "review" => "resume agent",
+                (true, false) => "start an agent",
             };
             out.push(
                 small("work", label)
@@ -2704,7 +2664,6 @@ impl BoardView {
         let p = &self.palette;
         let count = self.visible.get(lane).map_or(0, Vec::len);
         let color = p.lane(lane);
-        let hint = self.pack.as_ref().and_then(|p| p.manifest.hints.get(lane).cloned()).unwrap_or_default();
         let motion = self.pack.as_ref().and_then(|p| p.manifest.motion.get(lane).cloned());
         let icon = self.icon(lane, 30.).map(|icon| moving(icon, motion.as_deref(), self.started.elapsed()));
         let cards = gpui::AnyView::from(self.lanes[lane].clone()).cached(gpui::StyleRefinement::default().size_full());
@@ -2751,7 +2710,7 @@ impl BoardView {
                     .items_center()
                     .gap(px(8.))
                     .px(px(12.))
-                    .py(px(9.))
+                    .h(px(52.))
                     .border_b_1()
                     .border_color(p.bg)
                     .rounded_tl(px(p.radius + 1.))
@@ -2762,25 +2721,7 @@ impl BoardView {
                         linear_color_stop(alpha(WHITE, 0.), 1.),
                     ))
                     .children(icon)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .gap(px(3.))
-                            .child(card::lettering(self.heading(lane), 13., p))
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .line_height(px(13.))
-                                    .text_color(p.ink_faint)
-                                    .overflow_hidden()
-                                    .line_clamp(1)
-                                    .text_ellipsis()
-                                    .child(SharedString::from(hint)),
-                            ),
-                    )
+                    .child(div().flex_1().min_w(px(0.)).child(card::lettering(self.heading(lane), 13., p)))
                     .child(
                         gpui::component::tag::Tag::new()
                             .block()

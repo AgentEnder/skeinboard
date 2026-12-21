@@ -442,7 +442,7 @@ fn agent_pip(h: &Herdr, p: &Palette) -> impl IntoElement {
     let label = match state {
         "blocked" => format!("{what} is blocked"),
         "working" => format!("{what} is working"),
-        "idle" => format!("{what} went quiet \u{2014} look at it, its tab cannot tell done from asking"),
+        "idle" => format!("{what} is idle; it may be done or waiting on you"),
         _ => format!("{what}'s pane is gone"),
     };
     let pip = chip(p).id("pip").flex().items_center().gap(px(5.)).tooltip(tip(label));

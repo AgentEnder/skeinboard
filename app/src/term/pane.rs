@@ -232,7 +232,7 @@ impl Render for Pane {
                 .items_center()
                 .justify_center()
                 .text_color(p.ink_dim)
-                .child("no terminal is open here. An agent's terminal is a tab in its task's details.")
+                .child("no terminal open")
         });
 
         div()

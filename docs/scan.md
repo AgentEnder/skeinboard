@@ -156,12 +156,12 @@ A comment waits on a task when all of these hold:
 
 A review counts as a comment. Your own comments never count, and neither do a bot's conversation comments. A bot's review does count.
 
-The task's details list the waiting comments under **SAID SINCE THE LAST PUSH**. Two actions sit with them, and both are in the card menu too.
+The task's details list the waiting comments under **FEEDBACK**. Two actions sit with them, and both are in the card menu too.
 
-| Action                  | What it does                                                      |
-| ----------------------- | ----------------------------------------------------------------- |
-| **address feedback**    | sends the comments to an agent                                    |
-| **not review feedback** | sets the comments aside. A comment that arrives later waits again |
+| Action               | What it does                                                      |
+| -------------------- | ----------------------------------------------------------------- |
+| **address feedback** | sends the comments to an agent                                    |
+| **dismiss feedback** | sets the comments aside. A comment that arrives later waits again |
 
 To ignore an author for good, add the login to `feedback.ignore` in the **Sweeps** section of the settings window. The value is a JSON list, such as `["ci-bot", "deploy-preview"]`.
 
@@ -169,7 +169,7 @@ To ignore an author for good, add the login to `feedback.ignore` in the **Sweeps
 
 GitHub holds the Actions runs on a first-time contributor's PR until a maintainer approves them. The held runs are left out of the PR's status, so the PR can look green on the strength of the checks that did run. The sweep asks about every open PR that is somebody else's and records `ci: approval` on a held one. The PR's row on the card then reads `▶ approve ci`.
 
-Press **approve ci** on the card, then **confirm?** within six seconds. A task with more than one held PR has one **approve CI on `#N`** item for each in the card menu.
+Press **approve CI** on the card, then **confirm?** within six seconds. A task with more than one held PR has one **approve CI on `#N`** item for each in the card menu.
 
 > [!WARNING]
 > Approving lets the author's workflow code run in your repo. Skeinboard approves only the runs on the commit GitHub reports as the PR's head at that moment.

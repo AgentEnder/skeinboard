@@ -1132,7 +1132,7 @@ fn a_link_in_the_command_palette_finds_its_task_or_makes_one(cx: &mut TestAppCon
     paste("https://github.com/o/r/pull/9\n", cx);
     let found = rows(&view, cx);
     assert_eq!(found[0], "open reviewed issue");
-    assert!(found.contains(&"refetch".to_string()) && !found.contains(&"track it as a task".to_string()));
+    assert!(found.contains(&"refetch".to_string()) && !found.contains(&"track as a task".to_string()));
     cx.simulate_keystrokes("enter");
     view.read_with(cx, |v, _| assert_eq!(v.detail.as_deref(), Some("t-o-r-4")));
     cx.simulate_keystrokes("escape");
@@ -1145,7 +1145,7 @@ fn a_link_in_the_command_palette_finds_its_task_or_makes_one(cx: &mut TestAppCon
     // A link that nothing holds offers to make its task. Agents are off here, so there is no "work it".
     paste("https://github.com/o/r/issues/77", cx);
     let found = rows(&view, cx);
-    assert_eq!(found, ["track it as a task", "open it in the browser"]);
+    assert_eq!(found, ["track as a task", "open in browser"]);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     view.read_with(cx, |v, _| {

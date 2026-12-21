@@ -129,13 +129,10 @@ impl BoardView {
             ))
         });
         let note = match (new.busy, new.repos.len(), self.can_spawn) {
-            (true, _, _) => "Making the task and its worktrees\u{2026}".to_string(),
-            (_, 0, true) => "With no repo picked the agent gets no worktree and starts in your home folder.".into(),
-            (_, n, true) => format!(
-                "The agent gets a worktree on one new branch in {}, cut from the default branch. The first line is the task's title.",
-                if n == 1 { "that repo".to_string() } else { format!("each of those {n} repos") }
-            ),
-            (_, _, false) => "Agents are off, so this makes the task and its worktrees and starts nothing.".into(),
+            (true, _, _) => Some("Creating\u{2026}"),
+            (_, _, false) => Some("Agents are off, so none will start."),
+            (_, 0, true) => Some("With no repo picked, the agent starts in your home folder."),
+            _ => None,
         };
         let close = |view: &mut Self, cx: &mut Context<Self>| {
             if !view.creating.as_ref().is_some_and(|new| new.busy) {
@@ -162,12 +159,6 @@ impl BoardView {
                 .child(crate::card::lettering("new task".to_string(), 13., &p))
                 .child(
                     div()
-                        .text_size(px(12.))
-                        .text_color(p.ink_dim)
-                        .child("For work with no issue or ticket behind it. Say what the agent should do."),
-                )
-                .child(
-                    div()
                         .id("new-task-text")
                         .debug_selector(|| "new-task-input".to_string())
                         .px(px(10.))
@@ -186,15 +177,15 @@ impl BoardView {
                         .overflow_y_scroll()
                         .children(lines),
                 )
-                .child(
+                .children((!self.board.repos.is_empty()).then(|| {
                     div()
                         .flex()
                         .flex_col()
                         .gap(px(6.))
-                        .child(div().text_size(px(11.)).text_color(p.ink_faint).child("worktrees in"))
-                        .child(div().flex().flex_wrap().gap(px(6.)).children(repos)),
-                )
-                .child(div().text_size(px(12.)).text_color(p.ink_faint).child(SharedString::from(note)))
+                        .child(div().text_size(px(11.)).text_color(p.ink_faint).child("repos"))
+                        .child(div().flex().flex_wrap().gap(px(6.)).children(repos))
+                }))
+                .children(note.map(|note| div().text_size(px(12.)).text_color(p.ink_faint).child(note)))
                 .children(
                     new.error.as_ref().map(|error| {
                         div().text_size(px(12.)).text_color(p.bad).child(SharedString::from(error.clone()))

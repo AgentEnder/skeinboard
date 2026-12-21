@@ -19,11 +19,11 @@ pub fn heading(lane: &str) -> &'static str {
 
 pub fn empty_text(lane: &str) -> &'static str {
     match lane {
-        "todo" => "all collected",
+        "todo" => "nothing to start",
         "active" => "nothing running",
         "mine" => "nothing needs you",
-        "review" => "no PRs out for review",
-        "community" => "nobody else is on anything",
+        "review" => "nothing in review",
+        "community" => "nothing handed off",
         "ready" => "nothing ready",
         _ => "",
     }
@@ -180,7 +180,7 @@ impl Loop {
         let round = self.round.max(1);
         match self.last.as_deref() {
             _ if self.lost => "The reviewer stopped without a verdict, so the loop is not moving. \
-                               Pick \"review it again\" or \"stop its review loop\" from the card's menu."
+                               Pick \"review again\" or \"stop review loop\" from the card's menu."
                 .to_string(),
             Some("work") => {
                 format!(

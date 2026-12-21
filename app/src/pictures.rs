@@ -179,9 +179,23 @@ pub fn draw(args: &[String]) {
             }),
         ),
         (
-            "settings",
+            "rename",
             Box::new(|v, cx| {
                 v.creating = None;
+                v.open_rename("t-o-r-1", cx);
+            }),
+        ),
+        (
+            "palette",
+            Box::new(|v, cx| {
+                v.renaming = None;
+                v.run(crate::menubar::Command::Palette, cx);
+            }),
+        ),
+        (
+            "settings",
+            Box::new(|v, cx| {
+                v.spotlight = None;
                 v.open_config(cx);
             }),
         ),

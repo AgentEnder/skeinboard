@@ -128,7 +128,7 @@ impl BoardView {
                     .mr(px(1.))
                     .bg(p.accent)
             };
-            let role = if adding.role.is_empty() { "a role, such as review".to_string() } else { adding.role.clone() };
+            let role = if adding.role.is_empty() { "role".to_string() } else { adding.role.clone() };
             div().flex().items_center().gap(px(8.)).children(chips.collect::<Vec<_>>()).child(
                 div()
                     .id("add-agent-role")
@@ -158,18 +158,17 @@ impl BoardView {
                     })),
             )
         });
-        let note = if adding.is_some() {
-            "A second agent starts in a tab of its own beside the one already there, with this and what the task holds. \u{21e5} moves between the role and the words, and \u{2190} \u{2192} pick the agent."
+        // What a press does to the agents already on the task.
+        let about = if adding.is_some() {
+            "start a second agent beside the one already there"
         } else if self.fresh {
-            "A new agent starts with this and what the task holds. The old agent keeps its tab but is no longer tied to the card."
+            "start a new agent; the old one keeps its tab but leaves the task"
         } else if live {
-            "This task's agent is still there, so it is told this instead of a second one starting."
+            "send this to the running agent"
         } else if gone {
-            "This task's agent has stopped, so it is resumed in its own session and told this."
-        } else if draft.text().trim().is_empty() {
-            "With nothing typed, the agent reads the task, says what it needs next, and waits."
+            "resume the agent's session and send this"
         } else {
-            "The agent gets this, then the task's tickets, issues, PRs and notes. Its tab is tied to the card."
+            "start an agent with this and the task's brief"
         };
         Some(
             div()
@@ -188,13 +187,13 @@ impl BoardView {
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(crate::card::lettering(
                     if adding.is_some() {
-                        "add another agent"
+                        "add agent"
                     } else if self.fresh {
-                        "hand to a fresh agent"
+                        "replace agent"
                     } else if live || gone {
-                        "tell its agent"
+                        "message agent"
                     } else {
-                        "launch an agent"
+                        "launch agent"
                     }
                     .to_string(),
                     13.,
@@ -239,7 +238,6 @@ impl BoardView {
                         .overflow_y_scroll()
                         .children(lines),
                 )
-                .child(div().text_size(px(12.)).text_color(p.ink_faint).child(note))
                 .child(
                     div()
                         .flex()
@@ -253,8 +251,9 @@ impl BoardView {
                         .child(
                             self.gold(
                                 "launch-go",
-                                if live || gone { "tell it  \u{2318}\u{21b5}" } else { "launch  \u{2318}\u{21b5}" },
+                                if live || gone { "send  \u{2318}\u{21b5}" } else { "launch  \u{2318}\u{21b5}" },
                             )
+                            .tooltip(crate::overlay::tip(about))
                             .on_click(cx.listener(|view, _, _, cx| view.start_launch(cx))),
                         ),
                 )

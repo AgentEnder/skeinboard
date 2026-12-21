@@ -11,7 +11,7 @@ A setting with an environment variable takes its value from the variable when th
 | Setting | Kind | Default | Environment | What it is |
 | --- | --- | --- | --- | --- |
 | `feedback.ignore` | json | `[]` |  | Logins whose comments and reviews never count as review feedback, such as a CI bot |
-| `ui.rescan` | duration | `5m` |  | How often the open board sweeps, such as 5m or 90s; "off" for never |
+| `ui.rescan` | duration | `5m` |  | How often the open board sweeps, such as 5m; "off" for never. Takes effect at the next launch |
 | `ui.scan` | boolean | `true` |  | Whether the board sweeps once as it opens |
 
 ## Repositories
@@ -28,12 +28,12 @@ A setting with an environment variable takes its value from the variable when th
 | --- | --- | --- | --- | --- |
 | `mux` | text | unset | `SKBD_MUX` | Where new agents open: builtin, herdr, tmux, orca or a driver of yours |
 | `agent` | text | `claude` | `SKBD_AGENT` | The agent new work is given to: claude or codex |
-| `agents.idleClose` | duration | `2h` | `SKBD_IDLE_CLOSE` | How long an agent the board opened may sit idle before its tab is closed, such as 2h or 45m; "off" for never |
+| `agents.idleClose` | duration | `2h` | `SKBD_IDLE_CLOSE` | How long an agent may sit idle before its tab is closed, such as 2h; "off" for never |
 | `prompts` | json | `{}` |  | Your own instructions added to the briefs agents get, by owner/repo (or "*") and then by job; `skbd prompt` edits it |
-| `work.reviewRounds` | number | `5` |  | How many reviews one reviewer gives a PR in a review loop, with a fix after each, before the loop stops and asks you; the count starts again when another agent takes the review over; 0 for no loop |
-| `work.fixCi` | text | `on` |  | Whether the board starts "fix CI" by itself when a PR of yours has failing checks, once for each commit: on or off |
-| `work.restack` | text | `on` |  | Whether the board tells the tasks stacked on a task to restack when its agent finishes having pushed: on or off |
-| `work.secondReviewer` | text | `auto` |  | Who reviews once more after a review loop passes: auto for the other installed agent (codex after claude), an agent's name, or off |
+| `work.reviewRounds` | number | `5` |  | How many times a review loop reviews and fixes a PR before it asks you; 0 for no loop |
+| `work.fixCi` | text | `on` |  | Start "fix CI" when a PR of yours has failing checks: on or off |
+| `work.restack` | text | `on` |  | Restack the tasks above a task when its agent pushes: on or off |
+| `work.secondReviewer` | text | `auto` |  | Who reviews again after a review loop passes: auto for the other installed agent, an agent's name, or off |
 | `herdr.bin` | text | `herdr` | `SKBD_HERDR_BIN` | The herdr program |
 | `herdr.space` | text | `skeinboard` | `SKBD_HERDR_SPACE` | The herdr workspace agents open in |
 | `tmux.bin` | text | `tmux` | `SKBD_TMUX_BIN` | The tmux program |
@@ -44,7 +44,7 @@ A setting with an environment variable takes its value from the variable when th
 
 | Setting | Kind | Default | Environment | What it is |
 | --- | --- | --- | --- | --- |
-| `store` | path | `~/.skeinboard` | `SKBD_STORE` | Where tasks, notes, the log and theme packs are kept |
+| `store` | path | `~/.skeinboard` | `SKBD_STORE` | Where tasks, notes, the log and theme packs are kept. Takes effect at the next launch |
 | `themesDir` | path | unset | `SKBD_THEMES_DIR` | Your theme packs |
 
 ## Plugins

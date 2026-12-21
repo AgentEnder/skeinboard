@@ -6,14 +6,14 @@ The review loop repeats that for a PR of your own. The board reviews the PR, sen
 
 ## Review somebody's pull request
 
-Press `R`, or the **review a pr** button in the header. **Board > Review a Pull Request…** opens the same box.
+Press `R`, or the **review PRs** button in the header. **Board > Review a Pull Request…** opens the same box.
 
 1. Paste one GitHub PR link per line. An `owner/repo#N` ref works too. The box starts with any PR links on the clipboard.
 2. Press `cmd-enter`, or **review**, to queue them. `esc` cancels.
 
 For each link the board finds the task that holds the PR, or makes one, and queues a review on it. A task you finished or dismissed comes back to the board. A task made from a bare link reads its PR from GitHub first, so the card has a title, an author and a CI state from the start.
 
-A card that already holds somebody else's open PR has a **review pr** button, which starts the review straight away. The card shows `⧖ review queued 2/4` while a review waits its turn, with its place among the reviews waiting, and **cancel review** takes it out of the queue.
+A card that already holds somebody else's open PR has a **review PR** button, which starts the review straight away. The card shows `⧖ review queued 2/4` while a review waits its turn, with its place among the reviews waiting, and **cancel review** takes it out of the queue.
 
 A review makes no worktree. The agent starts in the task's worktree when the task already has one, and in the repo's main checkout when it has none. [Worktrees](./worktrees.md#a-review-makes-no-worktree) covers the rule.
 
@@ -35,7 +35,7 @@ You can add your own instructions to this brief for one repo or all of them. See
 
 ## Review your own pull request
 
-Any open PR can be reviewed, yours included. Right-click the card and pick **review its PR**, or press **review pr** at the foot of the task's details. Both start the same review. The card itself shows a **review pr** button only when the task holds somebody else's open PR.
+Any open PR can be reviewed, yours included. Right-click the card and pick **review PR**, or press **review PR** at the foot of the task's details. Both start the same review. The card itself shows a **review PR** button only when the task holds somebody else's open PR.
 
 When the task's agent is still alive in its terminal, the review brief is sent to that agent. A task whose agent is gone gets a fresh agent, because a review is meant to be a fresh read.
 
@@ -89,9 +89,9 @@ The menu item is offered for a task that is `pr-open` or `triaged` and has an op
 
 A `passed` verdict ends the loop. So does a `changes-needed` in the last round, and the card then goes to **your move** and says the review found changes needed.
 
-The card's chip says which step the loop is on. It reads `review loop next`, drawn dim, until the first review is sent. After that it reads `reviewing 2/5` while a review runs and `fixing review 2/5` while the agent fixes what that review found. A reviewer can stop without giving a verdict, for example when its program exits early. The loop cannot go on from there, so the chip turns to `✕ review gave no verdict` and the task moves to **your move**. Right-click the card and pick **review it again** to start the loop over, or stop the loop.
+The card's chip says which step the loop is on. It reads `review loop next`, drawn dim, until the first review is sent. After that it reads `reviewing 2/5` while a review runs and `fixing review 2/5` while the agent fixes what that review found. A reviewer can stop without giving a verdict, for example when its program exits early. The loop cannot go on from there, so the chip turns to `✕ review gave no verdict` and the task moves to **your move**. Right-click the card and pick **review again** to start the loop over, or stop the loop.
 
-To stop a loop, right-click the card and pick **stop its review loop**. Stopping a loop leaves the agent and the PR as they are.
+To stop a loop, right-click the card and pick **stop review loop**. Stopping a loop leaves the agent and the PR as they are.
 
 Three more rules apply inside a loop:
 
@@ -131,7 +131,7 @@ Skeinboard squash-merges the PR. The commit message is the PR's title with its n
 
 ## Feedback from human reviewers
 
-Comments that arrive on your PR after its last push are tracked apart from verdicts. The card gains an **address feedback** button, and the task's details list the comments under **SAID SINCE THE LAST PUSH** with **address feedback** and **not review feedback**. The sweep collects them, so the details are in [The sweep](./scan.md#review-feedback).
+Comments that arrive on your PR after its last push are tracked apart from verdicts. The card gains an **address feedback** button, and the task's details list the comments under **FEEDBACK** with **address feedback** and **dismiss feedback**. The sweep collects them, so the details are in [The sweep](./scan.md#review-feedback).
 
 ## Ask for review in Slack
 

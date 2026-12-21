@@ -104,7 +104,7 @@ A terminal that no longer exists is the usual cause. Orca hands out new terminal
 
 A reviewer in a review loop ended without recording a verdict. The task stays `running`, the card stays in **in motion**, and the loop waits for a verdict that never comes.
 
-Right-click the card and pick **stop its review loop**. Then set the status back to `pr-open`. The board sets only `done`, `dismissed` and `triaged`, so this takes a command.
+Right-click the card and pick **stop review loop**. Then set the status back to `pr-open`. The board sets only `done`, `dismissed` and `triaged`, so this takes a command.
 
 ```bash
 skbd set <id> pr-open

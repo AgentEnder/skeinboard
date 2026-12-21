@@ -39,13 +39,6 @@
   "motion": {
     "mine": "pulse"
   },
-  "hints": {
-    "todo": "wound and waiting",
-    "active": "on the spool",
-    "mine": "yours to thread",
-    "review": "being looked over",
-    "community": "in other hands"
-  },
   "layout": {
     "selection": "glow",
     "density": "cozy"

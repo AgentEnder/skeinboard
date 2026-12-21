@@ -107,7 +107,7 @@ fn review_asked(t: &Task) -> Option<Entry> {
 }
 
 /// What the app calls setting a task's feedback aside while that is under way.
-const SET_ASIDE: &str = "set feedback aside";
+const SET_ASIDE: &str = "dismiss feedback";
 
 /// The glyph and colour an agent program goes by. One the board does not know gets a plain mark.
 fn agent_mark(kind: &str) -> (&'static str, gpui::Rgba) {
@@ -462,7 +462,7 @@ impl BoardView {
         let mine = t.lane == "mine" && !row.passing;
         let badge = match (row.asking, row.showing, if mine { "mine" } else { "" }) {
             (true, ..) => Some(("asks you", p.mine)),
-            (_, true, _) => Some(("draft to read", p.accent_lt)),
+            (_, true, _) => Some(("draft", p.accent_lt)),
             (_, _, "mine") if row.nudge => Some(("when you like", p.ink_faint)),
             (_, _, "mine") => Some(("your move", p.mine)),
             _ => None,
@@ -745,9 +745,7 @@ impl BoardView {
                 spaced(if lead { 10. } else { 0. }, self.message(n, &entry, lead, now, cx))
             }
             Part::Happened(n, event) => spaced(10., self.happening(n, &event, now, cx)),
-            Part::Empty => {
-                div().text_color(p.ink_faint).child("nothing has been written on this task yet").into_any_element()
-            }
+            Part::Empty => div().text_color(p.ink_faint).child("no messages").into_any_element(),
         }
     }
 
@@ -757,7 +755,7 @@ impl BoardView {
         let draft = self.drafts.iter().find(|d| d.preview.task.as_deref() == Some(&t.id)).map(|d| {
             let (id, title) = (d.preview.id.clone(), d.preview.title.clone());
             div().flex().flex_none().items_center().gap(px(8.)).child(
-                self.gold("thread-draft", format!("\u{270e} read the draft: {title}"))
+                self.gold("thread-draft", format!("\u{270e} {title}"))
                     .debug_selector(|| "thread-draft".to_string())
                     .on_click(cx.listener(move |view, _, _, cx| view.open_draft(&id, cx))),
             )
@@ -768,8 +766,7 @@ impl BoardView {
         let lines = if self.inbox_typing {
             self.inbox_say.lines("thread-say")
         } else if self.inbox_say.is_empty() {
-            let hint =
-                if live { "message its agent  (r)" } else { "message its agent, which starts or resumes one  (r)" };
+            let hint = if live { "message agent  (r)" } else { "message an agent  (r)" };
             vec![div().text_color(p.ink_faint).child(hint).into_any_element()]
         } else {
             vec![div().child(SharedString::from(self.inbox_say.text())).into_any_element()]
@@ -873,8 +870,8 @@ impl BoardView {
             .children((!t.feedback.is_empty()).then(|| {
                 let (address, dismiss) = (t.id.clone(), t.id.clone());
                 let waiting = match t.feedback.len() {
-                    1 => "review feedback waits".to_string(),
-                    n => format!("{n} pieces of review feedback wait"),
+                    1 => "1 piece of feedback".to_string(),
+                    n => format!("{n} pieces of feedback"),
                 };
                 let row = div()
                     .debug_selector(|| "thread-feedback".to_string())
@@ -886,21 +883,18 @@ impl BoardView {
                 let sent = t.agents.iter().any(|a| a.status.is_some() && a.action.as_deref() == Some("address"));
                 let starting = self.is_starting(&t.id, "address");
                 if sent && !starting {
-                    let told = "\u{2713} its agent has the review feedback and is addressing it";
+                    let told = "\u{2713} agent is addressing the feedback";
                     return row.child(div().text_size(px(11.)).text_color(p.ink_dim).child(told));
                 }
                 let setting_aside = self.doing.get(&t.id).map(String::as_str) == Some(SET_ASIDE);
                 let address_button = self
                     .gold("thread-address", "address feedback")
                     .debug_selector(|| "thread-address".to_string())
-                    .tooltip(crate::overlay::tip("start an agent on what the reviewers said"))
                     .on_click(cx.listener(move |view, _, _, cx| view.spawn_agent(&address, "address", cx)));
-                let dismiss_button = self
-                    .button("thread-dismiss", "not review feedback")
-                    .tooltip(crate::overlay::tip("set these aside: they ask for nothing"))
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                let dismiss_button =
+                    self.button("thread-dismiss", "dismiss feedback").on_click(cx.listener(move |view, _, _, cx| {
                         let id = dismiss.clone();
-                        view.act_on(&dismiss, SET_ASIDE, "feedback set aside", cx, move || {
+                        view.act_on(&dismiss, SET_ASIDE, "dismissed the feedback", cx, move || {
                             cli::run(|ops| skbd_ops::view::dismiss_feedback(ops, Some(&id)))
                         })
                     }));
@@ -1001,9 +995,13 @@ impl BoardView {
         let open = self.inbox_at.as_deref().and_then(|id| self.shown_task(id));
         let pane = match open {
             Some(t) => self.thread_pane(t, cx),
-            None => {
-                div().flex().flex_1().items_center().justify_center().text_color(p.ink_faint).child("pick a thread")
-            }
+            None => div()
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .text_color(p.ink_faint)
+                .child("no thread selected"),
         };
         let panel = |body: AnyElement, wide: bool| {
             div()

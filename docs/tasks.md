@@ -12,18 +12,18 @@ A finished task leaves the columns. Press `d`, or **done N** in the footer, to o
 
 ## Change a task from the board
 
-| To                                     | Do this                                                                                                  |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| rename a task                          | press the title in its details, or right-click the card and pick **rename…**                             |
-| mark a task done, dismissed or triaged | right-click the card and pick **mark done**, **mark dismissed** or **mark triaged**                      |
-| set the same statuses from the details | press the status pill, then **done**, **dismissed** or **triaged**                                       |
-| say a task waits on somebody else      | pick **waiting on the community** in the card menu, or **hand to the community** in the details          |
-| take a held task back                  | pick **take it back** in the card menu or the details                                                    |
-| bring one task up to date              | pick **refetch** in the card menu, or press **refetch** at the foot of the details                       |
-| start a task with no issue behind it   | press **+ new task** in the header. See [Worktrees and new tasks](./worktrees.md)                        |
-| make a task for somebody's PR          | press **review a pr** in the header and paste the link. See [Reviews](./reviews.md)                      |
-| put an agent on a task                 | press the card's job button, such as **work it**. See [Agents](./agents.md#start-an-agent-on-a-task)     |
-| set aside waiting review comments      | pick **not review feedback** in the card menu or the details. See [The sweep](./scan.md#review-feedback) |
+| To                                     | Do this                                                                                               |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| rename a task                          | press the title in its details, or right-click the card and pick **rename…**                          |
+| mark a task done, dismissed or triaged | right-click the card and pick **mark done**, **mark dismissed** or **mark triaged**                   |
+| set the same statuses from the details | press the status pill, then **done**, **dismissed** or **triaged**                                    |
+| say a task waits on somebody else      | pick **hand to the community** in the card menu or the details                                        |
+| take a held task back                  | pick **take back** in the card menu or the details                                                    |
+| bring one task up to date              | pick **refetch** in the card menu, or press **refetch** at the foot of the details                    |
+| start a task with no issue behind it   | press **+ new task** in the header. See [Worktrees and new tasks](./worktrees.md)                     |
+| make a task for somebody's PR          | press **review PRs** in the header and paste the link. See [Reviews](./reviews.md)                    |
+| put an agent on a task                 | press the card's job button, such as **work it**. See [Agents](./agents.md#start-an-agent-on-a-task)  |
+| set aside waiting review comments      | pick **dismiss feedback** in the card menu or the details. See [The sweep](./scan.md#review-feedback) |
 
 Marking a task done or dismissed also closes its agent's terminal, as a sweep would.
 
@@ -31,7 +31,7 @@ The other statuses belong to agents. An agent sets `running`, `needs-input`, `pr
 
 ## Hold a task
 
-A hold says that you looked and the task is waiting on somebody else. A held task sits in **with others**. Its details read `the community, until their branch moves` beside **waiting on**.
+A hold says that you looked and the task is waiting on somebody else. A held task sits in **with others**. Its details read `the community` beside **waiting on**.
 
 The hold records the last commit of each open PR and lapses when one of them gets a new commit, so the card comes back when the other person acts. A task whose agent stopped to ask, or failed, stays in **your move** even while held.
 

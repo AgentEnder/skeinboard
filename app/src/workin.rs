@@ -235,29 +235,14 @@ impl BoardView {
                 .child(SharedString::from(repo.clone()))
         });
         let more = found.len().saturating_sub(end);
-        let hint = match (ask.at.is_some(), ask.text.trim().is_empty(), found.is_empty()) {
-            _ if ask.saying => {
-                "\u{21b5} new line  \u{00b7}  \u{21e5} back to the repos  \u{00b7}  \u{2318}\u{21b5} start"
-            }
-            (true, _, _) => "\u{21b5} add this repo  \u{00b7}  \u{2191}\u{2193} move  \u{00b7}  \u{2318}\u{21b5} start",
-            (false, false, true) => "No repo matches. Type owner/repo in full to add one that is not listed.",
-            (false, false, false) => "\u{2193} to a match  \u{00b7}  \u{2318}\u{21b5} start",
-            (false, true, _) => {
-                "Type to add a repo  \u{00b7}  \u{232b} takes the last one back  \u{00b7}  \u{21e5} instructions  \u{00b7}  \u{21b5} start"
-            }
-        };
-        let usual = self.board.default_repo.clone().unwrap_or_else(|| "the usual repo".to_string());
+        let unmatched = !ask.saying && ask.at.is_none() && !ask.text.trim().is_empty() && found.is_empty();
         let note = match (ask.repos.first(), ask.repos.len()) {
             (None, _) => {
-                format!(
-                    "With no repo picked the agent starts in the main checkout of {usual} and finds the repo itself."
-                )
+                let usual = self.board.default_repo.as_deref().unwrap_or("the default repo");
+                Some(format!("With no repo picked, the agent starts in the main checkout of {usual}."))
             }
-            (Some(first), 1) => format!("The agent starts in a worktree of {first}."),
-            (Some(first), n) => format!(
-                "The agent starts in a worktree of {first}, and the other {} on the same branch.",
-                if n == 2 { "repo gets one".to_string() } else { format!("{} repos get one each", n - 1) }
-            ),
+            (Some(_), 1) => None,
+            (Some(first), _) => Some(format!("The agent starts in {first}.")),
         };
         let close = |view: &mut Self, cx: &mut Context<Self>| {
             view.working_in = None;
@@ -291,7 +276,7 @@ impl BoardView {
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(crate::card::lettering("work it".to_string(), 13., &p))
                 .child(div().text_size(px(12.)).text_color(p.ink_dim).child(SharedString::from(title)))
-                .child(div().text_size(px(11.)).text_color(p.ink_faint).child("worktrees in"))
+                .child(div().text_size(px(11.)).text_color(p.ink_faint).child("repos"))
                 .child(
                     div()
                         .debug_selector(|| "work-in-input".to_string())
@@ -318,14 +303,28 @@ impl BoardView {
                                 .children((!ask.saying).then(|| div().w(px(7.)).h(px(15.)).bg(p.accent_lt))),
                         ),
                 )
-                .child(div().flex().flex_col().min_h(px(26.)).children(rows).children((more > 0).then(|| {
+                .child(
                     div()
-                        .px(px(10.))
-                        .text_size(px(11.))
-                        .text_color(p.ink_faint)
-                        .child(SharedString::from(format!("{more} more")))
-                })))
-                .child(div().text_size(px(11.)).text_color(p.ink_faint).child("instructions for the agent"))
+                        .flex()
+                        .flex_col()
+                        .min_h(px(26.))
+                        .children(rows)
+                        .children((more > 0).then(|| {
+                            div()
+                                .px(px(10.))
+                                .text_size(px(11.))
+                                .text_color(p.ink_faint)
+                                .child(SharedString::from(format!("{more} more")))
+                        }))
+                        .children(unmatched.then(|| {
+                            div()
+                                .px(px(10.))
+                                .text_size(px(11.))
+                                .text_color(p.ink_faint)
+                                .child("no match; type owner/repo in full")
+                        })),
+                )
+                .child(div().text_size(px(11.)).text_color(p.ink_faint).child("instructions"))
                 .child(
                     div()
                         .id("work-in-say")
@@ -347,18 +346,14 @@ impl BoardView {
                         .overflow_y_scroll()
                         .on_mouse_down(gpui::MouseButton::Left, focus(true))
                         .children(if unsaid {
-                            vec![
-                                div()
-                                    .text_color(p.ink_faint)
-                                    .child("Optional. Anything the task does not say, added to the brief.")
-                                    .into_any_element(),
-                            ]
+                            vec![div().text_color(p.ink_faint).child("optional").into_any_element()]
                         } else {
                             lines
                         }),
                 )
-                .child(div().text_size(px(11.)).text_color(p.ink_faint).child(hint))
-                .child(div().text_size(px(12.)).text_color(p.ink_faint).child(SharedString::from(note)))
+                .children(
+                    note.map(|note| div().text_size(px(12.)).text_color(p.ink_faint).child(SharedString::from(note))),
+                )
                 .child(
                     div()
                         .flex()

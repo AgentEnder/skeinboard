@@ -91,13 +91,6 @@ Start from a copy of a built-in pack's `theme.json`, or from this one.
     "scan": "icons/scan.svg",
     "logo": "icons/logo.svg"
   },
-  "hints": {
-    "todo": "nothing opened yet",
-    "active": "an agent or CI is on it",
-    "mine": "waiting on you",
-    "review": "waiting on a reviewer",
-    "community": "in somebody else's hands"
-  },
   "motion": { "active": "spin" },
   "layout": { "selection": "outline", "density": "cozy" },
   "sfx": { "move": "sfx/move.wav", "alert": "sfx/alert.wav" },
@@ -115,28 +108,27 @@ skbd ui --theme example
 
 ### Manifest keys
 
-| Key                          | Required | What                                                                                                          |
-| ---------------------------- | -------- | ------------------------------------------------------------------------------------------------------------- |
-| `schema`                     | yes      | `1`                                                                                                           |
-| `id`                         | yes      | lowercase letters, digits and dashes. It must match the directory name                                        |
-| `name`                       | yes      | shown in the bottom bar and the picker                                                                        |
-| `blurb`                      | no       | a line about the pack                                                                                         |
-| `icons`                      | yes      | one image each for `todo`, `active`, `mine`, `review`, `community`, `done`, `scan` and `logo`                 |
-| `hints`                      | yes      | the line under each column heading, for `todo`, `active`, `mine`, `review` and `community`                    |
-| `icons.ready`, `hints.ready` | no       | the icon and hint for the `ready to merge` column. Without them it borrows the `done` icon and a default hint |
-| `headings`                   | no       | your own name for a column                                                                                    |
-| `tokens`                     | no       | colours and the corner radius, listed below                                                                   |
-| `motion`                     | no       | per column, one of `spin`, `pulse` or `bob`                                                                   |
-| `layout.selection`           | no       | `reticle`, `outline` or `glow`                                                                                |
-| `layout.density`             | no       | `cozy` or `compact`                                                                                           |
-| `layout.pixelArt`            | no       | `true` when the icons are small sprites that should scale without smoothing                                   |
-| `sfx`                        | no       | sounds for `move`, `lane`, `act`, `alert`, `scan`, `error`, `hover` and `press`                               |
-| `laneSfx`                    | no       | one sound per column, played as the cursor enters it                                                          |
-| `volume`                     | no       | 0 to 1, for sound effects                                                                                     |
-| `music`                      | no       | a list of tracks. One is picked per load and looped                                                           |
-| `musicVolume`                | no       | 0 to 1                                                                                                        |
-| `backdrops`                  | no       | a list of images and videos shown behind the columns. One is picked per load                                  |
-| `backdropDim`                | no       | 0 to 1                                                                                                        |
+| Key                | Required | What                                                                                          |
+| ------------------ | -------- | --------------------------------------------------------------------------------------------- |
+| `schema`           | yes      | `1`                                                                                           |
+| `id`               | yes      | lowercase letters, digits and dashes. It must match the directory name                        |
+| `name`             | yes      | shown in the bottom bar and the picker                                                        |
+| `blurb`            | no       | a line about the pack                                                                         |
+| `icons`            | yes      | one image each for `todo`, `active`, `mine`, `review`, `community`, `done`, `scan` and `logo` |
+| `icons.ready`      | no       | the icon for the `ready to merge` column. Without it the column borrows the `done` icon       |
+| `headings`         | no       | your own name for a column                                                                    |
+| `tokens`           | no       | colours and the corner radius, listed below                                                   |
+| `motion`           | no       | per column, one of `spin`, `pulse` or `bob`                                                   |
+| `layout.selection` | no       | `reticle`, `outline` or `glow`                                                                |
+| `layout.density`   | no       | `cozy` or `compact`                                                                           |
+| `layout.pixelArt`  | no       | `true` when the icons are small sprites that should scale without smoothing                   |
+| `sfx`              | no       | sounds for `move`, `lane`, `act`, `alert`, `scan`, `error`, `hover` and `press`               |
+| `laneSfx`          | no       | one sound per column, played as the cursor enters it                                          |
+| `volume`           | no       | 0 to 1, for sound effects                                                                     |
+| `music`            | no       | a list of tracks. One is picked per load and looped                                           |
+| `musicVolume`      | no       | 0 to 1                                                                                        |
+| `backdrops`        | no       | a list of images and videos shown behind the columns. One is picked per load                  |
+| `backdropDim`      | no       | 0 to 1                                                                                        |
 
 Column keys are the lane ids `todo`, `community`, `active`, `mine`, `review` and `ready`. They head the columns **to start**, **with others**, **in motion**, **your move**, **in review** and **ready to merge**.
 

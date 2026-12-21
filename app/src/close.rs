@@ -68,69 +68,64 @@ impl BoardView {
         let reason = if closing.not_planned { "not planned" } else { "completed" };
         Some(
             div()
-                        .id("close-box")
-                        .debug_selector(|| "close-box".to_string())
+                .id("close-box")
+                .debug_selector(|| "close-box".to_string())
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .w(px(640.))
+                .px(px(22.))
+                .py(px(18.))
+                .rounded(px(13.))
+                .border_1()
+                .border_color(p.accent_dk)
+                .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
+                .shadow_lg()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(crate::card::lettering(format!("close {}", closing.issue), 13., &p))
+                .child(
+                    div()
+                        .px(px(10.))
+                        .py(px(8.))
+                        .min_h(px(110.))
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(p.accent)
+                        .bg(gpui::Rgba { a: 0.35, ..BLACK })
+                        .text_size(px(13.))
                         .flex()
                         .flex_col()
-                        .gap(px(12.))
-                        .w(px(640.))
-                        .px(px(22.))
-                        .py(px(18.))
-                        .rounded(px(13.))
-                        .border_1()
-                        .border_color(p.accent_dk)
-                        .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
-                        .shadow_lg()
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(crate::card::lettering(format!("close {}", closing.issue), 13., &p))
-                        .child(div().text_size(px(12.)).text_color(p.ink_dim).child(
-                            "This comment is posted on the issue with the close. It is public, so read it as the reporter will.",
-                        ))
+                        .gap(px(3.))
+                        .id("close-text")
+                        .max_h(px(380.))
+                        .overflow_y_scroll()
+                        .children(lines),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
                         .child(
-                            div()
-                                .px(px(10.))
-                                .py(px(8.))
-                                .min_h(px(110.))
-                                .rounded(px(7.))
-                                .border_1()
-                                .border_color(p.accent)
-                                .bg(gpui::Rgba { a: 0.35, ..BLACK })
-                                .text_size(px(13.))
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .id("close-text")
-                                .max_h(px(380.))
-                                .overflow_y_scroll()
-                                .children(lines),
+                            self.button("close-reason", SharedString::from(format!("as {reason}")))
+                                .tooltip(crate::overlay::tip("switch between completed and not planned"))
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    if let Some(closing) = &mut view.closing {
+                                        closing.not_planned = !closing.not_planned;
+                                    }
+                                    cx.notify();
+                                })),
                         )
+                        .child(div().flex_1())
+                        .child(self.button("close-cancel", "cancel  esc").on_click(cx.listener(|view, _, _, cx| {
+                            view.closing = None;
+                            cx.notify();
+                        })))
                         .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(
-                                    self.button("close-reason", SharedString::from(format!("as {reason}")))
-                                        .tooltip(crate::overlay::tip("completed, or not planned \u{2014} click to switch"))
-                                        .on_click(cx.listener(|view, _, _, cx| {
-                                            if let Some(closing) = &mut view.closing {
-                                                closing.not_planned = !closing.not_planned;
-                                            }
-                                            cx.notify();
-                                        })),
-                                )
-                                .child(div().flex_1())
-                                .child(self.button("close-cancel", "cancel  esc").on_click(cx.listener(
-                                    |view, _, _, cx| {
-                                        view.closing = None;
-                                        cx.notify();
-                                    },
-                                )))
-                                .child(
-                                    self.gold("close-go", "comment and close  \u{2318}\u{21b5}")
-                                        .on_click(cx.listener(|view, _, _, cx| view.close_issue(cx))),
-                                ),
-                        )
+                            self.gold("close-go", "comment and close  \u{2318}\u{21b5}")
+                                .on_click(cx.listener(|view, _, _, cx| view.close_issue(cx))),
+                        ),
+                )
                 .into_any_element(),
         )
     }

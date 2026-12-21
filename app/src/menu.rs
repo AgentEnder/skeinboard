@@ -87,7 +87,7 @@ pub fn reviewable(t: &Task) -> bool {
 
 /// What a review of the task's open PR is called, yours or theirs. None with no open PR.
 pub fn review_label(t: &Task) -> Option<&'static str> {
-    t.prs.iter().any(Ref::is_open).then_some(if t.review.is_some() { "review its PR again" } else { "review its PR" })
+    t.prs.iter().any(Ref::is_open).then_some(if t.review.is_some() { "review PR again" } else { "review PR" })
 }
 
 pub fn job_label(job: &str) -> &'static str {
@@ -149,39 +149,39 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
 
     let mut work = vec![item("details".into(), None, Action::Details), item("refetch".into(), None, Action::Refetch)];
     if live {
-        work.push(item("focus its agent".into(), Some("f"), Action::Focus));
+        work.push(item("focus agent".into(), Some("f"), Action::Focus));
     }
     if resumable(t) && can_spawn {
-        work.push(item("resume its agent".into(), None, Action::Resume));
+        work.push(item("resume agent".into(), None, Action::Resume));
     }
     if matches!(t.lane.as_str(), "todo" | "mine" | "community") && offers_job(t) {
         work.push(item(job_label(&t.job).into(), Some("w"), Action::Work));
     }
     if can_spawn {
         // A gone agent comes back to be told.
-        let label = if live || resumable(t) { "tell its agent\u{2026}" } else { "launch an agent\u{2026}" };
+        let label = if live || resumable(t) { "message agent\u{2026}" } else { "launch agent\u{2026}" };
         work.push(item(label.into(), None, Action::Launch));
     }
     if t.herdr().is_some() {
         if can_spawn {
-            work.push(item("hand to a fresh agent\u{2026}".into(), None, Action::Fresh));
+            work.push(item("replace agent\u{2026}".into(), None, Action::Fresh));
             if live {
-                work.push(item("add another agent\u{2026}".into(), None, Action::Add));
+                work.push(item("add agent\u{2026}".into(), None, Action::Add));
             }
         }
-        work.push(item("detach its agent".into(), None, Action::Detach));
+        work.push(item("detach agent".into(), None, Action::Detach));
     }
     if t.prs.iter().any(|r| r.is_open() && !r.read_only) {
-        work.push(item("rebase it".into(), Some("b"), Action::Rebase));
+        work.push(item("rebase".into(), Some("b"), Action::Rebase));
     }
     if let Some(label) = review_label(t) {
         work.push(item(label.into(), None, Action::Review));
     }
     if let Some(active) = &t.review_loop {
         if active.lost {
-            work.push(item("review it again".into(), None, Action::StartLoop));
+            work.push(item("review again".into(), None, Action::StartLoop));
         }
-        work.push(item("stop its review loop".into(), None, Action::StopLoop));
+        work.push(item("stop review loop".into(), None, Action::StopLoop));
     } else if matches!(t.status.as_deref(), Some("pr-open" | "triaged"))
         && t.prs.iter().any(|r| r.is_open() && (!r.theirs || !r.read_only))
     {
@@ -189,12 +189,12 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
     }
     if !t.feedback.is_empty() {
         work.push(item("address review feedback".into(), None, Action::Address));
-        work.push(item("not review feedback".into(), None, Action::DismissFeedback));
+        work.push(item("dismiss feedback".into(), None, Action::DismissFeedback));
     }
     if t.held {
-        work.push(item("take it back".into(), None, Action::Hold(false)));
+        work.push(item("take back".into(), None, Action::Hold(false)));
     } else if matches!(t.lane.as_str(), "mine" | "review" | "todo") {
-        work.push(item("waiting on the community".into(), None, Action::Hold(true)));
+        work.push(item("hand to the community".into(), None, Action::Hold(true)));
     }
     groups.push(work);
 
@@ -247,11 +247,11 @@ mod tests {
     fn a_task_with_an_agent_can_be_detached_or_handed_to_a_fresh_one() {
         let with = Task { agents: vec![Herdr { status: Some("idle".into()), ..Herdr::default() }], ..Task::default() };
         let offered = |t: &Task, spawn: bool, label: &str| labels(t, spawn).contains(&label.to_string());
-        assert!(offered(&with, true, "detach its agent"));
-        assert!(offered(&with, true, "hand to a fresh agent\u{2026}"));
-        assert!(offered(&with, false, "detach its agent"), "detaching needs no multiplexer");
-        assert!(!offered(&with, false, "hand to a fresh agent\u{2026}"));
-        assert!(!offered(&Task::default(), true, "detach its agent"));
+        assert!(offered(&with, true, "detach agent"));
+        assert!(offered(&with, true, "replace agent\u{2026}"));
+        assert!(offered(&with, false, "detach agent"), "detaching needs no multiplexer");
+        assert!(!offered(&with, false, "replace agent\u{2026}"));
+        assert!(!offered(&Task::default(), true, "detach agent"));
     }
 
     #[test]
@@ -260,19 +260,19 @@ mod tests {
         let offered = |t: &Task, label: &str| labels(t, true).contains(&label.to_string());
         let said = with(vec![Feedback::default()]);
         assert!(offered(&said, "address review feedback"));
-        assert!(offered(&said, "not review feedback"));
+        assert!(offered(&said, "dismiss feedback"));
         assert!(!offered(&with(vec![]), "address review feedback"));
-        assert!(!offered(&with(vec![]), "not review feedback"));
+        assert!(!offered(&with(vec![]), "dismiss feedback"));
     }
 
     #[test]
     fn an_open_pr_can_be_reviewed_whoever_wrote_it() {
         let with = |state: &str, theirs: bool| Task { prs: vec![pr(state, theirs)], ..Task::default() };
-        assert!(labels(&with("open", false), true).contains(&"review its PR".to_string()));
-        assert!(labels(&with("draft", false), true).contains(&"review its PR".to_string()));
-        assert!(labels(&with("open", true), true).contains(&"review its PR".to_string()));
-        assert!(!labels(&with("merged", false), true).iter().any(|l| l.starts_with("review its PR")));
-        assert!(!labels(&Task::default(), true).iter().any(|l| l.starts_with("review its PR")));
+        assert!(labels(&with("open", false), true).contains(&"review PR".to_string()));
+        assert!(labels(&with("draft", false), true).contains(&"review PR".to_string()));
+        assert!(labels(&with("open", true), true).contains(&"review PR".to_string()));
+        assert!(!labels(&with("merged", false), true).iter().any(|l| l.starts_with("review PR")));
+        assert!(!labels(&Task::default(), true).iter().any(|l| l.starts_with("review PR")));
     }
 
     #[test]
@@ -281,8 +281,8 @@ mod tests {
             review_loop: Some(crate::model::Loop { round: 1, max: 3, ..Default::default() }),
             ..Task::default()
         };
-        assert!(labels(&looping, true).contains(&"stop its review loop".to_string()));
-        assert!(!labels(&Task::default(), true).contains(&"stop its review loop".to_string()));
+        assert!(labels(&looping, true).contains(&"stop review loop".to_string()));
+        assert!(!labels(&Task::default(), true).contains(&"stop review loop".to_string()));
         assert!(!labels(&looping, true).contains(&"review and fix until it passes".to_string()));
         let mine = Task { status: Some("pr-open".into()), prs: vec![pr("open", false)], ..Task::default() };
         assert!(labels(&mine, true).contains(&"review and fix until it passes".to_string()));
@@ -354,31 +354,31 @@ mod tests {
     #[test]
     fn the_agent_rows_follow_the_tab() {
         let live = Task { agents: vec![Herdr { status: Some("idle".into()), ..Herdr::default() }], ..Task::default() };
-        assert!(labels(&live, true).contains(&"focus its agent".to_string()));
+        assert!(labels(&live, true).contains(&"focus agent".to_string()));
         let gone =
             Task { agents: vec![Herdr { action: Some("rebase".into()), ..Herdr::default() }], ..Task::default() };
         let rows = items(&gone, true).into_iter().flatten().collect::<Vec<_>>();
         assert!(rows.iter().any(|i| i.action == Action::Resume));
-        assert!(labels(&gone, true).contains(&"tell its agent\u{2026}".to_string()));
-        assert!(labels(&Task::default(), true).contains(&"launch an agent\u{2026}".to_string()));
-        assert!(!labels(&gone, false).contains(&"resume its agent".to_string()));
+        assert!(labels(&gone, true).contains(&"message agent\u{2026}".to_string()));
+        assert!(labels(&Task::default(), true).contains(&"launch agent\u{2026}".to_string()));
+        assert!(!labels(&gone, false).contains(&"resume agent".to_string()));
         let session = Herdr { resumable: true, bare: true, ..Herdr::default() };
         let closed = Task { agents: vec![session.clone()], ..Task::default() };
-        assert!(labels(&closed, true).contains(&"resume its agent".to_string()));
+        assert!(labels(&closed, true).contains(&"resume agent".to_string()));
         let beside = Task { agents: vec![session, live.agents[0].clone()], ..Task::default() };
-        assert!(!labels(&beside, true).contains(&"resume its agent".to_string()));
+        assert!(!labels(&beside, true).contains(&"resume agent".to_string()));
     }
 
     #[test]
     fn work_hold_and_status_rows_depend_on_the_column_and_status() {
         let t = Task { lane: "mine".into(), job: "ci".into(), status: Some("triaged".into()), ..Task::default() };
         let l = labels(&t, true);
-        assert!(l.contains(&"fix CI".to_string()) && l.contains(&"waiting on the community".to_string()));
+        assert!(l.contains(&"fix CI".to_string()) && l.contains(&"hand to the community".to_string()));
         assert!(l.contains(&"mark done".to_string()) && !l.contains(&"mark triaged".to_string()));
         let held = Task { held: true, lane: "community".into(), ..Task::default() };
-        assert!(labels(&held, true).contains(&"take it back".to_string()));
+        assert!(labels(&held, true).contains(&"take back".to_string()));
         let active = Task { lane: "active".into(), ..Task::default() };
-        assert!(!labels(&active, true).iter().any(|l| l == "work it" || l == "waiting on the community"));
+        assert!(!labels(&active, true).iter().any(|l| l == "work it" || l == "hand to the community"));
     }
 
     #[test]

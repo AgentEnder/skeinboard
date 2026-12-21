@@ -400,7 +400,7 @@ impl BoardView {
     pub fn start_review(&mut self, cx: &mut Context<Self>) {
         let found = links(&self.reviewing.as_ref().map(Field::text).unwrap_or_default());
         if found.is_empty() {
-            return self.say("that is not a GitHub pull request link", cx);
+            return self.say("that is not a GitHub PR link", cx);
         }
         self.reviewing = None;
         self.queue_reviews(found, cx);
@@ -427,12 +427,12 @@ impl BoardView {
         let lines = draft.lines("review");
         let p = self.palette;
         let count = links(text).len();
-        let note: SharedString = match count {
-            0 if text.trim().is_empty() => "one GitHub pull request link per line".into(),
-            0 => "no pull request link in that yet".into(),
-            1 => "one tab in a worktree on the PR's head, running /review-pr on it".into(),
-            n if n <= AT_ONCE => format!("{n} tabs, each in a worktree on its PR's head, running /review-pr").into(),
-            n => format!("{n} reviews, {AT_ONCE} working at a time; the rest wait their turn").into(),
+        let note: Option<SharedString> = match count {
+            0 if text.trim().is_empty() => Some("one GitHub PR link per line".into()),
+            0 => Some("no PR link found".into()),
+            1 => None,
+            n if n <= AT_ONCE => Some(format!("{n} reviews").into()),
+            n => Some(format!("{n} reviews, {AT_ONCE} at a time").into()),
         };
         Some(
             div()
@@ -449,7 +449,7 @@ impl BoardView {
                 .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
                 .shadow_lg()
                 .on_click(|_, _, cx| cx.stop_propagation())
-                .child(crate::card::lettering("review a pull request".to_string(), 13., &p))
+                .child(crate::card::lettering("review PRs".to_string(), 13., &p))
                 .child(
                     div()
                         .debug_selector(|| "review-input".to_string())
@@ -470,7 +470,7 @@ impl BoardView {
                         .overflow_y_scroll()
                         .children(lines),
                 )
-                .child(div().text_size(px(12.)).text_color(p.ink_faint).child(note))
+                .children(note.map(|note| div().text_size(px(12.)).text_color(p.ink_faint).child(note)))
                 .child(
                     div()
                         .flex()

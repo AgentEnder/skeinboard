@@ -218,7 +218,7 @@ impl BoardView {
         }
         rows.push(("detach", "detach from this task".to_string()));
         if self.can_spawn {
-            rows.push(("add", "add another agent\u{2026}".to_string()));
+            rows.push(("add", "add agent\u{2026}".to_string()));
         }
         rows
     }
@@ -580,10 +580,10 @@ impl BoardView {
             act("focus", find(|a| matches!(a, Action::Focus)), cx),
             act("resume", find(|a| matches!(a, Action::Resume)), cx),
             find(|a| matches!(a, Action::Launch)).and_then(|item| {
-                let label = if item.label.starts_with("tell") { "tell it\u{2026}" } else { "launch\u{2026}" };
+                let label = if item.label.starts_with("message") { "message\u{2026}" } else { "launch\u{2026}" };
                 act(label, Some(item), cx)
             }),
-            act("add another\u{2026}", find(|a| matches!(a, Action::Add)), cx),
+            act("add\u{2026}", find(|a| matches!(a, Action::Add)), cx),
         ]
         .into_iter()
         .flatten()
@@ -592,19 +592,14 @@ impl BoardView {
         if !agent_acts.is_empty() {
             let count = match tabs.len() {
                 0 => "none".to_string(),
-                1 => "1, in its tab".to_string(),
-                n => format!("{n}, in their tabs"),
+                n => n.to_string(),
             };
             facts.push(fact("agents", count, agent_acts, &p));
         }
 
         if let Some(item) = find(|a| matches!(a, Action::Hold(_))) {
             let held = matches!(item.action, Action::Hold(false));
-            let (value, label) = if held {
-                ("the community, until their branch moves", "take it back")
-            } else {
-                ("you", "hand to the community")
-            };
+            let (value, label) = if held { ("the community", "take back") } else { ("you", "hand to the community") };
             facts.push(fact("waiting on", value, act(label, Some(item), cx).into_iter().collect(), &p));
         }
 
@@ -689,16 +684,16 @@ impl BoardView {
         let refetch = find(|a| matches!(a, Action::Refetch)).map(|item| {
             foot(self.button("detail-refetch", "refetch").debug_selector(|| "detail-refetch".to_string()), item, p.ink)
         });
-        let rebase = find(|a| matches!(a, Action::Rebase))
-            .map(|item| foot(self.button("detail-rebase", "rebase it"), item, p.ink));
+        let rebase =
+            find(|a| matches!(a, Action::Rebase)).map(|item| foot(self.button("detail-rebase", "rebase"), item, p.ink));
         let review = find(|a| matches!(a, Action::Review)).map(|item| {
-            let label = if t.review.is_some() { "review again" } else { "review pr" };
+            let label = if t.review.is_some() { "review again" } else { "review PR" };
             foot(self.button("detail-review", label).debug_selector(|| "detail-review".to_string()), item, p.ink)
         });
         let address = find(|a| matches!(a, Action::Address))
             .map(|item| foot(self.button("detail-address", "address feedback"), item, p.ink));
         let dismiss = find(|a| matches!(a, Action::DismissFeedback)).map(|item| {
-            let button = self.button("detail-dismiss", "not review feedback");
+            let button = self.button("detail-dismiss", "dismiss feedback");
             foot(button.debug_selector(|| "detail-dismiss".to_string()), item, p.ink)
         });
         let now = derive::now();
@@ -903,9 +898,9 @@ impl BoardView {
             }
             let gone = div().text_color(p.ink_dim).child("its tab is gone");
             if !tab.resumable || !self.can_spawn {
-                return centred.child(gone).child(
-                    div().text_size(px(11.)).text_color(p.ink_faint).child("it left no session to come back in"),
-                );
+                return centred
+                    .child(gone)
+                    .child(div().text_size(px(11.)).text_color(p.ink_faint).child("no session to resume"));
             }
             // It comes back where new agents open, unless another multiplexer is picked.
             let herdr = &self.board.herdr;
@@ -968,14 +963,9 @@ impl BoardView {
             .children(failure)
             .children(reasons)
             .children(facts)
-            .when_some(feedback, |body, feedback| body.child(heading("SAID SINCE THE LAST PUSH", &p)).child(feedback))
+            .when_some(feedback, |body, feedback| body.child(heading("FEEDBACK", &p)).child(feedback))
             .when(!refs.is_empty(), |body| body.child(heading("LINKED", &p)).children(refs))
             .when_some(notes, |body, notes| body.child(heading("NOTES", &p)).child(notes));
-        let hint = if tabs.is_empty() {
-            "a key acts on the task \u{b7} esc closes"
-        } else {
-            "a key acts on the task \u{b7} esc closes \u{b7} \u{21e7}esc goes to a terminal's program \u{b7} \u{2318}\u{21e7}] next tab"
-        };
         let foot = div()
             .flex()
             .items_center()
@@ -985,7 +975,6 @@ impl BoardView {
             .children(rebase)
             .children(review)
             .child(div().flex_1())
-            .child(div().text_size(px(11.)).text_color(p.ink_faint).child(hint))
             .child(self.button("detail-close", "close").on_click(cx.listener(|view, _, _, cx| {
                 view.close_detail();
                 cx.notify();
