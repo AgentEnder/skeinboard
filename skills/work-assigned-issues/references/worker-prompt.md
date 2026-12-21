@@ -26,33 +26,22 @@ The driver reads that record to decide whether you are still working, so a statu
 you never set reads as a death and your slot is reclaimed. Statuses you may set:
 `running`, `reproduced`, `not-reproducible`, `pr-open`, `failed`.
 
-## 1. Bind a Polygraph session to THIS worktree
+## 1. Claim the task
+
+Work only in your worktree:
 
 ```bash
 cd {{WORKTREE}}
-polygraph session start "nx issue #{{ISSUE}}" --repo nrwl/nx --agent skip --json
 ```
-
-Then verify it bound to your worktree and not to the shared checkout:
-
-```bash
-polygraph session show --json | jq -r '.session.repos[]?.localPath // .localPath'
-```
-
-**If that prints `/Users/agentender/repos/nx`, stop immediately** and set
-`failed` with that path in the note. A session bound to the shared checkout
-re-materializes in place and hard-resets whatever branch is there; on 2026-09-09
-it destroyed 12 commits' reachability. It is not recoverable from in here.
 
 Claim the task and record where the work is happening, in one call:
 
 ```bash
-skbd start {{ISSUE}} \
-  --session <id> --sessionUrl <url> --branch {{BRANCH}} --worktree {{WORKTREE}}
+skbd start {{ISSUE}} --branch {{BRANCH}} --worktree {{WORKTREE}}
 ```
 
 `start` sets `running` and stamps when, so the board shows how long you have been
-at it. Do not split this into a `set` plus three `field`s — a half-written claim
+at it. Do not split this into a `set` plus two `field`s — a half-written claim
 makes the board lie about who is on what.
 
 ## 2. Reproduce it before you change anything
@@ -126,11 +115,12 @@ Fixes #{{ISSUE}}
 ## 6. Draft PR
 
 ```bash
-polygraph git push-branch --branch {{BRANCH}} --description "<session handoff>"
-polygraph git create-pr --spec-file /tmp/pr-{{ISSUE}}.json --description "<same>"
+git push -u origin {{BRANCH}}
+gh pr create --draft --repo nrwl/nx --base master --head {{BRANCH}} \
+  --title "<the commit subject>" --body-file /tmp/pr-{{ISSUE}}.md
 ```
 
-The spec must open the PR **as a draft**, against `master` in `nrwl/nx`, with the
+The PR opens **as a draft**, against `master` in `nrwl/nx`, with the
 body filled in from `.github/PULL_REQUEST_TEMPLATE.md` — Current Behavior,
 Expected Behavior, and `Fixes #{{ISSUE}}`. Do not leave a template section empty.
 
@@ -148,7 +138,7 @@ PR identically and only the path says which.
 
 - **Leave your worktree where it is.** The board removes it when the task is done. Removing it
   yourself strands the PR's follow-up work.
-- **Draft only.** Never `mark-pr-ready`. A human decides when this is reviewable.
+- **Draft only.** Never mark the PR ready. A human decides when this is reviewable.
 - **Never comment on, label, or close the issue.** The PR's `Fixes #` is the only
   thing that should touch it, and only when a human merges.
 - **Never force-push.** Your branch is new, so you never need to.

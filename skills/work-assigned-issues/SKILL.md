@@ -4,10 +4,9 @@ description: >-
   Post-triage follow-through. Sweeps the open nrwl/nx issues assigned to you, rejects the
   ones nobody should spend an agent on, scores what is left for whether an agent can
   actually land it, and then fans background workers out across herdr tabs — one issue per
-  worker, each in its own git worktree and its own Polygraph session, each ending at a
-  draft PR. Requires HERDR_ENV=1. Use when the user says "work my assigned issues", "work
+  worker, each in its own git worktree, each ending at a draft PR. Requires HERDR_ENV=1. Use when the user says "work my assigned issues", "work
   the issue queue", "post-triage", or asks to put agents on issues assigned to them.
-allowed-tools: Bash(npx tsx ~/.claude/skills/work-assigned-issues/scripts/*), Bash(work *), Bash(herdr *), Bash(polygraph whoami*), Bash(polygraph session list*), Bash(polygraph session show*), Bash(gh auth status*), Bash(gh issue view *), Bash(gh issue list *), Bash(git status*), Bash(git worktree list*), Bash(cat *), Bash(jq *), Read, Grep, Glob, Agent
+allowed-tools: Bash(npx tsx ~/.claude/skills/work-assigned-issues/scripts/*), Bash(work *), Bash(herdr *), Bash(gh auth status*), Bash(gh issue view *), Bash(gh issue list *), Bash(git status*), Bash(git worktree list*), Bash(cat *), Bash(jq *), Read, Grep, Glob, Agent
 argument-hint: '[--task <id>] [--limit N] [--concurrency N] [--min-confidence N] [--dry-run]'
 ---
 
@@ -41,8 +40,7 @@ test "${HERDR_ENV:-}" = 1
 Failing that, stop and say so. The driver creates herdr tabs for its children and there is
 no fallback.
 
-The driver's own `preflight()` also refuses to launch when `gh` or `polygraph` is not
-authenticated, or when `HERDR_WORKSPACE_ID` is unset. Uncommitted changes in `~/repos/nx` do
+The driver's own `preflight()` also refuses to launch when `gh` is not authenticated, or when `HERDR_WORKSPACE_ID` is unset. Uncommitted changes in `~/repos/nx` do
 **not** block it: every worker runs in its own worktree and never touches that checkout. Run `--dry-run` to see those checks without launching anything.
 
 ## 1. Select
@@ -150,8 +148,7 @@ startup and does not replay them, so a previous round cannot be reported as a fr
 The full prompt is `references/worker-prompt.md`, which is the file to edit when you want
 every worker to behave differently. In outline:
 
-1. Bind a Polygraph session to its **own** worktree, and verify `localPath` is not the
-   shared checkout.
+1. Claim the task with `skbd start`, recording its branch and worktree.
 2. Reproduce the bug through `/reproduce-issue`, which runs it inside the sandbox.
 3. If it does not reproduce, record `not-reproducible` and stop. No PR.
 4. Fix it narrowly, with a regression test proven to fail before the fix.
@@ -188,11 +185,6 @@ else's uncommitted work in `~/repos/nx` is never at risk and never a reason to r
 relaunch finds the worktree from the last attempt and picks it up if it is still on the
 issue's branch.
 
-**The session must bind to the worktree, not the host.** A Polygraph session bound to
-`~/repos/nx` re-materializes in place and hard-resets whatever branch is checked out; on
-2026-09-09 that destroyed 12 commits' reachability in this repo. No agent runs that reset, so
-nothing reports it. Each worker checks where its session bound before it does anything else.
-
 **Workers branch from `origin/master`, never from local HEAD.** A worktree created from
 whatever HEAD happens to be silently carries the current branch's unmerged commits into the
 PR. PR #35945 shipped 6 foreign commits that way.
@@ -210,7 +202,7 @@ scripts, so it goes through `tools/review-sandbox/sandbox` via `/reproduce-issue
 ```bash
 skbd board
 herdr agent focus issue-36629      # jump into one worker's tab
-polygraph session show -s <id>     # its session, PR and CI state
+gh pr checks <pr-url>              # its PR's CI state
 ```
 
 Nothing in this pipeline marks a PR ready for review or touches the issue. Both are yours.

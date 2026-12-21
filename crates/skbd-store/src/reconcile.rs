@@ -3,8 +3,7 @@
 //! A scan sees refs and the provider's records linking them. The store already
 //! holds tasks with ids an agent may be mid-flight against. Reconciling the two
 //! is the part that must not churn. A task's id is assigned once and never
-//! recomputed, because a branch, a worktree and a Polygraph session are all
-//! named after it.
+//! recomputed, because a branch and a worktree are named after it.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};

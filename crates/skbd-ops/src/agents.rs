@@ -2083,7 +2083,7 @@ mod brief_tests {
     #[test]
     fn the_issue_brief_fits_any_repo() {
         let lower = ISSUE_BRIEF.to_lowercase();
-        for word in ["polygraph", "nrwl", "pnpm", "/users/"] {
+        for word in ["nrwl", "pnpm", "/users/"] {
             assert!(!lower.contains(word), "the brief names {word}, which belongs in a repo's own prompt");
         }
         let known = ["TASK", "REPO", "ISSUE", "TITLE", "BRANCH", "WORKTREE", "BASE_REF"];

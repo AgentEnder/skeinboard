@@ -913,8 +913,7 @@ itself is local and reversible; the force-push at the end is the one public act,
 your approval regardless.
 
 **Untouched issues.** `/work-assigned-issues` scores the `todo` column and fans background
-workers at the ones an agent can land, each in its own worktree and Polygraph session, each
-ending at a draft PR. Those workers write this same store, so their progress appears on the
+workers at the ones an agent can land, each in its own worktree, each ending at a draft PR. Those workers write this same store, so their progress appears on the
 board as they go.
 
 ## Addressing a task

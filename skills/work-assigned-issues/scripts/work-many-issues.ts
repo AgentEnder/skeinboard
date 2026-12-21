@@ -203,9 +203,7 @@ function waitWorking(name: string) {
  * A dirty host checkout is not one of them. Every worker gets its own worktree
  * cut from the remote base, and `git worktree add` reads neither the host's
  * files nor its index, so uncommitted work there is not at risk and is no
- * reason to refuse. The hazard that is real, a polygraph session binding to
- * the host path and resetting its branch (2026-09-09, 12 commits lost), is
- * checked by each worker against its own session before it does anything.
+ * reason to refuse.
  */
 async function preflight(): Promise<string[]> {
   const problems: string[] = [];
@@ -232,20 +230,13 @@ async function preflight(): Promise<string[]> {
   const auth = await run('gh', ['auth', 'status']);
   if (auth.code !== 0) problems.push('gh is not authenticated');
 
-  const who = await run('polygraph', ['whoami', '--json']);
-  if (who.code !== 0) {
-    problems.push(
-      'polygraph is not authenticated — run `polygraph auth login`'
-    );
-  }
-
   return problems;
 }
 
 // ---------------------------------------------------------------- the worktree
 
 /**
- * Branch from the remote base explicitly. A session worktree created from local
+ * Branch from the remote base explicitly. A worktree created from local
  * HEAD silently carries the current branch's unmerged commits into the PR —
  * measured on PR #35945, which shipped 6 foreign commits.
  */
@@ -274,7 +265,7 @@ async function makeWorktree(issue: Issue): Promise<string | null> {
   if (added.code !== 0)
     return `git worktree add failed: ${added.stderr.trim()}`;
 
-  // A session worktree ships no node_modules, so vitest cannot resolve
+  // A fresh worktree ships no node_modules, so vitest cannot resolve
   // vitest/config. Both levels are required: the root resolves vitest, the
   // package one resolves nx's own deps.
   for (const rel of [
