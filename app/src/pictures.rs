@@ -9,9 +9,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{AppContext as _, Context, VisualTestAppContext, point, px, size};
+use skbd_ops::asks::{self, Choice, Question};
 use skbd_ops::edit::{self, Attach, New, SetStatus};
 use skbd_ops::preview;
 
+use crate::model::{Feedback, Herdr, Loop, Task};
 use crate::{BoardView, cli};
 
 type Step = Box<dyn FnOnce(&mut BoardView, &mut Context<BoardView>)>;
@@ -358,4 +360,117 @@ pub fn draw(args: &[String]) {
         }),
     );
     shot(&mut cx, "beside-inbox");
+
+    for (name, step) in dialogs() {
+        set(
+            &mut cx,
+            Box::new(|v, cx| {
+                close_all(v);
+                step(v, cx);
+            }),
+        );
+        shot(&mut cx, name);
+    }
+}
+
+/// Close whatever the last picture left open.
+fn close_all(v: &mut BoardView) {
+    v.close_overlays();
+    v.drafts.clear();
+    v.reading = None;
+    v.creating = None;
+    v.launching = None;
+    v.adding = None;
+    v.reviewing = None;
+    v.closing = None;
+    v.choosing = None;
+    v.working_in = None;
+    v.configuring = None;
+}
+
+/// The dialogs that need agents to be on, and a card with one of everything.
+/// No agent starts, since nothing here presses a button.
+fn dialogs() -> Vec<(&'static str, Step)> {
+    let section = |name: &'static str| -> Step {
+        Box::new(move |v, cx| {
+            v.open_config(cx);
+            v.show_section(name, cx);
+        })
+    };
+    vec![
+        (
+            "busy-board",
+            Box::new(|v, _| {
+                v.inbox = false;
+                v.can_spawn = true;
+                v.board.repos = vec!["o/r".into(), "o/site".into(), "o/tools".into()];
+                v.board.default_repo = Some("o/r".into());
+                let mut staged: Vec<Task> = v
+                    .board
+                    .groups
+                    .values_mut()
+                    .flat_map(|lane| lane.extract_if(.., |t| t.id == "t-o-r-4").collect::<Vec<_>>())
+                    .collect();
+                staged.iter_mut().for_each(stage);
+                v.board.groups.entry("mine".into()).or_default().extend(staged);
+                v.sync_lists();
+            }),
+        ),
+        ("busy-menu", Box::new(|v, _| v.menu = Some(("t-o-r-4".into(), point(px(420.), px(200.)))))),
+        ("busy-detail", Box::new(|v, cx| v.open_detail("t-o-r-4", cx))),
+        ("launch", Box::new(|v, cx| v.open_launch("t-o-r-1", cx))),
+        ("add-agent", Box::new(|v, cx| v.open_add_agent("t-o-r-4", cx))),
+        ("review", Box::new(|v, cx| v.open_review(cx))),
+        ("work-in", Box::new(|v, cx| v.open_work_in("t-o-r-1", cx))),
+        ("checkout", Box::new(|v, cx| v.open_checkout_picker(None, "o/r", cx))),
+        ("close-issue", Box::new(|v, cx| v.ask_close("t-o-r-1", "o/r#1", cx))),
+        ("new-task-repos", Box::new(|v, cx| v.open_new_task(cx))),
+        ("settings-repos", section("repos")),
+        ("settings-agents", section("agents")),
+        ("settings-board", section("board")),
+        ("settings-plugins", section("plugins")),
+        (
+            "ask",
+            Box::new(|v, cx| {
+                let choice = |label: &str, about: &str| Choice { label: label.into(), description: Some(about.into()) };
+                let base = Question {
+                    question: "Which base should the fix go on?".into(),
+                    header: Some("Base".into()),
+                    options: vec![choice("master", "ships in the next minor"), choice("22.x", "ships as a patch")],
+                    multi_select: false,
+                };
+                let skip = Question { question: "Anything to skip?".into(), ..Question::default() };
+                asks::put(&cli::store_dir(), "t-o-r-1", None, vec![base, skip]).expect("the question is kept");
+                v.reload(cx);
+            }),
+        ),
+        ("ask-detail", Box::new(|v, cx| v.open_detail("t-o-r-1", cx))),
+    ]
+}
+
+/// Give a task an agent, a review loop, failing checks and a comment that waits.
+fn stage(t: &mut Task) {
+    t.lane = "mine".into();
+    t.job = "review".into();
+    t.reasons = vec!["changes requested on #9".into(), "CI failed on #9".into()];
+    t.feedback = vec![Feedback {
+        on: "github:o/r#9".into(),
+        kind: "review".into(),
+        author: "ada".into(),
+        body: "This races on Windows. Can the watcher start **after** the scan?".into(),
+        ..Feedback::default()
+    }];
+    t.agents = vec![Herdr {
+        kind: Some("claude".into()),
+        action: Some("work".into()),
+        driver: Some("tmux".into()),
+        status: Some("idle".into()),
+        ..Herdr::default()
+    }];
+    t.review_loop = Some(Loop { round: 2, max: 5, last: Some("review".into()), ..Loop::default() });
+    if let Some(pr) = t.prs.first_mut() {
+        pr.state = Some("open".into());
+        pr.ci = Some("failure".into());
+        pr.review_decision = Some("CHANGES_REQUESTED".into());
+    }
 }
