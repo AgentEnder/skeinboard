@@ -2800,25 +2800,11 @@ impl BoardView {
             .pr(px(9.))
             .pl(px(9. + depth as f32 * 14.))
             .child(
-                // The lane's colour runs down the card's left edge.
                 div()
                     .id(SharedString::from(format!("card-{}", t.id)))
                     .debug_selector(|| format!("card-{}", t.id))
                     .relative()
-                    .pl(px(3.))
                     .rounded(px(p.radius))
-                    // The lane's colour is the card's left border: three pixels
-                    // wide and following the rounded corners. It is the left
-                    // edge of a wider rounded shape, cut off at three pixels,
-                    // because a card is see-through over a picture and a
-                    // colour behind any more of it would show through.
-                    .child(div().absolute().top_0().left_0().h_full().w(px(3.)).overflow_hidden().child(
-                        div().h_full().w(px(3. + p.radius * 2.)).rounded_l(px(p.radius)).bg(if glow {
-                            p.accent
-                        } else {
-                            p.lane(lane)
-                        }),
-                    ))
                     .when(glow, |edge| {
                         edge.shadow(vec![gpui::BoxShadow {
                             inset: false,

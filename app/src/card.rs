@@ -90,10 +90,6 @@ pub fn card(
         .border_1()
         .border_color(if lit { p.accent } else { p.bg })
         .rounded(px(p.radius))
-        // The coloured border sits to the left, so the corners on that side
-        // are the inside of its curve.
-        .rounded_l(px((p.radius - 3.).max(0.)))
-        .border_l_0()
         .when(stacked, |card| card.border_dashed())
         .relative()
         .children(bevel(p.radius, 0.08, 0.4))
