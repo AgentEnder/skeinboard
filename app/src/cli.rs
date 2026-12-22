@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use skbd_ops::{Note, Ops, view};
 
-use crate::model::Board;
+use crate::model::{Board, Talk, ThreadLine};
 use crate::theme::Pack;
 
 /// The kind of a failure, for the ones the board offers a way out of.
@@ -129,7 +129,35 @@ pub fn board() -> Result<Board> {
     // `SKBD_NO_SPAWN` keeps the board from offering agent tabs at all.
     let agents = std::env::var_os("SKBD_NO_SPAWN").is_none();
     let view = run(|ops| Ok(view::board_view(ops, agents)))?;
-    serde_json::from_value(view).context("the board view is not what the app reads")
+    let mut board: Board = serde_json::from_value(view).context("the board view is not what the app reads")?;
+    board.fill_reading();
+    board.talks = talks(&board);
+    Ok(board)
+}
+
+/// What is said in the review pane of each task on the board.
+fn talks(board: &Board) -> std::collections::HashMap<String, Talk> {
+    use skbd_ops::comments;
+    let store = store_dir();
+    let tasks = crate::model::OPEN.iter().chain(&["done"]).flat_map(|lane| board.lane(lane));
+    tasks
+        .filter_map(|task| {
+            // One that cannot be read is said by the pane that shows it.
+            let book = comments::read(&store, &task.id).ok().filter(|book| !book.comments.is_empty())?;
+            let told = |c: &&comments::Comment| c.thread.is_none() || !c.replies.is_empty() || c.asked.is_some();
+            let threads = book.comments.iter().filter(told).map(|comment| ThreadLine {
+                id: comment.id.clone(),
+                at: comment.last_at().to_string(),
+                place: comments::place_text(&comment.place),
+                text: crate::derive::plain_line(&comment.text),
+                replies: comment.replies.len(),
+                needs_you: comment.needs_you(),
+                unread: comment.unread(),
+            });
+            let waits = !book.agent_off && book.comments.iter().any(comments::Comment::waits_to_send);
+            Some((task.id.clone(), Talk { threads: threads.collect(), waits }))
+        })
+        .collect()
 }
 
 /// Every pack on disk, including the ones that fail validation. The picker

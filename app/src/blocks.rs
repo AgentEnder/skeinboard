@@ -4,13 +4,13 @@ use std::ops::Range;
 
 use gpui::component::text::{TextView, TextViewStyle};
 use gpui::component::theme::ActiveTheme;
-use gpui::{Context, HighlightStyle, Pixels, SharedString, Styled, px};
+use gpui::{App, Context, HighlightStyle, Pixels, SharedString, Styled, px};
 use markdown::mdast::Node;
 use markdown::{Constructs, ParseOptions, to_mdast};
 
 use crate::BoardView;
 use crate::card::MONO;
-use crate::theme::{BLACK, CLEAR, mix};
+use crate::theme::{BLACK, CLEAR, Palette, mix};
 
 /// One paragraph, heading, list item, table, quote or code block.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,32 +68,36 @@ pub fn blocks(text: &str) -> Vec<Block> {
     if found.is_empty() { vec![Block { rows: 0..rows.len(), source: text.to_string(), raw: true }] } else { found }
 }
 
+/// Text drawn as the markdown it is, which can be selected and copied.
+pub fn markdown(p: &Palette, id: String, text: String, heading: Pixels, cx: &App) -> TextView {
+    let code = gpui::StyleRefinement::default()
+        .px(px(9.))
+        .py(px(6.))
+        .rounded(px(5.))
+        .bg(gpui::Rgba { a: 0.3, ..BLACK })
+        .font_family(MONO)
+        .text_size(px(11.));
+    let style = TextViewStyle {
+        paragraph_gap: gpui::rems(0.35),
+        heading_base_font_size: heading,
+        highlight_theme: cx.theme().highlight_theme.clone(),
+        code_block: code,
+        table_head: gpui::StyleRefinement::default().bg(gpui::Rgba { a: 0.22, ..BLACK }).text_color(p.ink_dim),
+        inline_code: HighlightStyle {
+            color: Some(p.accent_lt.into()),
+            background_color: Some(mix(p.accent, CLEAR, 0.12).into()),
+            ..Default::default()
+        },
+        is_dark: true,
+        ..TextViewStyle::default()
+    };
+    TextView::markdown(SharedString::from(id), text).style(style).selectable(true)
+}
+
 impl BoardView {
-    /// Text drawn as the markdown it is, which can be selected and copied.
+    /// Text drawn as the markdown it is, in the board's colours.
     pub fn markdown(&self, id: String, text: String, heading: Pixels, cx: &Context<Self>) -> TextView {
-        let p = self.palette;
-        let code = gpui::StyleRefinement::default()
-            .px(px(9.))
-            .py(px(6.))
-            .rounded(px(5.))
-            .bg(gpui::Rgba { a: 0.3, ..BLACK })
-            .font_family(MONO)
-            .text_size(px(11.));
-        let style = TextViewStyle {
-            paragraph_gap: gpui::rems(0.35),
-            heading_base_font_size: heading,
-            highlight_theme: cx.theme().highlight_theme.clone(),
-            code_block: code,
-            table_head: gpui::StyleRefinement::default().bg(gpui::Rgba { a: 0.22, ..BLACK }).text_color(p.ink_dim),
-            inline_code: HighlightStyle {
-                color: Some(p.accent_lt.into()),
-                background_color: Some(mix(p.accent, CLEAR, 0.12).into()),
-                ..Default::default()
-            },
-            is_dark: true,
-            ..TextViewStyle::default()
-        };
-        TextView::markdown(SharedString::from(id), text).style(style).selectable(true)
+        markdown(&self.palette, id, text, heading, cx)
     }
 }
 

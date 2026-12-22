@@ -105,7 +105,8 @@ impl BoardView {
             return None;
         }
         let p = &self.palette;
-        let shown = crate::state::columns(&self.board)
+        let shown = self
+            .columns()
             .into_iter()
             .chain(["done"])
             .flat_map(|lane| self.visible_tasks(lane))

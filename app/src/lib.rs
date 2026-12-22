@@ -30,6 +30,7 @@ mod mp4;
 mod newtask;
 mod notice;
 mod overlay;
+mod pane;
 mod picker;
 #[cfg(feature = "pictures")]
 pub mod pictures;
@@ -67,7 +68,7 @@ use skbd_ops::{edit, github, view};
 use card::MONO;
 use keys::MAC;
 use menubar::Command;
-use model::{Board, COLUMNS, Task};
+use model::{Board, COLUMNS, OPEN, READING, Task};
 use settings::Settings;
 use state::{Filters, Sort};
 use theme::{BLACK, CLEAR, Pack, Palette, WHITE, alpha, mix};
@@ -322,6 +323,14 @@ struct BoardView {
     menu_strip: Option<gpui::Entity<gpui::component::menu::AppMenuBar>>,
     /// Where the board is in its window, below any menu strip and inside any frame.
     area: Bounds<gpui::Pixels>,
+    /// The review board is showing in place of the main one.
+    reads: bool,
+    /// When comments were last sent on for each task, so that one that cannot go is not tried without rest.
+    sent_on: HashMap<String, std::time::Instant>,
+    /// The window the board is in.
+    own_window: Option<gpui::AnyWindowHandle>,
+    /// The review windows that are open, by task.
+    panes: HashMap<String, pane::Open>,
 }
 
 /// The program's file. It is found once, at the start, because Linux stops
@@ -363,7 +372,9 @@ impl BoardView {
             theme::roll(),
         )
         .cloned();
+        let reads = settings.is("view", "review");
         let lane = model::COLUMNS.iter().copied().find(|l| settings.is("lane", l)).unwrap_or("mine");
+        let lane = if reads { model::FOR_YOU } else { lane };
         let filters = Filters {
             text: String::new(),
             hidden: Self::saved_hidden(&settings),
@@ -494,9 +505,10 @@ impl BoardView {
             starts: Default::default(),
             visible: HashMap::new(),
             shown: HashMap::new(),
-            lists: COLUMNS.iter().map(|l| (*l, ListState::new(0, ListAlignment::Top, px(600.)))).collect(),
-            lanes: COLUMNS
+            lists: OPEN.iter().chain(&READING).map(|l| (*l, ListState::new(0, ListAlignment::Top, px(600.)))).collect(),
+            lanes: OPEN
                 .iter()
+                .chain(&READING)
                 .map(|l| {
                     let board = cx.weak_entity();
                     (*l, cx.new(|_| Lane { board, lane: l }))
@@ -516,6 +528,10 @@ impl BoardView {
             can_spawn: false,
             menu_strip: None,
             area: Bounds::default(),
+            reads,
+            sent_on: HashMap::new(),
+            own_window: None,
+            panes: HashMap::new(),
             error: None,
         };
         if let Some(pack) = pack {
@@ -637,6 +653,7 @@ impl BoardView {
         kit::wear(&palette, cx);
         self.terminals.update(cx, |pane, cx| pane.set_palette(palette, cx));
         self.surface.update(cx, |surface, cx| surface.set_palette(palette, cx));
+        self.dress_panes(cx);
         self.draw_icons(&pack);
         self.wash = pack.manifest.tokens.get("--bg-wash").and_then(|css| backdrop::Wash::parse(css));
         self.wash_image = None;
@@ -933,7 +950,7 @@ impl BoardView {
     fn take(&mut self, loaded: anyhow::Result<Board>, cx: &mut Context<Self>) {
         match loaded {
             Ok(board) => {
-                let blocked = COLUMNS
+                let blocked = OPEN
                     .iter()
                     .flat_map(|l| board.lane(l))
                     .filter(|t| t.herdr().is_some_and(|h| h.status.as_deref() == Some("blocked")))
@@ -946,8 +963,8 @@ impl BoardView {
                 self.sync_drafts(cx);
                 self.sync_asks(cx);
                 let handed_back = derive::handed_back(
-                    COLUMNS.iter().flat_map(|l| self.board.lane(l)),
-                    COLUMNS.iter().flat_map(|l| board.lane(l)),
+                    OPEN.iter().flat_map(|l| self.board.lane(l)),
+                    OPEN.iter().flat_map(|l| board.lane(l)),
                 );
                 self.handed_back.extend(handed_back);
                 self.note_changes(&board);
@@ -961,6 +978,7 @@ impl BoardView {
                 let tasked = self.board.groups.values().flatten().flat_map(|t| &t.agents);
                 let tasked = tasked.filter_map(|a| a.builtin_term().map(str::to_string)).collect();
                 self.terminals.update(cx, |pane, cx| pane.set_tasked(tasked, cx));
+                self.tell_panes(cx);
             }
             Err(err) => self.error = Some(format!("{err:#}").into()),
         }
@@ -970,7 +988,11 @@ impl BoardView {
     /// The first load notifies about nothing, because everything is new then.
     fn note_arrivals(&mut self, board: &Board) {
         // A task between two rounds of its review loop passes through your column, and is not yours.
-        let mine: Vec<Task> = board.lane("mine").iter().filter(|t| !self.agent_turn_pending(t)).cloned().collect();
+        let yours = board.lane("mine").iter().chain(
+            // Your own PRs on the review board are on the main one too, which has its own say.
+            board.lane(model::FOR_YOU).iter().filter(|t| t.lane == "reading"),
+        );
+        let mine: Vec<Task> = yours.filter(|t| !self.agent_turn_pending(t)).cloned().collect();
         if let (Some(before), true) = (&self.yours, self.notices)
             && let Some(notice) = notice::of(before, &mine)
         {
@@ -985,7 +1007,7 @@ impl BoardView {
         use std::hash::{Hash, Hasher};
         let mut next = HashMap::new();
         let mut changed = std::collections::HashSet::new();
-        for t in COLUMNS.iter().flat_map(|l| board.lane(l)) {
+        for t in OPEN.iter().flat_map(|l| board.lane(l)) {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             format!("{:?}", (&t.status, &t.reasons, &t.request, &t.agents, &t.prs, &t.issues)).hash(&mut hasher);
             let signature = hasher.finish();
@@ -1043,6 +1065,7 @@ impl BoardView {
                 view.take(loaded, cx);
                 view.refetch_handed_back(cx);
                 view.drain_reviews(cx);
+                view.drain_comments(cx);
                 view.fade_flash(cx);
                 cx.notify();
             })
@@ -1089,6 +1112,7 @@ impl BoardView {
                     }
                     view.refetch_handed_back(cx);
                     view.drain_reviews(cx);
+                    view.drain_comments(cx);
                     view.fade_flash(cx);
                     cx.notify();
                 })
@@ -1114,8 +1138,10 @@ impl BoardView {
             if watcher.watch(&cli::tasks_dir(), RecursiveMode::Recursive).is_err() {
                 return;
             }
-            // A draft put up for a read is a file here, and so is a question an agent asks.
-            for dir in [skbd_ops::preview::dir(&cli::store_dir()), skbd_ops::asks::dir(&cli::store_dir())] {
+            // A draft put up for a read is a file here, and so are a question an agent asks and a task's comments.
+            let store = cli::store_dir();
+            let dirs = [skbd_ops::preview::dir(&store), skbd_ops::asks::dir(&store), skbd_ops::comments::dir(&store)];
+            for dir in dirs {
                 if std::fs::create_dir_all(&dir).is_ok() {
                     let _ = watcher.watch(&dir, RecursiveMode::NonRecursive);
                 }
@@ -1134,6 +1160,7 @@ impl BoardView {
                     view.take(loaded, cx);
                     view.refetch_handed_back(cx);
                     view.drain_reviews(cx);
+                    view.drain_comments(cx);
                     view.fade_flash(cx);
                     cx.notify();
                 });
@@ -1150,7 +1177,7 @@ impl BoardView {
         let mut chosen = std::mem::take(&mut self.chosen);
         chosen.retain(|id| self.shown_task(id).is_some());
         self.chosen = chosen;
-        for lane in COLUMNS {
+        for lane in OPEN.into_iter().chain(READING) {
             let all = self.board.lane(lane);
             let kept: Vec<usize> = self
                 .filters
@@ -1191,7 +1218,7 @@ impl BoardView {
     }
 
     fn task(&self, id: &str) -> Option<&Task> {
-        COLUMNS.iter().flat_map(|l| self.board.lane(l)).find(|t| t.id == id)
+        OPEN.iter().flat_map(|l| self.board.lane(l)).find(|t| t.id == id)
     }
 
     /// A task in a column or in the done drawer, which the details can show.
@@ -1710,15 +1737,7 @@ impl BoardView {
             notice::Opens::Task(id) => {
                 self.close_overlays();
                 // A task that is filtered out or done still has details to show.
-                let found = COLUMNS
-                    .iter()
-                    .copied()
-                    .find_map(|lane| self.visible_tasks(lane).iter().position(|t| &t.id == id).map(|at| (lane, at)));
-                if let Some((lane, at)) = found {
-                    self.lane = lane;
-                    self.selected = Some(id.clone());
-                    self.lists[lane].scroll_to_reveal_item(at);
-                }
+                self.reveal(id);
                 self.open_detail(id, cx);
             }
         }
@@ -1726,15 +1745,69 @@ impl BoardView {
 
     /// Go to a task wherever it is on the board.
     fn jump_to(&mut self, id: &str, cx: &mut Context<Self>) {
-        let found = COLUMNS
-            .iter()
-            .copied()
+        if !self.reveal(id) {
+            return self.say("that task is filtered out or done", cx);
+        }
+        cx.notify();
+    }
+
+    /// Select a task's card and scroll to it, on the board that is showing when it is on both.
+    fn reveal(&mut self, id: &str) -> bool {
+        let here = self.columns();
+        let found = here
+            .into_iter()
+            .chain(COLUMNS)
+            .chain(READING)
             .find_map(|lane| self.visible_tasks(lane).iter().position(|t| t.id == id).map(|at| (lane, at)));
-        let Some((lane, at)) = found else { return self.say("that task is filtered out or done", cx) };
+        let Some((lane, at)) = found else { return false };
+        self.reads = READING.contains(&lane);
         self.lane = lane;
         self.selected = Some(id.to_string());
         self.lists[lane].scroll_to_reveal_item(at);
+        true
+    }
+
+    /// The columns of the board that is showing.
+    pub(crate) fn columns(&self) -> Vec<&'static str> {
+        if self.reads { READING.to_vec() } else { state::columns(&self.board) }
+    }
+
+    /// Go between the main board and the review board.
+    pub(crate) fn toggle_reads(&mut self, cx: &mut Context<Self>) {
+        self.close_overlays();
+        self.show_reads(!self.reads || self.inbox);
+        self.audio.play("lane");
         cx.notify();
+    }
+
+    fn show_reads(&mut self, on: bool) {
+        self.inbox = false;
+        self.inbox_typing = false;
+        self.reads = on;
+        self.settings.set("view", Some(if on { "review" } else { "board" }));
+        let lane = if on {
+            model::FOR_YOU
+        } else {
+            COLUMNS.iter().copied().find(|lane| self.settings.is("lane", lane)).unwrap_or("mine")
+        };
+        self.go_lane(lane);
+    }
+
+    /// Shown in the header: opens the review board, and says how many tasks wait to be read.
+    fn reads_button(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = self.palette;
+        let here = self.reads && !self.inbox;
+        let count = self.visible.get(model::FOR_YOU).map_or(0, Vec::len);
+        let label = match (here, count) {
+            (true, _) => "\u{25a6} board".to_string(),
+            (false, 0) => "\u{25a4} reviews".to_string(),
+            (false, n) => format!("\u{25a4} reviews {n}"),
+        };
+        self.button("reviews", label)
+            .tooltip(overlay::tip(if here { "main board (p)" } else { "review board (p)" }))
+            .when(count > 0 && !here, |b| b.text_color(p.review).border_color(mix(p.review, CLEAR, 0.4)))
+            .on_click(cx.listener(|view, _, _, cx| view.toggle_reads(cx)))
+            .into_any_element()
     }
 
     fn refetch(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -1772,12 +1845,12 @@ impl BoardView {
     }
 
     fn move_lane(&mut self, delta: i32) {
-        let columns = state::columns(&self.board);
+        let columns = self.columns();
         let at = columns.iter().position(|l| *l == self.lane).unwrap_or(0) as i32;
         let next = (at + delta).rem_euclid(columns.len() as i32);
         self.go_lane(columns[next as usize]);
         self.audio.play("lane");
-        self.audio.play(&format!("col:{}", self.lane));
+        self.audio.play(&format!("col:{}", model::like(self.lane)));
     }
 
     fn toggle_drawer(&mut self) {
@@ -1791,7 +1864,9 @@ impl BoardView {
     }
 
     fn go_lane(&mut self, lane: &'static str) {
-        self.settings.set("lane", Some(lane));
+        if !self.reads {
+            self.settings.set("lane", Some(lane));
+        }
         self.lane = lane;
         self.selected = self.visible_tasks(lane).first().map(|t| t.id.clone());
     }
@@ -1983,7 +2058,7 @@ impl BoardView {
             "l" | "right" => return self.step(|view| view.move_lane(1), cx),
             digit @ ("1" | "2" | "3" | "4" | "5" | "6") => {
                 let at: usize = digit.parse().unwrap_or(1);
-                if let Some(lane) = state::columns(&self.board).get(at - 1) {
+                if let Some(lane) = self.columns().get(at - 1) {
                     self.go_lane(lane);
                 }
                 return cx.notify();
@@ -2008,6 +2083,7 @@ impl BoardView {
             "v" => Command::Backdrop,
             "m" => Command::Mute,
             "i" => Command::Inbox,
+            "p" => Command::Reviews,
             _ => return,
         };
         // A key with no card under it does nothing, and says nothing.
@@ -2084,7 +2160,7 @@ impl BoardView {
             return;
         }
         self.last_enter = Some(now);
-        self.audio.play(&format!("col:{lane}"));
+        self.audio.play(&format!("col:{}", model::like(lane)));
     }
 
     fn column_sound(&self, lane: &'static str) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
@@ -2157,6 +2233,7 @@ impl BoardView {
             )
             .child(grip().flex_1().h_full())
             .child(self.inbox_button(cx))
+            .child(self.reads_button(cx))
             .children(self.blocked_button(cx))
             .children(self.asks_button(cx))
             .children(self.drafts_button(cx))
@@ -2316,7 +2393,7 @@ impl BoardView {
     /// The loudest thing in the header: an agent has stopped and is waiting.
     fn blocked_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let p = self.palette;
-        let blocked: Vec<&Task> = COLUMNS
+        let blocked: Vec<&Task> = OPEN
             .iter()
             .flat_map(|l| self.visible_tasks(l))
             .filter(|t| t.herdr().is_some_and(|h| h.status.as_deref() == Some("blocked")))
@@ -2343,7 +2420,7 @@ impl BoardView {
     /// Your PRs whose base moved, as the command that rebases them.
     fn rebase_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let p = self.palette;
-        let mut stale: Vec<String> = COLUMNS
+        let mut stale: Vec<String> = OPEN
             .iter()
             .flat_map(|l| self.visible_tasks(l))
             // A task whose agent is on the rebase now is already taken care of.
@@ -2378,6 +2455,9 @@ impl BoardView {
 
     /// A column's name: the pack's own, where it gives one.
     fn heading(&self, lane: &str) -> String {
+        if READING.contains(&lane) {
+            return model::heading(lane).to_string();
+        }
         self.pack
             .as_ref()
             .and_then(|p| p.manifest.headings.get(lane).cloned())
@@ -2583,6 +2663,8 @@ impl BoardView {
             if cancel {
                 let id = id.clone();
                 view.act("cancelled the request", cx, move || cli::run(|ops| edit::clear_request(ops, &id)));
+            } else if action == "review" {
+                view.queue_review(&id, cx);
             } else {
                 view.spawn_agent(&id, action, cx);
             }
@@ -2617,6 +2699,23 @@ impl BoardView {
         let live = t.herdr().is_some_and(|h| h.status.is_some());
         let queued = t.request.as_ref().map(|r| r.action.as_str());
         let mut out = Vec::new();
+        if READING.contains(&lane) && menu::readable(t) {
+            let id = t.id.clone();
+            let open = if lane == model::FOR_YOU {
+                self.gold("open-review", "open review")
+            } else {
+                self.button("open-review", "open review")
+            };
+            out.push(
+                open.px(px(7.))
+                    .py(px(3.))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.open_pane(&id, None, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
         if self.failed.contains_key(&t.id) {
             let id = t.id.clone();
             out.push(
@@ -2774,9 +2873,10 @@ impl BoardView {
         let showing = self.showing();
         let p = &self.palette;
         let count = self.visible.get(lane).map_or(0, Vec::len);
-        let color = p.lane(lane);
-        let motion = self.pack.as_ref().and_then(|p| p.manifest.motion.get(lane).cloned());
-        let icon = self.icon(lane, 30.).map(|icon| moving(icon, motion.as_deref(), self.started.elapsed()));
+        let look = model::like(lane);
+        let color = p.lane(look);
+        let motion = self.pack.as_ref().and_then(|p| p.manifest.motion.get(look).cloned());
+        let icon = self.icon(look, 30.).map(|icon| moving(icon, motion.as_deref(), self.started.elapsed()));
         let cards = gpui::AnyView::from(self.lanes[lane].clone()).cached(gpui::StyleRefinement::default().size_full());
         div()
             .id(SharedString::from(format!("column-{lane}")))
@@ -3131,7 +3231,7 @@ impl Render for BoardView {
         let p = self.palette;
         let strip = self.title_strip();
         self.area = board_area(window, strip.is_some());
-        let lanes = state::columns(&self.board);
+        let lanes = self.columns();
         let columns: Vec<_> = lanes.into_iter().map(|lane| self.column(lane).into_any_element()).collect();
         let main = if self.inbox {
             self.inbox_view(cx)
@@ -3300,6 +3400,14 @@ pub fn run() {
             let (window, view) = opened.await.expect("the board's window opens");
             cx.update(|cx| {
                 menubar::install(cx, &view, window);
+                view.update(cx, |view, _| view.own_window = Some(window));
+                // The review windows are the board's, so closing it ends the app with them open too.
+                cx.on_window_closed(move |cx, closed| {
+                    if closed == window.window_id() {
+                        cx.quit();
+                    }
+                })
+                .detach();
                 // A relaunch replaces the process, and macOS does not hand the new one the
                 // front by itself. So the window is brought forward once it exists.
                 if front {
@@ -3311,13 +3419,6 @@ pub fn run() {
         })
         .detach();
         notice::ask();
-        // The board is one window, so closing it ends the app.
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
         if front {
             cx.activate(true);
         }

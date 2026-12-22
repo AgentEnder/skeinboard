@@ -3,7 +3,29 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
+/// The main board's columns.
 pub const COLUMNS: [&str; 6] = ["todo", "community", "active", "mine", "review", "ready"];
+
+/// Every group with an open task in it. `reading` holds the tasks only the review board shows.
+pub const OPEN: [&str; 7] = ["todo", "community", "active", "mine", "review", "ready", "reading"];
+
+/// The review board's columns. Its tasks are copies, so they are in no loop over the tasks.
+pub const READING: [&str; 3] = [QUEUED, IN_AGENT, FOR_YOU];
+const QUEUED: &str = "reading:queued";
+const IN_AGENT: &str = "reading:agent";
+/// The review board's column of what waits for the person to read it.
+pub const FOR_YOU: &str = "reading:human";
+
+/// The main board's column that a column looks and sounds like. Themes know only the main board's.
+pub fn like(lane: &str) -> &str {
+    match lane {
+        QUEUED => "todo",
+        IN_AGENT => "active",
+        FOR_YOU => "mine",
+        "reading" => "review",
+        _ => lane,
+    }
+}
 
 pub fn heading(lane: &str) -> &'static str {
     match lane {
@@ -13,6 +35,10 @@ pub fn heading(lane: &str) -> &'static str {
         "review" => "in review",
         "community" => "with others",
         "ready" => "ready to merge",
+        "reading" => "to review",
+        QUEUED => "queued for review",
+        IN_AGENT => "in agent review",
+        FOR_YOU => "ready for human review",
         _ => "",
     }
 }
@@ -25,6 +51,9 @@ pub fn empty_text(lane: &str) -> &'static str {
         "review" => "nothing in review",
         "community" => "nothing handed off",
         "ready" => "nothing ready",
+        QUEUED => "nothing queued",
+        IN_AGENT => "nothing under review",
+        FOR_YOU => "nothing to read",
         _ => "",
     }
 }
@@ -48,6 +77,48 @@ pub struct Board {
     /// The ways the installed plugins slice their items, for the filter menu.
     #[serde(default)]
     pub facets: Vec<FacetSpec>,
+    /// What is said in each task's review pane.
+    #[serde(skip)]
+    pub talks: HashMap<String, Talk>,
+}
+
+/// The comments on one task's changes, as the board needs them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Talk {
+    pub threads: Vec<ThreadLine>,
+    /// Something waits to be sent to an agent, and the agent is on.
+    pub waits: bool,
+}
+
+impl Talk {
+    pub fn needs_you(&self) -> bool {
+        self.threads.iter().any(|thread| thread.needs_you)
+    }
+
+    pub fn unread(&self) -> bool {
+        self.threads.iter().any(|thread| thread.unread)
+    }
+}
+
+/// One comment's thread in one line.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ThreadLine {
+    pub id: String,
+    pub at: String,
+    pub place: String,
+    pub text: String,
+    pub replies: usize,
+    pub needs_you: bool,
+    pub unread: bool,
+}
+
+/// Where a task is on the review board.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Reading {
+    pub column: String,
+    /// What its agent is at, or why it waits for the person.
+    pub why: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -91,6 +162,17 @@ pub struct HerdrState {
 }
 
 impl Board {
+    /// Put a copy of each task that waits for a review in its column of the review board.
+    pub fn fill_reading(&mut self) {
+        let mut columns: HashMap<String, Vec<Task>> = HashMap::new();
+        for task in OPEN.iter().flat_map(|lane| self.lane(lane)) {
+            let Some(reading) = &task.reading else { continue };
+            columns.entry(format!("reading:{}", reading.column)).or_default().push(task.clone());
+        }
+        self.groups.retain(|lane, _| !READING.contains(&lane.as_str()));
+        self.groups.extend(columns);
+    }
+
     pub fn lane(&self, lane: &str) -> &[Task] {
         self.groups.get(lane).map(Vec::as_slice).unwrap_or(&[])
     }
@@ -137,6 +219,7 @@ pub struct Task {
     /// for failing checks on a PR of yours.
     pub next: Option<String>,
     pub lane: String,
+    pub reading: Option<Reading>,
     /// The record's file, shown when it will not parse.
     pub file: String,
 }

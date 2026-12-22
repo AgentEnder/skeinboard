@@ -6,7 +6,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::derive::epoch_of;
-use crate::model::{Board, COLUMNS, Ref, Task};
+use crate::model::{Board, COLUMNS, OPEN, Ref, Task};
 
 /// One way to slice the board. A task carries some values in each, or none.
 /// `Of` is a facet a plugin declares, by its key. The rest are the board's own.
@@ -207,7 +207,7 @@ impl Filters {
         let mut counts: BTreeMap<String, usize> =
             self.hidden.get(&facet).into_iter().flatten().map(|v| (v.clone(), 0)).collect();
         let mut ranks: HashMap<&str, u8> = HashMap::new();
-        for t in COLUMNS.iter().chain(&["done"]).flat_map(|lane| board.lane(lane)) {
+        for t in OPEN.iter().chain(&["done"]).flat_map(|lane| board.lane(lane)) {
             for value in facet.values(t) {
                 *counts.entry(value).or_default() += 1;
             }

@@ -9,7 +9,7 @@ use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gra
 use crate::card::MONO;
 use crate::field::Field;
 use crate::field::{self, Typed};
-use crate::model::{COLUMNS, Task};
+use crate::model::{OPEN, Task};
 use crate::theme::{BLACK, CLEAR, mix};
 use crate::{BoardView, menu};
 
@@ -257,7 +257,7 @@ impl BoardView {
         match (ask.on, self.shown_task(&ask.id)) {
             (On::Repos, _) => ask.repos.repos(&self.board.repos),
             (On::Related, Some(lead)) => {
-                let open = COLUMNS.iter().flat_map(|lane| self.board.lane(lane));
+                let open = OPEN.iter().flat_map(|lane| self.board.lane(lane));
                 let open: Vec<&Task> = open.filter(|t| unstarted(t) && !self.starting.contains_key(&t.id)).collect();
                 ask.related.tasks(lead, &open)
             }

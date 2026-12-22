@@ -12,7 +12,7 @@ use gpui::{
 
 use crate::BoardView;
 use crate::card::MONO;
-use crate::model::COLUMNS;
+use crate::model::OPEN;
 use crate::state::Facet;
 use crate::term;
 use crate::theme::{BLACK, CLEAR, mix};
@@ -108,7 +108,7 @@ impl BoardView {
     /// The value a value sits under: the one a ref on the board gives beside
     /// it. One that no ref holds any more goes by its own path.
     fn above_value(&self, facet: Facet, above: Facet, value: &str) -> String {
-        let lanes = COLUMNS.iter().chain(&["done"]).flat_map(|lane| self.board.lane(lane));
+        let lanes = OPEN.iter().chain(&["done"]).flat_map(|lane| self.board.lane(lane));
         let mut refs = lanes.flat_map(|t| t.issues.iter().chain(&t.prs));
         let held = refs.find(|r| r.facets.get(facet.key()).is_some_and(|v| v == value));
         let beside = held.and_then(|r| r.facets.get(above.key()).cloned());
@@ -118,7 +118,7 @@ impl BoardView {
     /// The menu's rows from top to bottom. A section with nothing to choose between is left out.
     pub fn filter_rows(&self) -> Vec<Row> {
         let (filters, board) = (&self.filters, &self.board);
-        let mine = COLUMNS.iter().chain(&["done"]).flat_map(|lane| board.lane(lane));
+        let mine = OPEN.iter().chain(&["done"]).flat_map(|lane| board.lane(lane));
         let mut rows = vec![Row::Mine { count: mine.filter(|t| t.prs.iter().any(|r| !r.theirs)).count() }];
         for section in self.sections() {
             let facet = section.facet();

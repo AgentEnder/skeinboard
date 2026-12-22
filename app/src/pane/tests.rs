@@ -1,0 +1,507 @@
+//! The review pane, driven by clicks and keys against a real git repository
+//! and a `gh` that is a script.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::MutexGuard;
+
+use gpui::component::diff::DiffSide;
+use gpui::{AppContext as _, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size};
+use serde_json::{Value, json};
+use skbd_ops::changes::Version;
+use skbd_ops::comments::{self, Asked, By, Comment, Place, Reply, Side};
+use skbd_ops::{Ops, Store};
+
+use super::ReviewPane;
+use super::source::Kind;
+use crate::cli;
+use crate::ui_tests::{STORE, bounds, click, press};
+
+const TASK: &str = "t-7";
+
+/// Answers from the files beside it, and keeps what it was asked.
+const GH: &str = r#"#!/bin/sh
+here="$(dirname "$0")"
+printf '%s\n--\n' "$*" >> "$here/asked"
+case "$*" in
+  *"addPullRequestReviewThread("*) echo '{"data":{"t0":{"thread":{"id":"T0"}},"t1":{"thread":{"id":"T1"}}}}' ;;
+  *"addPullRequestReview("*) echo '{"data":{"addPullRequestReview":{"pullRequestReview":{"id":"PRR","url":"https://x/r"}}}}' ;;
+  *"headRefOid state"*) cat "$here/pull" ;;
+  *reviewThreads*) cat "$here/threads" ;;
+  "pr create"*) echo 'https://github.com/o/r/pull/9' ;;
+  *) echo '{"data":{}}' ;;
+esac
+"#;
+
+/// The settings a bench adds to what the board's own tests set.
+const ADDED: [&str; 4] = ["SKBD_REPOS_DIR", "ISSUE_WORKTREE_ROOT", "GIT_CONFIG_GLOBAL", "SKBD_MUX"];
+
+struct Bench {
+    _lock: MutexGuard<'static, ()>,
+    dir: PathBuf,
+    ops: Ops,
+}
+
+fn sh(dir: &Path, args: &[&str]) -> String {
+    let done = Command::new("git").args(args).current_dir(dir).output().unwrap();
+    assert!(done.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&done.stderr));
+    String::from_utf8_lossy(&done.stdout).trim().to_string()
+}
+
+/// What the branch makes of `src/a.rs`, which is more than a window holds.
+fn worked() -> String {
+    let long: Vec<(usize, String)> = (40..=110).map(|at| (at, format!("let line_{at} = 0;"))).collect();
+    let mut lines: Vec<(usize, &str)> = vec![(3, "let three = helper();")];
+    lines.extend(long.iter().map(|(at, text)| (*at, text.as_str())));
+    code(120, &lines)
+}
+
+/// `many` numbered lines of code, with some of them replaced.
+fn code(many: usize, instead: &[(usize, &str)]) -> String {
+    (1..=many)
+        .map(|at| match instead.iter().find(|(line, _)| *line == at) {
+            Some((_, text)) => format!("{text}\n"),
+            None => format!("let line_{at} = {at};\n"),
+        })
+        .collect()
+}
+
+impl Bench {
+    /// A task whose worktree is on the branch `work`, which changes two files.
+    /// With a `pr`, the branch is pull request 7.
+    fn new(pr: Option<Value>) -> Self {
+        let lock = STORE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let dir = tempfile::tempdir().unwrap().keep().canonicalize().unwrap();
+        for made in ["repos", "trees", "store", "origin/r"] {
+            std::fs::create_dir_all(dir.join(made)).unwrap();
+        }
+        std::fs::write(dir.join("gh"), GH).unwrap();
+        assert!(Command::new("chmod").arg("755").arg(dir.join("gh")).status().unwrap().success());
+        let config = "[user]\nname = t\nemail = t@example.com\n[init]\ndefaultBranch = main\n";
+        std::fs::write(dir.join("gitconfig"), config).unwrap();
+        // SAFETY: the lock above means no other test is reading these.
+        unsafe {
+            std::env::set_var("SKBD_DIR", dir.join("store"));
+            std::env::set_var("SKBD_NO_SPAWN", "1");
+            std::env::set_var("SKBD_NO_DAEMON", "1");
+            std::env::set_var("SKBD_CODEX_SESSIONS", "/nonexistent/skeinboard-ui");
+            std::env::set_var("SKBD_CLAUDE_BIN", "/nonexistent/claude");
+            std::env::set_var("SKBD_HERDR_BIN", "/nonexistent/herdr");
+            std::env::set_var("SKBD_GH_BIN", dir.join("gh"));
+            std::env::set_var("SKBD_MUX", "herdr");
+            std::env::set_var("SKBD_REPOS_DIR", dir.join("repos"));
+            std::env::set_var("ISSUE_WORKTREE_ROOT", dir.join("trees"));
+            std::env::set_var("GIT_CONFIG_GLOBAL", dir.join("gitconfig"));
+        }
+        let origin = dir.join("origin/r");
+        sh(&origin, &["init", "-q", "-b", "main"]);
+        std::fs::create_dir_all(origin.join("src")).unwrap();
+        std::fs::write(origin.join("src/a.rs"), code(120, &[])).unwrap();
+        std::fs::write(origin.join("src/b.rs"), code(20, &[])).unwrap();
+        std::fs::write(origin.join("lib.rs"), "fn helper() {}\n").unwrap();
+        sh(&origin, &["add", "-A"]);
+        sh(&origin, &["commit", "-q", "-m", "base"]);
+        sh(&origin, &["checkout", "-q", "-b", "work"]);
+        std::fs::write(origin.join("src/a.rs"), worked()).unwrap();
+        std::fs::write(origin.join("src/b.rs"), code(20, &[(5, "let five = 0;")])).unwrap();
+        sh(&origin, &["commit", "-q", "-am", "the work"]);
+        sh(&origin, &["update-ref", "refs/pull/7/head", "HEAD"]);
+        sh(&origin, &["update-ref", "refs/pull/9/head", "HEAD"]);
+        let head = sh(&origin, &["rev-parse", "HEAD"]);
+        sh(&origin, &["checkout", "-q", "main"]);
+        let (from, checkout, tree) = (origin.display().to_string(), dir.join("repos/r"), dir.join("trees/work"));
+        sh(&dir, &["clone", "-q", &from, &checkout.display().to_string()]);
+        sh(&checkout, &["worktree", "add", "-q", "-b", "work", &tree.display().to_string(), "origin/work"]);
+
+        let pull =
+            json!({ "data": { "repository": { "pullRequest": { "id": "PR", "headRefOid": head, "state": "OPEN" } } } });
+        std::fs::write(dir.join("pull"), pull.to_string()).unwrap();
+        let ops = Ops::at(Store::at(dir.join("store")));
+        let refs: Vec<Value> = pr
+            .into_iter()
+            .map(|extra| {
+                let mut fields = json!({
+                    "ref": "github:o/r#7", "kind": "pr", "state": "open", "url": "https://github.com/o/r/pull/7",
+                    "title": "The work", "headRefName": "work", "baseRefName": "main",
+                    "lastCommitAt": "2026-01-01T00:00:00Z",
+                });
+                fields.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+                fields
+            })
+            .chain([json!({ "ref": "github:o/r#1", "kind": "issue", "state": "open" })])
+            .collect();
+        let front = json!({
+            "id": TASK, "title": "Seven", "status": "pr-open", "refs": refs, "branch": "work", "worktree": tree,
+        });
+        ops.store.write(TASK, &serde_json::from_value(front).unwrap(), "").unwrap();
+        let bench = Self { _lock: lock, dir, ops };
+        bench.threads(&head, json!([]));
+        bench
+    }
+
+    fn threads(&self, head: &str, nodes: Value) {
+        let pull = json!({
+            "headRefOid": head, "headRefName": "work", "headRepository": { "nameWithOwner": "o/r" },
+            "reviewThreads": { "pageInfo": { "hasNextPage": false }, "nodes": nodes },
+        });
+        let answer = json!({ "data": { "viewer": { "login": "me" }, "repository": { "pullRequest": pull } } });
+        std::fs::write(self.dir.join("threads"), answer.to_string()).unwrap();
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        std::fs::write(self.dir.join("trees/work").join(path), text).unwrap();
+    }
+
+    fn comments(&self) -> Vec<Comment> {
+        comments::read(&self.ops.store.dir, TASK).unwrap().comments
+    }
+
+    fn add(&self, comment: Comment) -> String {
+        let subject = skbd_ops::changes::subject(&self.ops, TASK, None).unwrap();
+        subject.fetch_if_stale().unwrap();
+        let version = if subject.pr.is_some() { Version::Pushed } else { Version::Local };
+        comments::add(&self.ops, TASK, &subject.span(version).unwrap(), comment).unwrap()
+    }
+
+    fn asked(&self) -> String {
+        std::fs::read_to_string(self.dir.join("asked")).unwrap_or_default()
+    }
+
+    /// Open the task's pane in a window of its own.
+    fn open<'a>(&self, cx: &'a mut TestAppContext) -> (Entity<ReviewPane>, &'a mut VisualTestContext) {
+        cx.update(|cx| {
+            gpui::init(cx);
+            crate::kit::init(cx);
+        });
+        let board = cli::board().unwrap();
+        let card = board.groups.values().flatten().find(|task| task.id == TASK).unwrap().clone();
+        let mut made = None;
+        let window = cx.add_window(|window, cx| {
+            let palette = crate::theme::Palette::default();
+            let pane = cx.new(|cx| ReviewPane::new(gpui::WeakEntity::new_invalid(), card, palette, None, window, cx));
+            let focus = pane.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            made = Some(pane.clone());
+            gpui::base::Root::new(pane, window, cx)
+        });
+        let cx = Box::leak(Box::new(VisualTestContext::from_window(window.into(), cx)));
+        cx.simulate_resize(size(px(1500.), px(900.)));
+        cx.run_until_parked();
+        (made.unwrap(), cx)
+    }
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        // SAFETY: the lock is still held.
+        unsafe { ADDED.iter().for_each(|name| std::env::remove_var(name)) };
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn no_failure(pane: &Entity<ReviewPane>, cx: &mut VisualTestContext) {
+    pane.read_with(cx, |pane, _| assert_eq!(pane.failure, None));
+}
+
+fn here(pane: &Entity<ReviewPane>, cx: &mut VisualTestContext) -> String {
+    pane.read_with(cx, |pane, _| pane.here.path.clone().unwrap_or_default())
+}
+
+/// Where a character of the file on screen is drawn, found by moving the pointer over it.
+fn point_at(
+    pane: &Entity<ReviewPane>,
+    cx: &mut VisualTestContext,
+    line: usize,
+    byte: usize,
+) -> gpui::Point<gpui::Pixels> {
+    // The kit lays its lines out over a few frames.
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    let source = bounds(cx, "pane-source");
+    let mut y = source.top() + px(4.);
+    while y < source.bottom() {
+        let mut x = source.left() + px(60.);
+        while x < source.left() + px(420.) {
+            cx.simulate_mouse_move(point(x, y), None, Modifiers::none());
+            let over = pane.read_with(cx, |pane, _| pane.source.over().cloned());
+            match over.map(|over| (over.position().side(), over.position().line(), over.offset())) {
+                Some((DiffSide::Modified, on, at)) if on == line && at == byte => return point(x, y),
+                _ => x += px(3.),
+            }
+        }
+        y += px(8.);
+    }
+    panic!("line {line} is not on screen");
+}
+
+#[gpui::test]
+fn the_pane_opens_on_the_worktree_and_moves_through_files_and_back(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    no_failure(&pane, cx);
+    assert_eq!(here(&pane, cx), "src/a.rs");
+    pane.read_with(cx, |pane, _| assert_eq!(pane.version, Some(Version::Local)));
+    bounds(cx, "pane-create-pr");
+    click(cx, "tree-src/b.rs");
+    assert_eq!(here(&pane, cx), "src/b.rs");
+    press(cx, "cmd-[");
+    cx.run_until_parked();
+    assert_eq!(here(&pane, cx), "src/a.rs");
+    press(cx, "cmd-]");
+    cx.run_until_parked();
+    assert_eq!(here(&pane, cx), "src/b.rs");
+    press(cx, "k");
+    cx.run_until_parked();
+    assert_eq!(here(&pane, cx), "src/a.rs");
+    click(cx, "tree-src");
+    assert!(cx.debug_bounds("tree-src/b.rs").is_none(), "the folder is shut");
+}
+
+#[gpui::test]
+fn words_typed_on_a_line_stay_while_the_agent_changes_the_file(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    // The other file is read too, and nothing happens to it below.
+    click(cx, "tree-src/b.rs");
+    let other = pane.read_with(cx, |pane, _| pane.pages.last().unwrap().state().unwrap().entity_id());
+    click(cx, "tree-src/a.rs");
+
+    let place = Place {
+        path: "src/a.rs".into(),
+        lines: Some((90, 90)),
+        quote: "let line_90 = 0;\n".into(),
+        ..Place::default()
+    };
+    pane.update(cx, |pane, cx| pane.open_file("src/a.rs", Some(90), cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| pane.update(cx, |pane, cx| pane.write_on(place, None, window, cx)));
+    cx.run_until_parked();
+    bounds(cx, "pane-new");
+    cx.simulate_input("half a thou");
+    let top = |cx: &mut VisualTestContext| pane.read_with(cx, |pane, cx| pane.top(cx)).unwrap();
+    let before = top(cx);
+    assert!(before.1 > 40, "{before:?}");
+
+    // Ten lines go in above, as an agent would write them.
+    let text = worked();
+    bench.write("src/a.rs", &format!("{}{text}", "// new\n".repeat(10)));
+    pane.update(cx, |pane, cx| pane.load(cx));
+    cx.run_until_parked();
+    no_failure(&pane, cx);
+    cx.simulate_input("ght");
+
+    pane.read_with(cx, |pane, cx| {
+        let writing = &pane.writing[0];
+        assert_eq!(writing.words.read(cx).value(), "half a thought", "the keyboard never left the box");
+        let Kind::On(place) = &writing.kind else { panic!() };
+        assert_eq!(place.lines, Some((100, 100)), "the box is on the same code");
+        let kept = pane.pages.iter().find(|shown| shown.page.path == "src/b.rs").unwrap();
+        assert_eq!(kept.state().unwrap().entity_id(), other, "a file that did not change is not read again");
+    });
+    assert_eq!(top(cx), (Side::New, before.1 + 10), "the same code is at the top");
+    bounds(cx, "pane-new");
+}
+
+#[gpui::test]
+fn a_drag_over_part_of_a_line_is_what_the_comment_is_on(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    // `helper` in `let three = helper();`
+    let (from, to) = (point_at(&pane, cx, 3, 12), point_at(&pane, cx, 3, 18));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(point((from.x + to.x) / 2., from.y), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    bounds(cx, "pane-picked");
+    press(cx, "c");
+    cx.run_until_parked();
+    cx.simulate_input("why this one?");
+    press(cx, "cmd-enter");
+    cx.run_until_parked();
+    let made = bench.comments();
+    assert_eq!(made.len(), 1);
+    assert_eq!((made[0].place.lines, made[0].place.span), (Some((3, 3)), Some((12, 18))));
+    assert_eq!(made[0].text, "why this one?");
+    assert!(made[0].asked.is_some() && !made[0].in_review, "a task of the person's own asks the agent");
+    pane.read_with(cx, |pane, _| assert!(pane.writing.is_empty()));
+    bounds(cx, &format!("thread-at-{}", made[0].id));
+}
+
+#[gpui::test]
+fn a_name_is_looked_for_in_the_whole_repository(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    let at = point_at(&pane, cx, 3, 14);
+    let held = if crate::keys::MAC { Modifiers::command() } else { Modifiers::control() };
+    cx.simulate_mouse_move(at, None, held);
+    cx.simulate_click(at, held);
+    cx.run_until_parked();
+    bounds(cx, "pane-search");
+    // The definition comes first, in a file the changes do not touch.
+    click(cx, "pane-hit-0");
+    assert_eq!(here(&pane, cx), "lib.rs");
+    no_failure(&pane, cx);
+    press(cx, "cmd-[");
+    cx.run_until_parked();
+    assert_eq!(here(&pane, cx), "src/a.rs");
+}
+
+#[gpui::test]
+fn a_review_of_somebody_elses_pull_request_goes_out_as_one(cx: &mut TestAppContext) {
+    let bench = Bench::new(Some(json!({ "theirs": true, "author": "ada" })));
+    let place = |lines| Place { path: "src/a.rs".into(), lines: Some(lines), ..Place::default() };
+    let finding = |text: &str, lines| Comment {
+        by: By::Agent("claude".into()),
+        finding: true,
+        place: place(lines),
+        text: text.into(),
+        ..Comment::default()
+    };
+    let wanted = bench.add(finding("this call can fail", (3, 3)));
+    let left = bench.add(finding("a name to argue about", (90, 90)));
+    let (pane, cx) = bench.open(cx);
+    no_failure(&pane, cx);
+    pane.read_with(cx, |pane, _| assert_eq!(pane.version, Some(Version::Pushed)));
+
+    // A finding is read over before it goes in.
+    click(cx, &format!("pane-hold-{wanted}"));
+    bounds(cx, &format!("pane-review-{wanted}"));
+    cx.simulate_input(" ");
+    press(cx, "cmd-enter");
+    cx.run_until_parked();
+    assert!(bench.comments().iter().find(|c| c.id == wanted).unwrap().in_review);
+
+    click(cx, "pane-post");
+    bounds(cx, &format!("plan-{wanted}"));
+    bounds(cx, &format!("plan-{left}"));
+    click(cx, &format!("pane-plan-hold-{left}"));
+    let both = bench.comments().iter().filter(|c| c.in_review).count();
+    assert_eq!(both, 2, "a finding left out can be added from here");
+    click(cx, &format!("pane-plan-hold-{left}"));
+    click(cx, "pane-event-request-changes");
+    click(cx, "pane-post-now");
+    no_failure(&pane, cx);
+    assert!(cx.debug_bounds("pane-look").is_none(), "the last look closes once it is out");
+    let asked = bench.asked();
+    assert!(asked.contains("this call can fail") && asked.contains("REQUEST_CHANGES"), "{asked}");
+    assert!(!asked.contains("a name to argue about"));
+    assert!(bench.comments().iter().find(|c| c.id == wanted).unwrap().posted_at.is_some());
+}
+
+#[gpui::test]
+fn a_thread_is_answered_and_resolved_from_its_card(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let place = Place { path: "src/b.rs".into(), lines: Some((5, 5)), ..Place::default() };
+    let asked = Some(Asked { sent_at: Some(comments::now()), ..Asked::default() });
+    let id = bench.add(Comment { place, text: "why zero?".into(), asked, ..Comment::default() });
+    comments::change(&bench.ops.store.dir, TASK, |book| {
+        let comment = book.find_mut(&id).unwrap();
+        let reply = Reply {
+            id: "r-1".into(),
+            by: By::Agent("claude".into()),
+            at: comments::now(),
+            text: "It is a count.".into(),
+            ..Reply::default()
+        };
+        comment.replies.push(reply);
+        Ok(())
+    })
+    .unwrap();
+    let (pane, cx) = bench.open(cx);
+    // Opening the thread goes to its line, and back returns.
+    click(cx, &format!("talk-{id}"));
+    assert_eq!(here(&pane, cx), "src/b.rs");
+    bounds(cx, &format!("thread-at-{id}"));
+    assert!(!bench.comments()[0].unread(), "a thread that was opened has been read");
+    click(cx, &format!("pane-reply-{id}"));
+    cx.simulate_input("then name it so");
+    press(cx, "cmd-enter");
+    cx.run_until_parked();
+    no_failure(&pane, cx);
+    assert_eq!(bench.comments()[0].replies.last().unwrap().text, "then name it so");
+    click(cx, &format!("pane-resolve-{id}"));
+    assert!(bench.comments()[0].resolved());
+    press(cx, "cmd-[");
+    cx.run_until_parked();
+    assert_eq!(here(&pane, cx), "src/a.rs");
+}
+
+#[gpui::test]
+fn an_edit_is_applied_as_a_commit_of_its_own_and_undone(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    let tree = bench.dir.join("trees/work");
+    let place = Place {
+        path: "src/a.rs".into(),
+        lines: Some((3, 3)),
+        quote: "let three = helper();\n".into(),
+        ..Place::default()
+    };
+    cx.update(|window, cx| {
+        pane.update(cx, |pane, cx| pane.write_on(place, Some("let three = 3;".into()), window, cx));
+    });
+    cx.run_until_parked();
+    let id = pane.read_with(cx, |pane, _| pane.writing[0].id);
+    click(cx, &format!("pane-apply-{id}"));
+    no_failure(&pane, cx);
+    let made = bench.comments().remove(0);
+    assert_eq!(made.commits.len(), 1);
+    let line =
+        |tree: &Path| std::fs::read_to_string(tree.join("src/a.rs")).unwrap().lines().nth(2).unwrap().to_string();
+    assert_eq!(line(&tree), "let three = 3;");
+    pane.read_with(cx, |pane, _| {
+        let standing = &pane.reading.as_ref().unwrap().standing;
+        assert!(standing.unpushed.iter().any(|commit| commit.sha == made.commits[0]));
+    });
+
+    // The commit is read by itself, and taken back by itself.
+    let short = &made.commits[0][..8];
+    click(cx, &format!("pane-commit-{short}-{}", made.id));
+    bounds(cx, "pane-commit");
+    click(cx, "pane-sheet-close");
+    click(cx, &format!("pane-undo-{}", made.id));
+    no_failure(&pane, cx);
+    assert_eq!(line(&tree), "let three = helper();");
+}
+
+#[gpui::test]
+fn a_pull_request_is_made_from_the_branch_as_a_draft(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    click(cx, "pane-create-pr");
+    bounds(cx, "pane-new-pr");
+    click(cx, "pane-create");
+    no_failure(&pane, cx);
+    let asked = bench.asked();
+    let made = asked.split("--\n").find(|call| call.starts_with("pr create")).expect("the pull request is made");
+    assert!(made.contains("--draft") && made.contains("the work"), "{made}");
+    let refs = serde_json::to_string(&bench.ops.must_read(Some(TASK)).unwrap().front).unwrap();
+    assert!(refs.contains("o/r#9"), "it is tied to the task: {refs}");
+}
+
+#[gpui::test]
+fn a_closed_pane_comes_back_with_its_place_and_its_words(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    {
+        let (pane, cx) = bench.open(cx);
+        click(cx, "tree-src/b.rs");
+        cx.update(|window, cx| pane.update(cx, |pane, cx| pane.comment_on("src/b.rs", false, window, cx)));
+        cx.run_until_parked();
+        cx.simulate_input("not sent yet");
+        pane.read_with(cx, |pane, cx| pane.save(cx));
+        cx.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+        let gone = pane.downgrade();
+        drop(pane);
+        cx.run_until_parked();
+        assert!(gone.upgrade().is_none(), "a closed pane lets go of its files");
+    }
+    let (pane, cx) = bench.open(cx);
+    assert_eq!(here(&pane, cx), "src/b.rs");
+    pane.read_with(cx, |pane, cx| assert_eq!(pane.writing[0].words.read(cx).value(), "not sent yet"));
+}

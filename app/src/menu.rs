@@ -23,6 +23,8 @@ pub enum Action {
     /// Start an agent on the review feedback, from GitHub and from Linear comments.
     Address,
     Review,
+    /// Open the review pane.
+    OpenReview,
     /// Stop the review loop "work it" started.
     StopLoop,
     /// Put an open PR you can push to through the review loop.
@@ -90,6 +92,11 @@ pub fn reviewable(t: &Task) -> bool {
 /// What a review of the task's open PR is called, yours or theirs. None with no open PR.
 pub fn review_label(t: &Task) -> Option<&'static str> {
     t.prs.iter().any(Ref::is_open).then_some(if t.review.is_some() { "review PR again" } else { "review PR" })
+}
+
+/// Whether the task has changes a review pane can show.
+pub fn readable(t: &Task) -> bool {
+    t.worktree.is_some() || t.prs.iter().any(Ref::is_open)
 }
 
 pub fn job_label(job: &str) -> &'static str {
@@ -177,6 +184,9 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
     if t.prs.iter().any(|r| r.is_open() && !r.read_only) {
         work.push(item("rebase".into(), Some("b"), Action::Rebase));
     }
+    if readable(t) {
+        work.push(item("open review".into(), None, Action::OpenReview));
+    }
     if let Some(label) = review_label(t) {
         work.push(item(label.into(), None, Action::Review));
     }
@@ -204,7 +214,7 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
     }
     if t.held {
         work.push(item("take back".into(), None, Action::Hold(false)));
-    } else if matches!(t.lane.as_str(), "mine" | "review" | "todo") {
+    } else if matches!(t.lane.as_str(), "mine" | "review" | "todo" | "reading") {
         work.push(item("hand to the community".into(), None, Action::Hold(true)));
     }
     groups.push(work);

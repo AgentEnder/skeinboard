@@ -12,7 +12,7 @@ use skbd_ops::timeline::{self, Event};
 
 use crate::card::MONO;
 use crate::field::Typed;
-use crate::model::{COLUMNS, Task};
+use crate::model::{OPEN, Talk, Task, ThreadLine};
 use crate::theme::{BLACK, CLEAR, mix};
 use crate::{BoardView, cli, derive};
 
@@ -133,6 +133,13 @@ impl Summary {
     }
 }
 
+/// What a line of the open thread is made from, before the lines are in order.
+enum Line {
+    Said((usize, Entry)),
+    Happened((usize, Event)),
+    Thread(ThreadLine),
+}
+
 /// One line of the open thread, worked out when the thread changes and drawn only while in view.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Part {
@@ -143,6 +150,7 @@ pub enum Part {
         lead: bool,
     },
     Happened(usize, Event),
+    Thread(ThreadLine),
     Empty,
 }
 
@@ -161,7 +169,7 @@ struct Row<'a> {
 }
 
 /// One thing said in a session, as a message of its thread.
-fn entry_of(spoken: skbd_ops::said::Spoken) -> Entry {
+pub fn entry_of(spoken: skbd_ops::said::Spoken) -> Entry {
     let skbd_ops::said::Spoken { said, kind, title, session } = spoken;
     let from = if said.agent { From::Reply { kind, title, session } } else { From::You };
     Entry { at: Some(said.at), from, text: said.text }
@@ -181,7 +189,7 @@ impl BoardView {
     /// Work out each thread's summary after a load. The first time the inbox
     /// has ever run, everything already written counts as read.
     pub fn sync_threads(&mut self, cx: &mut Context<Self>) {
-        let tasks = COLUMNS.iter().chain(&["done"]).flat_map(|lane| self.board.lane(lane));
+        let tasks = OPEN.iter().chain(&["done"]).flat_map(|lane| self.board.lane(lane));
         self.threads = tasks.map(|t| (t.id.clone(), Summary::of(t))).collect();
         if self.inbox_seen.is_none() {
             let heard = self.threads.iter().filter_map(|(id, s)| Some((id.clone(), s.heard_at.clone()?)));
@@ -206,7 +214,7 @@ impl BoardView {
         cx.spawn(async move |this, cx| {
             loop {
                 let live = this.update(cx, |view, _| {
-                    let tasks = COLUMNS.iter().flat_map(|lane| view.board.lane(lane));
+                    let tasks = OPEN.iter().flat_map(|lane| view.board.lane(lane));
                     let live = tasks.filter(|t| t.herdr().is_some_and(|h| h.status.is_some()));
                     view.inbox.then(|| live.map(|t| t.id.clone()).collect::<Vec<_>>())
                 });
@@ -312,13 +320,14 @@ impl BoardView {
 
     fn inbox_rows(&self) -> Vec<Row<'_>> {
         let done = self.drawer.then_some("done");
-        let lanes = COLUMNS.iter().copied().chain(done);
+        let lanes = OPEN.iter().copied().chain(done);
         let mut rows: Vec<Row> = lanes
             .flat_map(
                 |lane| if lane == "done" { self.board.lane(lane).iter().collect() } else { self.visible_tasks(lane) },
             )
             .map(|task| {
-                let asking = self.asking_on(&task.id).is_some();
+                let talk = self.board.talks.get(&task.id);
+                let asking = self.asking_on(&task.id).is_some() || talk.is_some_and(Talk::needs_you);
                 let showing = self.drafts.iter().any(|d| d.preview.task.as_deref() == Some(&task.id));
                 let unread = self.unread(&task.id);
                 let last = self.threads.get(&task.id).and_then(|s| s.last_at.clone());
@@ -327,6 +336,8 @@ impl BoardView {
                 let lane = if passing { "active" } else { task.lane.as_str() };
                 let nudge = lane == "mine" && thread::nudge(&task.reasons);
                 let rank = thread::rank(lane, asking, showing, unread, nudge);
+                // A plain reply to a comment shows, and does not count as something that wants a look.
+                let unread = unread || talk.is_some_and(Talk::unread);
                 Row { task, rank, at, unread, asking, showing, nudge, passing }
             })
             .collect();
@@ -344,6 +355,9 @@ impl BoardView {
         self.inbox = !self.inbox;
         self.inbox_typing = false;
         self.settings.set("view", Some(if self.inbox { "inbox" } else { "board" }));
+        if !self.inbox && self.reads {
+            self.show_reads(false);
+        }
         self.watch_doing(cx);
         if self.inbox {
             let open = self.inbox_at.clone().filter(|id| self.shown_task(id).is_some());
@@ -731,6 +745,56 @@ impl BoardView {
             .into_any_element()
     }
 
+    /// A comment's thread as one line, which opens the review pane there.
+    fn thread_link(&self, thread: &ThreadLine, now: i64, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let (task, id) = (self.inbox_at.clone().unwrap_or_default(), thread.id.clone());
+        let selector = format!("comment-{id}");
+        let replies = match thread.replies {
+            0 => String::new(),
+            1 => "1 reply".to_string(),
+            n => format!("{n} replies"),
+        };
+        div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(10.))
+            .py(px(4.))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(if thread.needs_you { mix(p.mine, CLEAR, 0.5) } else { p.line })
+            .cursor_pointer()
+            .hover(|line| line.bg(p.card_hi))
+            .child(div().flex_none().size(px(6.)).rounded_full().bg(if thread.unread { p.accent_lt } else { CLEAR }))
+            .child(
+                div()
+                    .flex_none()
+                    .font_family(MONO)
+                    .text_size(px(10.))
+                    .text_color(p.review)
+                    .child(SharedString::from(thread.place.clone())),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(p.ink_dim)
+                    .child(SharedString::from(thread.text.clone())),
+            )
+            .child(div().flex_none().text_size(px(10.)).text_color(p.ink_faint).child(SharedString::from(replies)))
+            .child(self.when(format!("comment-when-{id}"), &thread.at, now))
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.audio.play("press");
+                view.open_pane(&task, Some(id.clone()), cx);
+            }))
+            .into_any_element()
+    }
+
     /// Work out the open thread's lines. A long thread is read and parsed here,
     /// once per change, so that a frame only draws the lines in view.
     fn lay_thread(&mut self) {
@@ -757,21 +821,31 @@ impl BoardView {
         entries.extend(waiting.iter().cloned());
         // Messages and what happened between them, in the order of their times.
         // A message with no date is from before any of them.
-        let mut ordered: Vec<(String, Result<(usize, Entry), (usize, Event)>)> = Vec::new();
-        ordered.extend(entries.into_iter().enumerate().map(|part| (part.1.at.clone().unwrap_or_default(), Ok(part))));
-        ordered.extend(self.inbox_events.iter().cloned().enumerate().map(|part| (part.1.at.clone(), Err(part))));
+        let mut ordered: Vec<(String, Line)> = Vec::new();
+        ordered.extend(
+            entries.into_iter().enumerate().map(|part| (part.1.at.clone().unwrap_or_default(), Line::Said(part))),
+        );
+        ordered.extend(
+            self.inbox_events.iter().cloned().enumerate().map(|part| (part.1.at.clone(), Line::Happened(part))),
+        );
+        let threads = self.board.talks.get(&id).into_iter().flat_map(|talk| &talk.threads);
+        ordered.extend(threads.map(|thread| (thread.at.clone(), Line::Thread(thread.clone()))));
         ordered.sort_by(|a, b| a.0.cmp(&b.0));
         // A run of messages from one sender names the sender once. Something happening ends the run.
         let mut last: Option<From> = None;
         let mut parts: Vec<Part> = Vec::new();
         for (_, part) in ordered {
             match part {
-                Ok((n, entry)) => {
+                Line::Said((n, entry)) => {
                     let lead = last.as_ref() != Some(&entry.from);
                     last = Some(entry.from.clone());
                     parts.push(Part::Message { n, entry, lead });
                 }
-                Err((n, event)) => {
+                Line::Thread(thread) => {
+                    parts.push(Part::Thread(thread));
+                    last = None;
+                }
+                Line::Happened((n, event)) => {
                     parts.push(Part::Happened(n, event));
                     last = None;
                 }
@@ -803,6 +877,7 @@ impl BoardView {
                 spaced(if lead { 10. } else { 0. }, self.message(n, &entry, lead, now, cx))
             }
             Part::Happened(n, event) => spaced(10., self.happening(n, &event, now, cx)),
+            Part::Thread(thread) => spaced(10., self.thread_link(&thread, now, cx)),
             Part::Empty => div().text_color(p.ink_faint).child("no messages").into_any_element(),
         }
     }
@@ -887,6 +962,11 @@ impl BoardView {
                             .child(over.child(icon))
                             .tooltip(crate::overlay::tip(format!("open PR {} in the browser", pr.label)))
                             .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
+                    }))
+                    .children(crate::menu::readable(t).then(|| {
+                        let id = t.id.clone();
+                        self.button("thread-review", "open review")
+                            .on_click(cx.listener(move |view, _, _, cx| view.open_pane(&id, None, cx)))
                     }))
                     .child(
                         self.button("thread-details", "details")

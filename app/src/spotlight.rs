@@ -186,7 +186,7 @@ impl BoardView {
     pub(crate) fn spotlight_entries(&self) -> Vec<Entry> {
         let Some(open) = &self.spotlight else { return Vec::new() };
         let board = menubar::commands(&menubar::menus(&menubar::Shown::of(self)));
-        let lanes = crate::model::COLUMNS.iter().chain(&["done"]);
+        let lanes = crate::model::OPEN.iter().chain(&["done"]);
         let tasks: Vec<&Task> = lanes.flat_map(|lane| self.board.lane(lane)).collect();
         let task = open.task.as_deref().and_then(|id| self.shown_task(id));
         let linked = Linked::of(&open.links, &open.text, &tasks);
@@ -198,7 +198,7 @@ impl BoardView {
     /// What the line under the box says of a link that was typed.
     fn spotlight_link(&self) -> Option<String> {
         let open = self.spotlight.as_ref()?;
-        let lanes = crate::model::COLUMNS.iter().chain(&["done"]);
+        let lanes = crate::model::OPEN.iter().chain(&["done"]);
         let tasks: Vec<&Task> = lanes.flat_map(|lane| self.board.lane(lane)).collect();
         let link = Linked::of(&open.links, &open.text, &tasks)?;
         Some(match link.holders.as_slice() {
@@ -439,7 +439,11 @@ mod tests {
         };
         let t = Task { id: "t-o-r-7".into(), title: "fix the copy button".into(), prs: vec![pr], ..Task::default() };
         let other = Task { id: "t-o-r-8".into(), title: "copy edits".into(), ..Task::default() };
-        let board = vec![("Reload".to_string(), Command::Reload), ("Show Inbox".to_string(), Command::Inbox)];
+        let board = vec![
+            ("Reload".to_string(), Command::Reload),
+            ("Show Inbox".to_string(), Command::Inbox),
+            ("Show Review Board".to_string(), Command::Reviews),
+        ];
         let tasks = [&t, &other];
 
         let all = entries(Some(&t), true, &board, &tasks, "");

@@ -72,7 +72,7 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
     move |window, cx| gpui::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
 }
 
-pub const KEYS: [(&str, &str); 29] = [
+pub const KEYS: [(&str, &str); 30] = [
     ("j k", "move down / up the column"),
     ("h l", "move between columns"),
     ("1 \u{2013} 6", "jump to a column"),
@@ -94,6 +94,7 @@ pub const KEYS: [(&str, &str); 29] = [
     ("t", "switch theme"),
     ("m", "mute / unmute"),
     ("i", "inbox / board"),
+    ("p", "review board / board"),
     ("v", "backdrop on / off"),
     ("o", "change sort order"),
     ("s", "ask for review on Slack"),
@@ -272,7 +273,8 @@ impl BoardView {
             Action::Work => self.spawn_agent(id, "work", cx),
             Action::Rebase => self.spawn_agent(id, "rebase", cx),
             Action::Address => self.spawn_agent(id, "address", cx),
-            Action::Review => self.spawn_agent(id, "review", cx),
+            Action::Review => self.queue_review(id, cx),
+            Action::OpenReview => self.open_pane(id, None, cx),
             Action::StartLoop => {
                 self.act("review loop started", cx, move || cli::run(|ops| edit::review_loop(ops, &owned, true)))
             }

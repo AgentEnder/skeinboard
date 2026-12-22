@@ -48,6 +48,7 @@ pub enum Command {
     Mute,
     Notices,
     Inbox,
+    Reviews,
     Drawer,
     Help,
     Minimize,
@@ -72,6 +73,7 @@ pub struct Shown {
     muted: bool,
     notices: bool,
     inbox: bool,
+    reads: bool,
     backdrop: bool,
     drawer: bool,
     theme: String,
@@ -91,6 +93,7 @@ impl Shown {
             muted: view.audio.muted(),
             notices: view.notices,
             inbox: view.inbox,
+            reads: view.reads && !view.inbox,
             backdrop: view.backdrop_on,
             drawer: view.drawer,
             theme: view.pack.as_ref().map(|p| p.manifest.name.clone()).unwrap_or_default(),
@@ -212,6 +215,7 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
                 item(either(shown.notices, "Turn Notifications Off", "Turn Notifications On"), Command::Notices),
                 MenuItem::separator(),
                 item(either(shown.inbox, "Show Board", "Show Inbox"), Command::Inbox),
+                item(either(shown.reads, "Show Main Board", "Show Review Board"), Command::Reviews),
                 item(either(shown.drawer, "Hide Done", "Show Done"), Command::Drawer),
             ],
         },
@@ -320,14 +324,16 @@ pub fn install(cx: &mut App, view: &Entity<BoardView>, window: AnyWindowHandle) 
     cx.bind_keys(bindings());
 
     let board = view.downgrade();
+    // A review pane has a window of its own, and the window's commands are for the one in use.
+    let front = move |cx: &App| cx.active_window().unwrap_or(window);
     cx.on_action(move |Run(command): &Run, cx| match command {
         Command::Quit => cx.quit(),
         Command::Hide => cx.hide(),
         Command::HideOthers => cx.hide_other_apps(),
         Command::ShowAll => cx.unhide_other_apps(),
-        Command::Minimize => drop(window.update(cx, |_, window, _| window.minimize_window())),
-        Command::Zoom => drop(window.update(cx, |_, window, _| window.zoom_window())),
-        Command::Close => drop(window.update(cx, |_, window, _| window.remove_window())),
+        Command::Minimize => drop(front(cx).update(cx, |_, window, _| window.minimize_window())),
+        Command::Zoom => drop(front(cx).update(cx, |_, window, _| window.zoom_window())),
+        Command::Close => drop(front(cx).update(cx, |_, window, _| window.remove_window())),
         command => drop(board.update(cx, |view, cx| view.run(command.clone(), cx))),
     });
 
@@ -434,6 +440,7 @@ impl BoardView {
             Command::Mute => self.toggle_mute(cx),
             Command::Notices => self.toggle_notices(cx),
             Command::Inbox => self.toggle_inbox(cx),
+            Command::Reviews => self.toggle_reads(cx),
             Command::Drawer => self.toggle_drawer(),
             Command::Help if free => {
                 let open = !self.help;

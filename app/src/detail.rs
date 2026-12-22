@@ -20,7 +20,7 @@ use crate::card::MONO;
 use crate::derive;
 use crate::inbox;
 use crate::menu::{self, Action, Item};
-use crate::model::{COLUMNS, Herdr, Ref, Task};
+use crate::model::{Herdr, OPEN, Ref, Task};
 use crate::term;
 use crate::theme::{CLEAR, Palette, WHITE, mix};
 use crate::throb::Face;
@@ -271,7 +271,7 @@ impl BoardView {
     /// The task and the built-in terminal that most need a look, in the same order.
     fn neediest(&self, cx: &App) -> Option<(String, String)> {
         let hub = self.hub.read(cx);
-        let tasks = COLUMNS.iter().chain(&["done"]).flat_map(|lane| self.board.lane(lane));
+        let tasks = OPEN.iter().chain(&["done"]).flat_map(|lane| self.board.lane(lane));
         tasks
             .flat_map(|t| t.agents.iter().map(move |a| (t, a)))
             .filter_map(|(t, a)| {
@@ -306,7 +306,7 @@ impl BoardView {
 
     /// The task one of whose agents runs in a terminal.
     fn owner_of(&self, term: &str) -> Option<String> {
-        let tasks = COLUMNS.iter().chain(&["done"]).flat_map(|lane| self.board.lane(lane));
+        let tasks = OPEN.iter().chain(&["done"]).flat_map(|lane| self.board.lane(lane));
         tasks.into_iter().find(|t| t.agents.iter().any(|a| a.builtin_term() == Some(term))).map(|t| t.id.clone())
     }
 
@@ -681,6 +681,8 @@ impl BoardView {
             let label = if t.review.is_some() { "review again" } else { "review PR" };
             foot("detail-review".into(), label.into(), item, false).debug_selector(|| "detail-review".to_string())
         });
+        let open_review = find(|a| matches!(a, Action::OpenReview))
+            .map(|item| foot("detail-open-review".into(), "open review".into(), item, false));
         // With changes requested the job is the feedback, and its button says so.
         let answers = t.job == "review" && !t.feedback.is_empty();
         let dismiss = find(|a| matches!(a, Action::DismissFeedback)).map(|item| {
@@ -996,6 +998,7 @@ impl BoardView {
             .pt(px(6.))
             .children(refetch)
             .children(rebase)
+            .children(open_review)
             .children(review)
             .child(div().flex_1())
             .child(self.button("detail-close", "close  esc").on_click(cx.listener(|view, _, _, cx| {

@@ -401,7 +401,7 @@ impl BoardView {
     pub fn open_config(&mut self, cx: &mut Context<Self>) {
         match listing() {
             Ok(listing) => {
-                let mut known: Vec<String> = crate::model::COLUMNS
+                let mut known: Vec<String> = crate::model::OPEN
                     .iter()
                     .flat_map(|lane| self.board.lane(lane))
                     .flat_map(|t| t.prs.iter().chain(&t.issues))

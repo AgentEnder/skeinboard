@@ -1,0 +1,875 @@
+//! The talk about a task's changes: each comment's thread, and what was said
+//! to the agent and by it outside any.
+
+use gpui::component::input::Textarea;
+use gpui::component::scroll::ScrollableElement as _;
+use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
+use skbd_ops::comments::{self, Asked, By, Comment, Reply, Spot};
+use skbd_ops::thread::{Entry, From};
+
+use super::ReviewPane;
+use super::source::{Kind, Way};
+use crate::card::MONO;
+use crate::overlay::tip;
+use crate::theme::{CLEAR, mix};
+use crate::{cli, derive};
+
+/// How many messages and threads show before the earlier ones are asked for.
+const MOST: usize = 40;
+/// A message longer than this is cut until it is opened.
+const LONG: usize = 700;
+
+/// One entry of the talk.
+enum Item<'a> {
+    Thread(&'a Comment),
+    Said(&'a Entry),
+}
+
+impl Item<'_> {
+    fn at(&self) -> &str {
+        match self {
+            Item::Thread(comment) => comment.last_at(),
+            Item::Said(entry) => entry.at.as_deref().unwrap_or_default(),
+        }
+    }
+}
+
+fn who(by: &By) -> String {
+    match by {
+        By::You => "you".to_string(),
+        By::Agent(name) | By::Github(name) => name.clone(),
+    }
+}
+
+fn first_line(text: &str) -> String {
+    derive::plain_line(text)
+}
+
+impl ReviewPane {
+    /// Count what a thread holds as read.
+    pub(super) fn read_thread(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.comment(id).is_some_and(Comment::unread) {
+            return;
+        }
+        let (task, id) = (self.task.clone(), id.to_string());
+        let job = move || cli::run(|ops| comments::edit(ops, &task, &id, |c| c.seen_at = Some(comments::now())));
+        self.act("read", cx, job, |_, _, _| {});
+    }
+
+    /// Change one comment, and send what that leaves waiting for an agent.
+    fn change(
+        &mut self,
+        name: String,
+        id: &str,
+        sends: bool,
+        cx: &mut Context<Self>,
+        with: impl FnOnce(&mut Comment) + Send + 'static,
+    ) {
+        let (task, id) = (self.task.clone(), id.to_string());
+        let job = move || cli::run(|ops| comments::edit(ops, &task, &id, with));
+        self.act(&name, cx, job, move |pane, (), cx| {
+            if sends {
+                pane.send(cx);
+            }
+        });
+    }
+
+    fn resolve(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+        let (task, id) = (self.task.clone(), id.to_string());
+        self.folds.remove(&id);
+        let name = format!("resolve-{id}");
+        let job = move || cli::run(|ops| comments::resolve(ops, &task, &id, on));
+        self.act(&name, cx, job, |_, _, _| {});
+    }
+
+    fn apply(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(subject) = self.on().cloned() else { return };
+        let (name, id) = (format!("apply-{id}"), id.to_string());
+        self.act(&name, cx, move || cli::run(|ops| comments::apply(ops, &subject, &id)), |_, _, _| {});
+    }
+
+    fn undo(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(subject) = self.on().cloned() else { return };
+        let (name, id) = (format!("undo-{id}"), id.to_string());
+        self.act(&name, cx, move || cli::run(|ops| comments::undo(ops, &subject, &id)), |_, _, _| {});
+    }
+
+    /// Take away a comment or a reply of the person's that nobody has seen.
+    fn drop_said(&mut self, id: &str, cx: &mut Context<Self>) {
+        let (task, id) = (self.task.clone(), id.to_string());
+        if self.here.thread.as_deref() == Some(&id) {
+            self.here.thread = None;
+        }
+        let name = format!("drop-{id}");
+        let job = move || {
+            cli::run(|ops| {
+                Ok(comments::change(&ops.store.dir, &task, |book| {
+                    book.comments.retain(|comment| comment.id != id);
+                    for comment in &mut book.comments {
+                        comment.replies.retain(|reply| reply.id != id);
+                    }
+                    Ok(())
+                })?)
+            })
+        };
+        self.act(&name, cx, job, |_, (), _| {});
+    }
+
+    /// Send what is typed under the talk: a reply when a thread is open, a message to the agent otherwise.
+    pub(super) fn say(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let way = match self.open_one() {
+            Some(comment) if comment.thread.is_some() && self.on().is_some_and(|on| on.theirs()) => Way::Hold,
+            _ => Way::Ask,
+        };
+        self.say_to(way, window, cx);
+    }
+
+    fn say_to(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.say.read(cx).value().trim().to_string();
+        if text.is_empty() || self.doing.contains("say") {
+            return;
+        }
+        let (task, thread) = (self.task.clone(), self.open_one().map(|comment| comment.id.clone()));
+        if thread.is_none() && self.agent_off() {
+            return;
+        }
+        let asked = (way == Way::Ask).then(Asked::default);
+        let words = text.clone();
+        let job = move || {
+            cli::run(|ops| match &thread {
+                Some(id) => comments::reply(ops, &task, id, &words, asked, way == Way::Hold).map(|()| true),
+                None => match skbd_ops::agents::say(ops, &task, &words, None)? {
+                    skbd_ops::agents::Told::Noted { why, .. } => Err(anyhow::anyhow!("not sent, because {why}").into()),
+                    _ => Ok(false),
+                },
+            })
+        };
+        // The box empties only once the words are kept somewhere else.
+        let (own, say) = (window.window_handle(), self.say.clone());
+        self.act("say", cx, job, move |pane, reply, cx| {
+            cx.defer(move |cx| {
+                own.update(cx, |_, window, cx| {
+                    say.update(cx, |state, cx| {
+                        if state.value().trim() == text {
+                            state.set_value("", window, cx);
+                        }
+                    });
+                })
+                .ok();
+            });
+            if reply && way == Way::Ask {
+                pane.send(cx);
+            }
+            pane.said_at = None;
+            pane.hear_said(cx);
+        });
+    }
+
+    /// The comment whose thread is open.
+    fn open_one(&self) -> Option<&Comment> {
+        self.comment(self.here.thread.as_deref()?)
+    }
+
+    fn spot_of(&self, id: &str) -> Option<&Spot> {
+        Some(&self.reading.as_ref()?.look.as_ref()?.spots.get(id)?.1)
+    }
+
+    fn folded(&self, comment: &Comment) -> bool {
+        let old = comment.resolved() || comment.thread.as_ref().is_some_and(|thread| thread.outdated);
+        self.folds.get(&comment.id).copied().unwrap_or(old)
+    }
+
+    /// What a comment's state is, in chips.
+    fn chips(&self, comment: &Comment) -> Vec<gpui::Div> {
+        let p = self.palette;
+        let mut chips = Vec::new();
+        if comment.resolved() {
+            chips.push(self.chip("resolved", p.ink_faint));
+        }
+        if comment.needs_you() {
+            chips.push(self.chip("needs you", p.mine));
+        }
+        if comment.finding {
+            let (word, color) = if comment.blocking { ("blocking", p.bad) } else { ("finding", p.review) };
+            chips.push(self.chip(word, color));
+        }
+        if comment.addressed.is_some() && !comment.resolved() {
+            chips.push(self.chip("addressed", p.good));
+        }
+        match self.spot_of(&comment.id) {
+            Some(Spot::Changed { .. }) => chips.push(self.chip("changed since", p.mine)),
+            Some(Spot::Gone) => chips.push(self.chip("lines not here", p.ink_dim)),
+            _ => {}
+        }
+        if comment.thread.as_ref().is_some_and(|thread| thread.outdated) {
+            chips.push(self.chip("outdated", p.ink_faint));
+        }
+        if comment.goes_out() {
+            chips.push(self.chip("in review", p.accent_lt));
+        } else if comment.posted_at.is_some() && comment.by == By::You {
+            chips.push(self.chip("posted", p.ink_faint));
+        }
+        chips.extend(comment.asked.as_ref().and_then(|asked| self.waits(asked)));
+        chips
+    }
+
+    /// That a message has not reached the agent yet.
+    fn waits(&self, asked: &Asked) -> Option<gpui::Div> {
+        let word = if self.agent_off() { "saved for agent" } else { "waiting for agent" };
+        asked.sent_at.is_none().then(|| self.chip(word, self.palette.active))
+    }
+
+    fn when(&self, name: String, at: &str) -> AnyElement {
+        div()
+            .id(SharedString::from(name))
+            .flex_none()
+            .text_size(px(10.))
+            .text_color(self.palette.ink_faint)
+            .child(SharedString::from(derive::rel(Some(at), derive::now())))
+            .tooltip(tip(derive::local(at)))
+            .into_any_element()
+    }
+
+    /// Lines of code as they were, or as they would be.
+    fn code(&self, text: &str, most: usize) -> AnyElement {
+        let p = self.palette;
+        let lines: Vec<&str> = text.lines().collect();
+        let mut shown: Vec<String> = lines.iter().take(most).map(|line| line.to_string()).collect();
+        if lines.len() > most {
+            shown.push(format!("\u{2026} {} more", lines.len() - most));
+        }
+        div()
+            .w_full()
+            .overflow_hidden()
+            .px(px(8.))
+            .py(px(5.))
+            .rounded(px(5.))
+            .bg(p.bg)
+            .font_family(MONO)
+            .text_size(px(11.))
+            .text_color(p.ink_dim)
+            .children(shown.into_iter().map(|line| div().whitespace_nowrap().child(SharedString::from(line))))
+            .into_any_element()
+    }
+
+    /// The code a comment was written on beside the code that stands there now.
+    fn then_and_now(&self, comment: &Comment) -> AnyElement {
+        use similar::ChangeTag;
+        let p = self.palette;
+        let now = match (
+            self.spot_of(&comment.id),
+            self.pages.iter().find(|shown| {
+                let path = self.reading.as_ref().and_then(|r| r.look.as_ref()?.spots.get(&comment.id));
+                path.is_some_and(|(path, _)| *path == shown.page.path)
+            }),
+        ) {
+            (Some(Spot::Changed { lines }), Some(shown)) => {
+                comments::lines_of(shown.page.text(comment.place.side), *lines)
+            }
+            _ => String::new(),
+        };
+        let lines = comments::between(&comment.place.quote, &now).into_iter().map(|(tag, line)| {
+            let (sign, color) = match tag {
+                ChangeTag::Equal => (" ", p.ink_dim),
+                ChangeTag::Delete => ("\u{2212}", p.bad),
+                ChangeTag::Insert => ("+", p.good),
+            };
+            let line = format!("{sign} {}", line.trim_end_matches('\n'));
+            div().whitespace_nowrap().text_color(color).child(SharedString::from(line))
+        });
+        div()
+            .debug_selector(|| "pane-original".to_string())
+            .w_full()
+            .overflow_hidden()
+            .px(px(8.))
+            .py(px(5.))
+            .rounded(px(5.))
+            .bg(p.bg)
+            .font_family(MONO)
+            .text_size(px(11.))
+            .children(lines)
+            .into_any_element()
+    }
+
+    fn words(&self, id: String, text: &str, cx: &Context<Self>) -> AnyElement {
+        crate::blocks::markdown(&self.palette, id, text.to_string(), px(13.), cx).into_any_element()
+    }
+
+    /// A comment and its replies. `inline` is under its line in the source, where
+    /// the code is already in sight.
+    pub(super) fn thread_card(
+        &self,
+        comment: &Comment,
+        inline: bool,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let id = comment.id.clone();
+        let place = if inline { "at" } else { "of" };
+        let folded = inline && self.folded(comment);
+        let selector = format!("thread-{place}-{id}");
+        let toggled = id.clone();
+        let opened = id.clone();
+        let head = div()
+            .id(SharedString::from(format!("head-{place}-{id}")))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(7.))
+            .when(inline, |head| {
+                head.cursor_pointer().on_click(cx.listener(move |pane, _, _, cx| {
+                    pane.folds.insert(toggled.clone(), !folded);
+                    cx.notify();
+                }))
+            })
+            .child(div().text_size(px(12.)).font_weight(FontWeight::BOLD).child(SharedString::from(who(&comment.by))))
+            .child(self.when(format!("when-{place}-{id}"), &comment.at))
+            .children(self.chips(comment))
+            .children(folded.then(|| {
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(p.ink_faint)
+                    .child(SharedString::from(first_line(&comment.text)))
+            }));
+        let card = div()
+            .debug_selector(move || selector)
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(if self.here.thread.as_ref() == Some(&id) { mix(p.accent, CLEAR, 0.6) } else { p.line })
+            .bg(p.card)
+            .child(head);
+        if folded {
+            return card.into_any_element();
+        }
+        let quoted = !comment.place.quote.is_empty();
+        let changed = matches!(self.spot_of(&id), Some(Spot::Changed { .. }));
+        let gone = matches!(self.spot_of(&id), Some(Spot::Gone));
+        let card = card
+            .children((quoted && (gone || !inline)).then(|| self.code(&comment.place.quote, 10)))
+            .children((changed && self.originals.contains(&id)).then(|| self.then_and_now(comment)))
+            .children((!comment.text.is_empty()).then(|| self.words(format!("text-{place}-{id}"), &comment.text, cx)))
+            .children(comment.suggestion.as_ref().map(|new| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(div().text_size(px(10.)).text_color(p.good).child("suggested"))
+                    .child(self.code(new, 24))
+            }));
+        let card = card
+            .children(comment.replies.iter().map(|reply| self.reply_view(comment, reply, place, cx)))
+            .child(self.actions(comment, place, changed && quoted, cx))
+            .children(self.writing.iter().filter(|_| inline).filter_map(|writing| {
+                let on = match &writing.kind {
+                    Kind::Reply(on) | Kind::Review(on) => on,
+                    Kind::On(_) => return None,
+                };
+                (*on == id).then(|| self.writing_view(writing, cx))
+            }));
+        // Words being edited for the review have no other place when the thread is open beside the source.
+        let card = card.when(inline && self.here.thread.as_ref() != Some(&id), |card| {
+            card.child(
+                self.word(&format!("open-{opened}"), "open in chat")
+                    .on_click(cx.listener(move |pane, _, _, cx| pane.open_thread(&opened, cx))),
+            )
+        });
+        card.into_any_element()
+    }
+
+    fn reply_view(&self, comment: &Comment, reply: &Reply, place: &str, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let id = reply.id.clone();
+        let github = comment.thread.is_some();
+        let unsent = reply.by == By::You
+            && reply.posted_at.is_none()
+            && reply.asked.as_ref().is_none_or(|asked| asked.sent_at.is_none());
+        // What the agent wrote in a GitHub thread is a draft that only the person can send there.
+        let drafted = (github && matches!(reply.by, By::Agent(_))).then(|| {
+            let (on, words) = (comment.id.clone(), reply.text.clone());
+            self.word(&format!("draft-{place}-{id}"), "add to review").on_click(cx.listener(
+                move |pane, _, window, cx| {
+                    pane.write_drafted(&on, words.clone(), window, cx);
+                },
+            ))
+        });
+        let dropped = id.clone();
+        div()
+            .debug_selector({
+                let id = id.clone();
+                move || format!("reply-{id}")
+            })
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .pl(px(10.))
+            .border_l_2()
+            .border_color(p.line)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(SharedString::from(who(&reply.by))),
+                    )
+                    .child(self.when(format!("when-{place}-{id}"), &reply.at))
+                    .children(reply.needs_you.then(|| self.chip("needs you", p.mine)))
+                    .children(
+                        (reply.in_review && reply.posted_at.is_none()).then(|| self.chip("in review", p.accent_lt)),
+                    )
+                    .children(reply.asked.as_ref().and_then(|asked| self.waits(asked)))
+                    .children(drafted)
+                    .children(unsent.then(|| {
+                        self.word(&format!("drop-{id}"), "delete")
+                            .on_click(cx.listener(move |pane, _, _, cx| pane.drop_said(&dropped, cx)))
+                    })),
+            )
+            .child(self.words(format!("text-{place}-{id}"), &reply.text, cx))
+            .into_any_element()
+    }
+
+    /// What can be done with a comment.
+    fn actions(&self, comment: &Comment, place: &str, changed: bool, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let id = comment.id.clone();
+        let mut out: Vec<AnyElement> = Vec::new();
+        let named = |what: &str| if place == "at" { format!("{what}-{id}") } else { format!("{what}-of-{id}") };
+        let own = comment.by == By::You;
+        let takes_a_push = self.on().is_some_and(|subject| subject.takes_a_push());
+        if !comment.resolved() {
+            if place == "at" {
+                let on = id.clone();
+                out.push(
+                    self.word(&named("reply"), "reply")
+                        .on_click(cx.listener(move |pane, _, window, cx| pane.write_reply(&on, window, cx)))
+                        .into_any_element(),
+                );
+            }
+            let ask = if self.agent_off() { "save for agent" } else { "ask agent" };
+            match &comment.asked {
+                None => {
+                    let on = id.clone();
+                    out.push(
+                        self.word(&named("ask"), ask)
+                            .on_click(cx.listener(move |pane, _, _, cx| {
+                                pane.change(format!("ask-{on}"), &on, true, cx, |c| c.asked = Some(Asked::default()));
+                            }))
+                            .into_any_element(),
+                    );
+                }
+                Some(asked) if asked.sent_at.is_none() => {
+                    let on = id.clone();
+                    let why = asked.problem.clone().unwrap_or_else(|| "it has not been sent".to_string());
+                    out.push(
+                        self.word(&named("unask"), "do not send")
+                            .tooltip(tip(why))
+                            .on_click(cx.listener(move |pane, _, _, cx| {
+                                pane.change(format!("unask-{on}"), &on, false, cx, |c| c.asked = None);
+                            }))
+                            .into_any_element(),
+                    );
+                }
+                Some(_) => {}
+            }
+        }
+        // A thread that is on GitHub already is answered, not posted again.
+        if comment.thread.is_none() && comment.posted_at.is_none() && !comment.resolved() {
+            let on = id.clone();
+            if comment.in_review {
+                out.push(
+                    self.word(&named("unhold"), "take out of review")
+                        .on_click(cx.listener(move |pane, _, _, cx| {
+                            pane.change(format!("unhold-{on}"), &on, false, cx, |c| c.in_review = false);
+                        }))
+                        .into_any_element(),
+                );
+            }
+            let (on, label) = (id.clone(), if comment.in_review { "edit" } else { "add to review" });
+            out.push(
+                self.word(&named("hold"), label)
+                    .on_click(cx.listener(move |pane, _, window, cx| {
+                        let Some(comment) = pane.comment(&on).cloned() else { return };
+                        // The person's own words go in as they are. A finding's are read over first.
+                        if comment.by == By::You && !comment.in_review {
+                            return pane.change(format!("hold-{on}"), &on, false, cx, |c| c.in_review = true);
+                        }
+                        pane.folds.insert(on.clone(), false);
+                        pane.write_review(&comment, window, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+        if comment.suggestion.is_some() && takes_a_push && comment.commits.is_empty() && !comment.resolved() {
+            let (on, busy) = (id.clone(), self.busy());
+            let word = self.word(&named("apply"), "apply");
+            out.push(if busy {
+                word.text_color(p.ink_faint).tooltip(tip("an agent is working in the worktree")).into_any_element()
+            } else {
+                word.on_click(cx.listener(move |pane, _, _, cx| pane.apply(&on, cx))).into_any_element()
+            });
+        }
+        for sha in &comment.commits {
+            let (short, whole) = (sha.get(..8).unwrap_or(sha).to_string(), sha.clone());
+            out.push(
+                self.word(&named(&format!("commit-{short}")), short)
+                    .font_family(MONO)
+                    .text_color(p.review)
+                    .on_click(cx.listener(move |pane, _, _, cx| pane.open_commit(&whole, cx)))
+                    .into_any_element(),
+            );
+        }
+        if !comment.commits.is_empty() {
+            let on = id.clone();
+            out.push(
+                self.word(&named("undo"), "undo")
+                    .on_click(cx.listener(move |pane, _, _, cx| pane.undo(&on, cx)))
+                    .into_any_element(),
+            );
+        }
+        if changed {
+            let on = id.clone();
+            let label = if self.originals.contains(&id) { "hide original" } else { "show original" };
+            out.push(
+                self.word(&named("original"), label)
+                    .on_click(cx.listener(move |pane, _, _, cx| {
+                        if !pane.originals.remove(&on) {
+                            pane.originals.insert(on.clone());
+                        }
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        if let Some(url) = comment.thread.as_ref().and_then(|thread| thread.url.clone()) {
+            out.push(
+                self.word(&named("github"), "GitHub").on_click(move |_, _, cx| cx.open_url(&url)).into_any_element(),
+            );
+        }
+        let sent = comment.asked.as_ref().is_some_and(|asked| asked.sent_at.is_some());
+        if own && !sent && comment.posted_at.is_none() && comment.replies.is_empty() {
+            let on = id.clone();
+            out.push(
+                self.word(&named("drop"), "delete")
+                    .on_click(cx.listener(move |pane, _, _, cx| pane.drop_said(&on, cx)))
+                    .into_any_element(),
+            );
+        }
+        let resolved = comment.resolved();
+        // GitHub is where a thread resolved there is opened again.
+        if !resolved || comment.thread.is_none() {
+            let on = id.clone();
+            out.push(
+                self.word(&named("resolve"), if resolved { "reopen" } else { "resolve" })
+                    .on_click(cx.listener(move |pane, _, _, cx| pane.resolve(&on, !resolved, cx)))
+                    .into_any_element(),
+            );
+        }
+        div().flex().flex_wrap().items_center().gap_x(px(12.)).gap_y(px(4.)).children(out).into_any_element()
+    }
+
+    // --- the chat -----------------------------------------------------------
+
+    pub(super) fn talk_view(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let open = self.open_one();
+        let body = match open {
+            Some(comment) => {
+                let place = comments::place_text(&comment.place);
+                let back = self.word("threads", "\u{2039} all threads").on_click(cx.listener(|pane, _, _, cx| {
+                    pane.go(super::Stop { thread: None, ..pane.here.clone() }, cx);
+                }));
+                let reviews: Vec<AnyElement> = self
+                    .writing
+                    .iter()
+                    .filter(|writing| writing.kind == Kind::Review(comment.id.clone()))
+                    .filter(|_| comment.place.folder)
+                    .map(|writing| self.writing_view(writing, cx))
+                    .collect();
+                vec![
+                    back.into_any_element(),
+                    div()
+                        .font_family(MONO)
+                        .text_size(px(11.))
+                        .text_color(p.ink_faint)
+                        .child(SharedString::from(place))
+                        .into_any_element(),
+                    self.thread_card(comment, false, window, cx),
+                ]
+                .into_iter()
+                .chain(reviews)
+                .collect()
+            }
+            None => self.talk_list(cx),
+        };
+        div()
+            .debug_selector(|| "pane-talk".to_string())
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(p.panel)
+            .child(self.talk_bar(cx))
+            .child(
+                div()
+                    .id(SharedString::from(format!("talk-{}", self.here.thread.as_deref().unwrap_or("all"))))
+                    .flex_1()
+                    .min_h(px(0.))
+                    .overflow_y_scrollbar()
+                    .child(div().flex().flex_col().gap(px(8.)).px(px(12.)).py(px(8.)).children(body)),
+            )
+            .child(self.say_box(cx))
+            .into_any_element()
+    }
+
+    fn talk_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let off = self.agent_off();
+        let agents = self.card.iter().flat_map(|card| &card.agents);
+        let statuses: Vec<&str> = agents.filter_map(|agent| agent.status.as_deref()).collect();
+        let doing = match () {
+            _ if statuses.contains(&"blocked") => Some(("waiting on you", p.mine)),
+            _ if statuses.contains(&"working") => Some(("working", p.active)),
+            _ if statuses.is_empty() => None,
+            _ => Some(("idle", p.ink_faint)),
+        };
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(6.))
+            .border_b_1()
+            .border_color(p.line)
+            .text_size(px(12.))
+            .child(div().font_weight(FontWeight::BOLD).child("chat"))
+            .children(doing.map(|(word, color)| {
+                div()
+                    .debug_selector(|| "pane-agent-status".to_string())
+                    .text_size(px(11.))
+                    .text_color(color)
+                    .child(word)
+            }))
+            .children((doing.map(|(word, _)| word) == Some("working")).then(|| crate::throb::spinner(p.active)))
+            .child(div().flex_1())
+            .child(
+                self.word("terminal", "task")
+                    .tooltip(tip("show the task on the board"))
+                    .on_click(cx.listener(|pane, _, _, cx| pane.show_task(cx))),
+            )
+            .child(
+                self.button("agent", if off { "agent off" } else { "agent on" })
+                    .text_color(if off { p.ink_faint } else { p.good })
+                    .tooltip(tip(if off {
+                        "send it what is saved, and what comes next"
+                    } else {
+                        "send it nothing for now"
+                    }))
+                    .on_click(cx.listener(move |pane, _, _, cx| pane.turn_agent(off, cx))),
+            )
+            .into_any_element()
+    }
+
+    fn talk_list(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let p = self.palette;
+        let new = self.writing.iter().filter(|writing| match &writing.kind {
+            Kind::On(place) => place.folder,
+            _ => false,
+        });
+        let mut out: Vec<AnyElement> = new.map(|writing| self.writing_view(writing, cx)).collect();
+        let threads = self.reading.iter().flat_map(|reading| reading.comments()).map(Item::Thread);
+        let mut items: Vec<Item> = threads.chain(self.said.iter().map(Item::Said)).collect();
+        items.sort_by(|a, b| b.at().cmp(a.at()));
+        if items.is_empty() && out.is_empty() {
+            out.push(div().text_size(px(12.)).text_color(p.ink_faint).child("nothing said yet").into_any_element());
+        }
+        let (all, most) = (items.len(), if self.whole.contains("talk") { usize::MAX } else { MOST });
+        for (at, item) in items.into_iter().take(most).enumerate() {
+            out.push(match item {
+                Item::Thread(comment) => self.thread_line(comment, cx),
+                Item::Said(entry) => self.said_view(at, entry, cx),
+            });
+        }
+        if all > most {
+            out.push(
+                self.word("earlier", format!("{} earlier", all - most))
+                    .on_click(cx.listener(|pane, _, _, cx| {
+                        pane.whole.insert("talk".to_string());
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        out
+    }
+
+    /// A thread in the list of them: where it is, what it says and what came last.
+    fn thread_line(&self, comment: &Comment, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let id = comment.id.clone();
+        let name = format!("talk-{id}");
+        let selector = name.clone();
+        let last = comment.replies.last();
+        let text = if comment.text.is_empty() { "a suggested edit".to_string() } else { first_line(&comment.text) };
+        let resolved = comment.resolved();
+        div()
+            .id(SharedString::from(name))
+            .debug_selector(move || selector)
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .px(px(10.))
+            .py(px(7.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.card)
+            .cursor_pointer()
+            .hover(|line| line.bg(p.card_hi))
+            .when(resolved, |line| line.opacity(0.6))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .children(comment.unread().then(|| div().flex_none().size(px(7.)).rounded_full().bg(p.accent_lt)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .font_family(MONO)
+                            .text_size(px(10.))
+                            .text_color(p.ink_faint)
+                            .child(SharedString::from(comments::place_text(&comment.place))),
+                    )
+                    .child(self.when(format!("when-line-{id}"), comment.last_at())),
+            )
+            .child(
+                div().truncate().text_size(px(12.)).child(SharedString::from(format!("{}: {text}", who(&comment.by)))),
+            )
+            .children(last.map(|reply| {
+                let line = format!("{}: {}", who(&reply.by), first_line(&reply.text));
+                div().truncate().text_size(px(12.)).text_color(p.ink_dim).child(SharedString::from(line))
+            }))
+            .child(div().flex().flex_wrap().gap(px(5.)).children(self.chips(comment)))
+            .on_click(cx.listener(move |pane, _, _, cx| pane.open_thread(&id, cx)))
+            .into_any_element()
+    }
+
+    /// A message outside any thread.
+    fn said_view(&self, at: usize, entry: &Entry, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let when = entry.at.clone().unwrap_or_default();
+        let cut = entry.text.char_indices().nth(LONG).map(|(cut, _)| cut).filter(|_| !self.whole.contains(&when));
+        let text = cut.map_or_else(|| entry.text.clone(), |cut| format!("{}\u{2026}", &entry.text[..cut]));
+        let key = when.clone();
+        div()
+            .debug_selector(move || format!("pane-said-{at}"))
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .px(px(10.))
+            .py(px(6.))
+            .when(entry.from == From::You, |said| said.rounded(px(8.)).bg(mix(p.accent, CLEAR, 0.08)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(SharedString::from(crate::inbox::who(&entry.from))),
+                    )
+                    .child(self.when(format!("said-when-{at}"), &when)),
+            )
+            .child(self.words(format!("said-{when}-{at}"), &text, cx))
+            .children(cut.map(|_| {
+                self.word(&format!("more-{at}"), "more").on_click(cx.listener(move |pane, _, _, cx| {
+                    pane.whole.insert(key.clone());
+                    cx.notify();
+                }))
+            }))
+            .into_any_element()
+    }
+
+    fn say_box(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let open = self.open_one();
+        let github = open.is_some_and(|comment| comment.thread.is_some());
+        let theirs = self.on().is_some_and(|on| on.theirs());
+        let off = self.agent_off();
+        let ways: Vec<Way> = match (github, theirs) {
+            (true, true) => vec![Way::Hold, Way::Ask],
+            (true, false) => vec![Way::Ask, Way::Hold],
+            _ => vec![Way::Ask],
+        };
+        let empty = self.say.read(cx).value().trim().is_empty();
+        let buttons = ways.into_iter().enumerate().map(|(at, way)| {
+            let label = match way {
+                Way::Hold => "add to review",
+                _ if off && open.is_some() => "save for agent",
+                _ if off => "agent off",
+                _ if open.is_some() => "ask agent",
+                _ => "send",
+            };
+            let name = if at == 0 { "say".to_string() } else { format!("say-{}", label.replace(' ', "-")) };
+            let still = empty || (off && open.is_none());
+            let button = if at == 0 && !still {
+                self.gold(&name, crate::keys::shown(&format!("{label}  \u{2318}\u{21b5}")))
+            } else {
+                self.button(&name, label)
+            };
+            button.when(!still, |b| b.on_click(cx.listener(move |pane, _, window, cx| pane.say_to(way, window, cx))))
+        });
+        div()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .gap(px(6.))
+            .p(px(10.))
+            .border_t_1()
+            .border_color(p.line)
+            .child(
+                div()
+                    .debug_selector(|| "pane-say-box".to_string())
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(p.line)
+                    .bg(p.bg)
+                    .px(px(8.))
+                    .py(px(5.))
+                    .child(Textarea::new(&self.say).appearance(false).text_size(px(13.))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .children(open.map(|comment| {
+                        div()
+                            .text_size(px(11.))
+                            .text_color(p.ink_faint)
+                            .child(SharedString::from(format!("replying to {}", who(&comment.by))))
+                    }))
+                    .child(div().flex_1())
+                    .children(buttons),
+            )
+            .into_any_element()
+    }
+}

@@ -21,7 +21,25 @@ chrono.workspace = true
 alacritty_terminal = "0.26.0"
 anyhow.workspace = true
 futures = "0.3"
-gpui = { package = "gpui-kit", version = "0.13.0" }
+# The review pane highlights these languages and JSON, which `tree-sitter` brings itself.
+gpui = { package = "gpui-kit", version = "0.13.0", features = [
+    "tree-sitter",
+    "tree-sitter-bash",
+    "tree-sitter-csharp",
+    "tree-sitter-css",
+    "tree-sitter-go",
+    "tree-sitter-html",
+    "tree-sitter-java",
+    "tree-sitter-javascript",
+    "tree-sitter-kotlin",
+    "tree-sitter-markdown",
+    "tree-sitter-python",
+    "tree-sitter-rust",
+    "tree-sitter-toml",
+    "tree-sitter-tsx",
+    "tree-sitter-typescript",
+    "tree-sitter-yaml",
+] }
 image = "0.25"
 markdown = "1.0.0"
 matroska-demuxer = "0.8"

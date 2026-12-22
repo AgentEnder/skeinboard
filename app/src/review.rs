@@ -153,7 +153,7 @@ impl BoardView {
     /// Keep each PR's last commit from when an agent took its task up, which
     /// is what a push is measured against once the agent lets go.
     pub(crate) fn note_runs(&mut self) {
-        let lanes = crate::model::COLUMNS.iter().chain(&["done"]);
+        let lanes = crate::model::OPEN.iter().chain(&["done"]);
         let tasks: Vec<&Task> = lanes.flat_map(|lane| self.board.lane(lane)).collect();
         self.ran.retain(|id, _| tasks.iter().any(|t| t.id == *id));
         for t in tasks.into_iter().filter(|t| crate::derive::moving(t)) {
@@ -204,7 +204,7 @@ impl BoardView {
     /// Send each task whose review asked for changes back to its agent to fix
     /// them. A fix goes to the task's own agent, so it takes no review place.
     fn drain_fixes(&mut self, cx: &mut Context<Self>) {
-        let ids: Vec<String> = crate::model::COLUMNS
+        let ids: Vec<String> = crate::model::OPEN
             .iter()
             .flat_map(|lane| self.board.lane(lane))
             .filter(|t| owed(t, "fix") && !self.starting.contains_key(&t.id))
@@ -247,7 +247,7 @@ impl BoardView {
     /// Start "fix CI" on tasks whose own PR has failing checks, a few at a
     /// time. A start that fails is not tried again until the app restarts.
     fn drain_ci(&mut self, cx: &mut Context<Self>) {
-        let tasks = || crate::model::COLUMNS.iter().flat_map(|lane| self.board.lane(lane));
+        let tasks = || crate::model::OPEN.iter().flat_map(|lane| self.board.lane(lane));
         let fixing = tasks()
             .filter(|t| {
                 t.herdr().is_some_and(|h| h.action.as_deref() == Some("work") && h.status.as_deref() == Some("working"))
@@ -292,7 +292,7 @@ impl BoardView {
     /// every load, so a review that finishes or blocks lets the next one in.
     pub fn drain_reviews(&mut self, cx: &mut Context<Self>) {
         let starting = self.starting.values().filter(|action| **action == "review").count();
-        let tasks = crate::model::COLUMNS.iter().flat_map(|lane| self.board.lane(lane));
+        let tasks = crate::model::OPEN.iter().flat_map(|lane| self.board.lane(lane));
         let seen = queue(tasks.filter(|t| !self.starting.contains_key(&t.id)), starting, crate::derive::now());
         if seen != self.review_queue {
             self.review_queue = seen;
@@ -304,7 +304,7 @@ impl BoardView {
         self.drain_restacks(cx);
         self.drain_fixes(cx);
         self.drain_ci(cx);
-        let tasks = crate::model::COLUMNS.iter().flat_map(|lane| self.board.lane(lane));
+        let tasks = crate::model::OPEN.iter().flat_map(|lane| self.board.lane(lane));
         let Some(id) =
             next_queued(tasks.filter(|t| !self.starting.contains_key(&t.id)), starting, crate::derive::now())
         else {
@@ -347,6 +347,33 @@ impl BoardView {
         .detach();
     }
 
+    /// Put a task in line for an agent review, which starts at once when a place is free.
+    pub(crate) fn queue_review(&mut self, id: &str, cx: &mut Context<Self>) {
+        let (id, said) = (id.to_string(), format!("{id} is queued for review"));
+        self.act(said, cx, move || cli::run(|ops| edit::request(ops, &id, "review", "board").map(drop)));
+    }
+
+    /// Send on the comments that could not go to their agent when they were written.
+    pub(crate) fn drain_comments(&mut self, cx: &mut Context<Self>) {
+        const REST: std::time::Duration = std::time::Duration::from_secs(8);
+        if !self.can_spawn || cfg!(test) {
+            return;
+        }
+        let waits = self.board.talks.iter().filter(|(_, talk)| talk.waits).map(|(id, _)| id.clone());
+        for id in waits.collect::<Vec<_>>() {
+            if self.sent_on.get(&id).is_some_and(|at| at.elapsed() < REST) {
+                continue;
+            }
+            self.sent_on.insert(id.clone(), std::time::Instant::now());
+            cx.background_executor()
+                .spawn(async move {
+                    // The comment keeps why it could not go, and its card says so.
+                    let _ = cli::run(|ops| skbd_ops::comments::send(ops, &id));
+                })
+                .detach();
+        }
+    }
+
     /// Look at the agents again every few seconds while any review is queued
     /// or any agent is alive. Nothing on disk changes when an agent stops
     /// working, so the file watcher alone would never let the next review in.
@@ -355,9 +382,10 @@ impl BoardView {
             loop {
                 cx.background_executor().timer(std::time::Duration::from_secs(10)).await;
                 let alive = this.update(cx, |view, cx| {
-                    let busy = crate::model::COLUMNS.iter().flat_map(|lane| view.board.lane(lane)).any(|t| {
+                    let busy = crate::model::OPEN.iter().flat_map(|lane| view.board.lane(lane)).any(|t| {
                         t.request.as_ref().is_some_and(|r| r.action == "review")
                             || t.next.is_some()
+                            || view.board.talks.get(&t.id).is_some_and(|talk| talk.waits)
                             || t.herdr().is_some_and(|h| h.status.is_some())
                     });
                     if busy {

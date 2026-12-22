@@ -21,7 +21,7 @@ use crate::state::{Facet, Sort};
 use crate::{BoardView, cli};
 
 /// The store is named by an environment variable, so one test runs at a time.
-static STORE: Mutex<()> = Mutex::new(());
+pub(crate) static STORE: Mutex<()> = Mutex::new(());
 
 struct Fixture {
     dir: PathBuf,
@@ -124,13 +124,13 @@ fn open(cx: &mut TestAppContext) -> (Entity<BoardView>, &mut VisualTestContext) 
     (board.expect("the window was built"), cx)
 }
 
-fn bounds(cx: &mut VisualTestContext, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+pub(crate) fn bounds(cx: &mut VisualTestContext, selector: &str) -> gpui::Bounds<gpui::Pixels> {
     let name: &'static str = Box::leak(selector.to_string().into_boxed_str());
     cx.debug_bounds(name).unwrap_or_else(|| panic!("nothing on screen is named {name}"))
 }
 
 /// Press keys written as a Mac names them. Elsewhere `cmd` is ctrl, and ctrl with shift inside a terminal.
-fn press(cx: &mut VisualTestContext, keys: &str) {
+pub(crate) fn press(cx: &mut VisualTestContext, keys: &str) {
     for key in keys.split(' ') {
         let typing = |context: &gpui::KeyContext| context.contains(menubar::TERMINAL);
         let in_terminal = cx.update(|window, _| window.context_stack().iter().any(typing));
@@ -153,7 +153,7 @@ fn title_of(cx: &mut VisualTestContext, card: &str) -> gpui::Point<gpui::Pixels>
     bounds(cx, card).origin + point(px(24.), px(14.))
 }
 
-fn click(cx: &mut VisualTestContext, selector: &str) {
+pub(crate) fn click(cx: &mut VisualTestContext, selector: &str) {
     let at = if selector.starts_with("card-") { title_of(cx, selector) } else { bounds(cx, selector).center() };
     cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
@@ -935,6 +935,7 @@ fn a_community_pr_can_be_reviewed_and_shows_its_verdict(cx: &mut TestAppContext)
     assert_eq!(queued.as_deref(), Some("review"), "with no multiplexer the review is queued");
 
     store.run(|ops| {
+        edit::clear_request(ops, "t-o-r-4")?;
         let verdict = Verdict {
             id: "t-o-r-4".into(),
             verdict: "changes-needed".into(),
@@ -948,7 +949,76 @@ fn a_community_pr_can_be_reviewed_and_shows_its_verdict(cx: &mut TestAppContext)
     let review = view.read_with(cx, |v, _| v.task("t-o-r-4").and_then(|t| t.review.clone())).expect("a verdict");
     assert_eq!(review.label(), "\u{2715} changes needed");
     assert_eq!(review.note.as_deref(), Some("no test fails without it"));
+
+    // Reading it is yours to do, so it waits on the review board and not on the main one.
+    assert!(cx.debug_bounds("card-t-o-r-4").is_none());
+    view.read_with(cx, |v, _| assert_eq!(v.visible_tasks(crate::model::FOR_YOU).len(), 1));
+    click(cx, "btn-reviews");
     bounds(cx, "verdict");
+
+    // Its review opens in a window of its own, once however often it is asked for.
+    let windows = |cx: &mut VisualTestContext| cx.update(|_, cx| cx.windows().len());
+    click(cx, "btn-open-review");
+    assert_eq!(windows(cx), 2);
+    click(cx, "btn-open-review");
+    assert_eq!(windows(cx), 2);
+    let pane = cx.update(|window, cx| cx.windows().into_iter().find(|w| *w != window.window_handle())).unwrap();
+    pane.update(cx, |_, window, _| window.remove_window()).unwrap();
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(v.panes.is_empty(), "a closed pane is forgotten"));
+
+    // The choice of board is kept, and going to a task goes to the board it is on.
+    cx.simulate_keystrokes("p");
+    view.update(cx, |v, cx| v.jump_to("t-o-r-4", cx));
+    cx.run_until_parked();
+    bounds(cx, "card-t-o-r-4");
+    view.update(cx, |v, cx| v.jump_to("t-o-r-1", cx));
+    cx.run_until_parked();
+    bounds(cx, "card-t-o-r-1");
+}
+
+#[gpui::test]
+fn your_draft_is_on_both_boards_and_its_comments_are_lines_in_the_inbox(cx: &mut TestAppContext) {
+    use skbd_ops::comments::{self, By, Comment, Reply};
+    let store = Fixture::new("reads-inbox");
+    let record = store.dir.join("tasks").join("t-o-r-4.md");
+    let text = std::fs::read_to_string(&record).unwrap();
+    std::fs::write(&record, text.replace("title: the fix\n  state: open", "title: the fix\n  state: draft")).unwrap();
+    let asks = Reply {
+        id: "r-1".into(),
+        by: By::Agent("claude".into()),
+        at: "2027-01-01T00:00:00Z".into(),
+        text: "Which of the two?".into(),
+        needs_you: true,
+        ..Reply::default()
+    };
+    comments::change(&store.dir, "t-o-r-4", |book| {
+        let place = comments::parse_place("src/a.rs:3");
+        let text = "this can fail".to_string();
+        book.comments.push(Comment { id: "c1".into(), place, text, replies: vec![asks], ..Comment::default() });
+        Ok(())
+    })
+    .unwrap();
+    let (view, cx) = open(cx);
+    bounds(cx, "card-t-o-r-4");
+    click(cx, "btn-reviews");
+    bounds(cx, "card-t-o-r-4");
+    let counted = view.read_with(cx, |v, _| v.inbox_count());
+    view.update(cx, |v, cx| {
+        v.toggle_inbox(cx);
+        v.open_thread("t-o-r-4", cx);
+    });
+    cx.run_until_parked();
+    bounds(cx, "comment-c1");
+    // A plain answer shows and is not counted.
+    comments::change(&store.dir, "t-o-r-4", |book| {
+        book.comments[0].replies[0].needs_you = false;
+        Ok(())
+    })
+    .unwrap();
+    view.update(cx, |v, cx| v.reload(cx));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.inbox_count()), counted - 1);
 }
 
 #[gpui::test]
