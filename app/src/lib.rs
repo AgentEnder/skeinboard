@@ -3218,9 +3218,11 @@ pub fn run() {
         let float = std::env::var_os("SKBD_FLOAT").is_some();
         let bounds =
             Bounds::centered(None, if float { size(px(1100.), px(680.)) } else { size(px(1500.), px(900.)) }, cx);
+        // The board fills the screen. Its bounds are what it goes back to when it is made smaller.
+        let window_bounds = if float { WindowBounds::Windowed(bounds) } else { WindowBounds::Maximized(bounds) };
         let opened = gpui::open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(window_bounds),
                 app_id: Some("dev.skeinboard.app".into()),
                 #[cfg(target_os = "linux")]
                 icon: window_icon(),
