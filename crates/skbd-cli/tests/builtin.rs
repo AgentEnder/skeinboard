@@ -369,6 +369,32 @@ fn a_daemon_older_than_the_skbd_on_disk_reloads_at_the_next_command() {
 }
 
 #[test]
+fn commands_that_all_find_the_daemon_old_at_once_do_not_end_its_terminals() {
+    let store = Store::new("crowd");
+    let bin = store.0.join(format!("skbd{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(env!("CARGO_BIN_EXE_skbd"), &bin).unwrap();
+    let ours = [("SKBD_BIN", bin.to_str().unwrap())];
+    skbd(&store.0, &["daemon", "start"], &ours);
+    let cwd = Some(store.0.to_string_lossy().into_owned());
+    let open = Request::Open(daemon::OpenTerm { name: "keep".into(), argv: echo(), cwd, ..Default::default() });
+    let term: daemon::TermInfo = Client::connect(&store.0).unwrap().request(&open).unwrap().field("term").unwrap();
+
+    // Each round a new build lands and a crowd of commands asks for the reload at once.
+    // The ones that lose must wait for the daemon that is taking over, and not replace it.
+    for _ in 0..5 {
+        sys::stamp(&bin);
+        let crowd: Vec<_> = (0..12).map(|_| skbd_command(&store.0, &["agents"], &ours).spawn().unwrap()).collect();
+        crowd.into_iter().for_each(|mut child| drop(child.wait()));
+    }
+    let log = std::fs::read_to_string(store.0.join("daemon.log")).unwrap_or_default();
+    assert!(!log.contains("asked to shut down"), "no command shut the daemon down: {log}");
+    let terms: Vec<daemon::TermInfo> =
+        Client::connect(&store.0).unwrap().request(&Request::List).unwrap().field("terms").unwrap();
+    assert_eq!(terms.iter().map(|t| (&t.term, t.pid, t.exited)).collect::<Vec<_>>(), [(&term.term, term.pid, None)]);
+    skbd(&store.0, &["daemon", "stop"], &ours);
+}
+
+#[test]
 fn a_build_that_cannot_take_over_is_refused_and_the_daemon_carries_on() {
     let store = Store::new("refused");
     // The daemon is told its program is one that reads another handoff.

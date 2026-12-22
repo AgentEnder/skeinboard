@@ -409,16 +409,20 @@ pub fn ensure_running(store: &Path) -> Result<()> {
             return Ok(());
         }
         if flag("reloadable") {
-            // A refusal, a sweep in the way or another command asking first all leave a daemon that answers.
             let asked = Client::connect(store).and_then(|mut client| client.request(&Request::Reload { idle: true }));
             if asked.is_ok() {
                 let reloaded = || ping(store).is_ok_and(|now| since(&now) != since(&pong));
                 wait_until(Duration::from_secs(5), reloaded);
             }
-            if is_running(store) {
+            // A daemon that another command is reloading drops this one's connection
+            // while it hands over, so it is given time to answer. It is never shut
+            // down here, which would end the terminals the reload keeps.
+            if wait_until(Duration::from_secs(5), || is_running(store)) {
                 return Ok(());
             }
-        } else if terms > 0 {
+            return start(store);
+        }
+        if terms > 0 {
             return Ok(());
         }
         if let Ok(mut client) = Client::connect(store) {
