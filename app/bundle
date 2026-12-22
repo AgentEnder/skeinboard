@@ -6,8 +6,10 @@ cd "$(dirname "$0")"
 
 cargo build --release -p skeinboard -p skbd-cli
 
-app="target/Skeinboard.app"
-rm -rf "$app"
+# It is put together beside the last one, which stays until this one is signed.
+built="target/Skeinboard.app"
+app="target/bundle-stage/Skeinboard.app"
+rm -rf target/bundle-stage
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp target/release/skeinboard "$app/Contents/MacOS/skeinboard"
 # The command line and daemon ride along, so the board finds them beside itself.
@@ -47,5 +49,10 @@ PLIST
 
 # macOS shows notifications only for an app whose bundle is signed.
 codesign --force --sign - "$app"
+codesign --verify "$app"
 
-echo "built $app"
+rm -rf "$built"
+mv "$app" "$built"
+rmdir target/bundle-stage
+
+echo "built $built"
