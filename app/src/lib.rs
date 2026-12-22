@@ -1492,12 +1492,24 @@ impl BoardView {
         fresh: bool,
         cx: &mut Context<Self>,
     ) {
-        self.spawn_agent_in(id, action, say, fresh, None, None, None, cx);
+        self.spawn_agent_in(id, action, say, fresh, None, None, None, Vec::new(), cx);
     }
 
     /// Reopen one agent of a task, by name, in the multiplexer picked for it.
     pub fn resume_agent_in(&mut self, id: &str, who: Option<String>, mux: String, cx: &mut Context<Self>) {
-        self.spawn_agent_in(id, "resume", None, false, Some((who, mux)), None, None, cx);
+        self.spawn_agent_in(id, "resume", None, false, Some((who, mux)), None, None, Vec::new(), cx);
+    }
+
+    /// Start the first work on a task in the repos picked for it, with other tasks merged into it.
+    fn start_work_with(
+        &mut self,
+        id: &str,
+        say: Option<String>,
+        repos: Vec<String>,
+        related: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.spawn_agent_in(id, "work", say, false, None, Some(repos), None, related, cx);
     }
 
     fn spawn_agent_in(
@@ -1510,6 +1522,8 @@ impl BoardView {
         repos: Option<Vec<String>>,
         // The adapter and the role of an agent added beside the live one.
         beside: Option<(String, Option<String>)>,
+        // The tasks merged into this one, by id.
+        related: Vec<String>,
         cx: &mut Context<Self>,
     ) {
         let Some(t) = self.shown_task(id) else { return };
@@ -1535,6 +1549,7 @@ impl BoardView {
             (false, "review") => format!("reviewing {id}"),
             (false, "address") => format!("addressing the feedback on {id}"),
             (false, "ask") => format!("launched an agent for {id}"),
+            _ if !related.is_empty() => format!("merged {} into {id} and opened a tab for it", related.join(", ")),
             _ => format!("opened a tab for {id}"),
         };
         self.failed.remove(&id);
@@ -1561,7 +1576,7 @@ impl BoardView {
                     };
                     let (who, mux) = back.map_or((None, None), |(who, mux)| (who, Some(mux)));
                     let (agent, role) = beside.map_or((None, None), |(kind, role)| (Some(kind), role));
-                    let job = Spawn { id: target, say, force: fresh, who, mux, repos, agent, role, ..job };
+                    let job = Spawn { id: target, say, force: fresh, who, mux, repos, agent, role, related, ..job };
                     cli::run(|ops| agents::spawn(ops, &job))
                 })
                 .await;

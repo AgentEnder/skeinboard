@@ -1,19 +1,50 @@
 //! Asking which repos a task's work needs before "work it" starts an agent,
-//! and what else the agent should know. Repos are found by typing. Each one
-//! picked gets a worktree, and the agent starts in the first. What is written
-//! under them goes into the agent's brief.
+//! which other tasks to settle in the same PR, and what else the agent should
+//! know. Repos and tasks are found by typing. Each repo picked gets a worktree,
+//! and the agent starts in the first. Each task picked is merged into this one.
+//! What is written under them goes into the agent's brief.
 
 use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
 
 use crate::card::MONO;
 use crate::field::Field;
 use crate::field::{self, Typed};
-use crate::model::Task;
+use crate::model::{COLUMNS, Task};
 use crate::theme::{BLACK, CLEAR, mix};
 use crate::{BoardView, menu};
 
 /// The matches shown at once.
 const SHOWN: usize = 6;
+
+/// The box of the dialog that has the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum On {
+    Repos,
+    Related,
+    Say,
+}
+
+/// Picking from a list by typing.
+#[derive(Default)]
+pub struct Finder {
+    /// What is picked: repos as `owner/repo`, or task ids.
+    pub picked: Vec<String>,
+    /// What is typed to find another.
+    pub text: String,
+    /// The match that enter picks. With none, enter starts the work.
+    pub at: Option<usize>,
+}
+
+/// A match on offer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    /// What is picked with it.
+    pub key: String,
+    /// What its row says first, such as `o/r#12`.
+    pub name: String,
+    /// The title of a task.
+    pub title: String,
+}
 
 /// The open "work it" dialog.
 pub struct WorkIn {
@@ -21,24 +52,46 @@ pub struct WorkIn {
     /// The repo of the task's issue. Its worktree is always made.
     pub own: Option<String>,
     /// The repos picked for a worktree, the task's own first.
-    pub repos: Vec<String>,
-    /// What is typed to find a repo.
-    pub text: String,
-    /// The match that enter picks. With none, enter starts the work.
-    pub at: Option<usize>,
+    pub repos: Finder,
+    /// The tasks merged into this one when the work starts.
+    pub related: Finder,
     /// Instructions for the agent, added to its brief.
     pub say: Field,
-    /// The instructions have the keyboard, and not the repos.
-    pub saying: bool,
+    pub on: On,
+}
+
+impl On {
+    fn after(self) -> Self {
+        match self {
+            On::Repos => On::Related,
+            On::Related => On::Say,
+            On::Say => On::Repos,
+        }
+    }
+
+    fn before(self) -> Self {
+        self.after().after()
+    }
 }
 
 impl WorkIn {
+    /// The list the keyboard is picking from, when it is in one.
+    fn finder(&mut self) -> Option<&mut Finder> {
+        match self.on {
+            On::Repos => Some(&mut self.repos),
+            On::Related => Some(&mut self.related),
+            On::Say => None,
+        }
+    }
+}
+
+impl Finder {
     /// The repos that match what is typed and are not picked yet. A name that
     /// starts with it comes first, and an `owner/repo` typed in full is
     /// offered even when no checkout of it is known.
-    pub fn matches(&self, known: &[String]) -> Vec<String> {
+    pub fn repos(&self, known: &[String]) -> Vec<Found> {
         let typed = self.text.trim().to_lowercase();
-        let free = |repo: &&String| !self.repos.iter().any(|picked| picked.eq_ignore_ascii_case(repo));
+        let free = |repo: &&String| !self.picked.iter().any(|picked| picked.eq_ignore_ascii_case(repo));
         let name = |repo: &str| repo.split('/').nth(1).unwrap_or(repo).to_lowercase();
         let mut found: Vec<String> =
             known.iter().filter(free).filter(|repo| repo.to_lowercase().contains(&typed)).cloned().collect();
@@ -49,7 +102,28 @@ impl WorkIn {
         if whole && free(&&typed_out) && !found.iter().any(|repo| repo.eq_ignore_ascii_case(&typed_out)) {
             found.push(typed_out);
         }
-        found
+        found.into_iter().map(|repo| Found { key: repo.clone(), name: repo, title: String::new() }).collect()
+    }
+
+    /// The tasks that have every typed word in their title or a link's name.
+    /// Those that share a repo or a project with the task being started come first.
+    pub fn tasks(&self, lead: &Task, open: &[&Task]) -> Vec<Found> {
+        let typed = self.text.to_lowercase();
+        let near = |t: &Task| {
+            let repo = own_repo(t).is_some_and(|repo| own_repo(lead).as_ref() == Some(&repo));
+            repo || t.projects.iter().any(|project| lead.projects.contains(project))
+        };
+        let mut found: Vec<&&Task> = open
+            .iter()
+            .filter(|t| t.id != lead.id && !self.picked.contains(&t.id))
+            .filter(|t| {
+                let names: Vec<&str> = t.issues.iter().map(|r| r.label.as_str()).collect();
+                let text = format!("{} {}", t.title, names.join(" ")).to_lowercase();
+                typed.split_whitespace().all(|word| text.contains(word))
+            })
+            .collect();
+        found.sort_by_key(|t| !near(t));
+        found.into_iter().map(|t| Found { key: t.id.clone(), name: name_of(t), title: t.title.clone() }).collect()
     }
 
     /// The rows on screen and the index of the first, kept around the highlight.
@@ -57,6 +131,23 @@ impl WorkIn {
         let first = (self.at.unwrap_or(0) + 1).saturating_sub(SHOWN);
         (first, found.min(first + SHOWN))
     }
+
+    /// Put the highlight on the first match of what was just typed.
+    fn typed(&mut self, found: usize) {
+        self.at = (found > 0 && !self.text.trim().is_empty()).then_some(0);
+    }
+}
+
+/// What a task is called in the dialog: its first issue or ticket, or its id.
+fn name_of(t: &Task) -> String {
+    t.issues.first().map_or_else(|| t.id.clone(), |r| r.label.clone())
+}
+
+/// Whether nobody has started on an issue or a ticket. Only then can it be
+/// started with repos and tasks picked for it, or be merged into another.
+fn unstarted(t: &Task) -> bool {
+    let fresh = t.worktree.is_none() && t.herdr().is_none() && !menu::resumable(t);
+    fresh && !t.issues.is_empty() && matches!(t.job.as_str(), "issue" | "ticket")
 }
 
 /// `owner/repo` from a GitHub link.
@@ -75,9 +166,21 @@ impl BoardView {
     /// Whether "work it" on this task asks for its repos first. It does when
     /// the work is about to start for the first time.
     pub fn asks_repos(&self, id: &str) -> bool {
-        let Some(t) = self.shown_task(id) else { return false };
-        let fresh = t.worktree.is_none() && t.herdr().is_none() && !menu::resumable(t);
-        self.can_spawn && fresh && matches!(t.job.as_str(), "issue" | "ticket")
+        self.can_spawn && self.shown_task(id).is_some_and(unstarted)
+    }
+
+    /// What the box with the keyboard offers for what is typed in it.
+    pub fn work_in_matches(&self) -> Vec<Found> {
+        let Some(ask) = &self.working_in else { return Vec::new() };
+        match (ask.on, self.shown_task(&ask.id)) {
+            (On::Repos, _) => ask.repos.repos(&self.board.repos),
+            (On::Related, Some(lead)) => {
+                let open = COLUMNS.iter().flat_map(|lane| self.board.lane(lane));
+                let open: Vec<&Task> = open.filter(|t| unstarted(t) && !self.starting.contains_key(&t.id)).collect();
+                ask.related.tasks(lead, &open)
+            }
+            _ => Vec::new(),
+        }
     }
 
     pub fn open_work_in(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -85,50 +188,55 @@ impl BoardView {
         let own = own_repo(t);
         // A ticket names no repo, so the usual one is offered.
         let usual = self.board.default_repo.clone().filter(|repo| self.board.repos.contains(repo));
-        let repos = own.clone().or(usual).into_iter().collect();
+        let picked = own.clone().or(usual).into_iter().collect();
         self.working_in = Some(WorkIn {
             id: t.id.clone(),
             own,
-            repos,
-            text: String::new(),
-            at: None,
+            repos: Finder { picked, ..Finder::default() },
+            related: Finder::default(),
             say: Field::default(),
-            saying: false,
+            on: On::Repos,
         });
         self.audio.play("press");
         cx.notify();
     }
 
-    /// Pick the repo a row names, and go back to an empty box.
-    fn pick_work_in(&mut self, repo: &str, cx: &mut Context<Self>) {
-        let Some(ask) = self.working_in.as_mut() else { return };
-        if !ask.repos.iter().any(|picked| picked.eq_ignore_ascii_case(repo)) {
-            ask.repos.push(repo.to_string());
+    /// Pick what a row names, and go back to an empty box.
+    fn pick_work_in(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(finder) = self.working_in.as_mut().and_then(WorkIn::finder) else { return };
+        if !finder.picked.iter().any(|picked| picked.eq_ignore_ascii_case(key)) {
+            finder.picked.push(key.to_string());
         }
-        ask.text.clear();
-        ask.at = None;
+        finder.text.clear();
+        finder.at = None;
         self.audio.play("press");
         cx.notify();
     }
 
-    /// Take a picked repo back. The task's own stays.
-    fn drop_work_in(&mut self, repo: &str, cx: &mut Context<Self>) {
+    /// Take a pick back. The task's own repo stays.
+    fn drop_work_in(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(ask) = self.working_in.as_mut() else { return };
-        if ask.own.as_deref() != Some(repo) {
-            ask.repos.retain(|picked| picked != repo);
+        if ask.own.as_deref() != Some(key) {
+            ask.repos.picked.retain(|picked| picked != key);
+            ask.related.picked.retain(|picked| picked != key);
             self.audio.play("press");
         }
         cx.notify();
     }
 
     pub fn work_in_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
-        let known = self.board.repos.clone();
+        let found = self.work_in_matches();
         let Some(ask) = self.working_in.as_mut() else { return };
         let stroke = &event.keystroke;
         let mods = stroke.modifiers;
-        if ask.saying {
+        if stroke.key == "tab" && mods.shift {
+            ask.on = ask.on.before();
+            return cx.notify();
+        }
+        let next = ask.on.after();
+        let Some(finder) = ask.finder() else {
             if stroke.key == "tab" {
-                ask.saying = false;
+                ask.on = next;
                 return cx.notify();
             }
             match field::key(event) {
@@ -137,54 +245,56 @@ impl BoardView {
                 Typed::Edited => {}
             }
             return cx.notify();
-        }
-        let found = ask.matches(&known);
+        };
         let last = found.len().checked_sub(1);
-        let typed = |ask: &mut WorkIn, found: usize| ask.at = (found > 0 && !ask.text.trim().is_empty()).then_some(0);
+        let mut edited = false;
         match stroke.key.as_str() {
             "escape" => self.working_in = None,
             "enter" if crate::keys::held(&mods) => return self.start_work_in(cx),
-            "enter" | "tab" => match ask.at.and_then(|at| found.get(at)).cloned() {
-                Some(repo) => return self.pick_work_in(&repo, cx),
-                None if stroke.key == "enter" && ask.text.trim().is_empty() => return self.start_work_in(cx),
-                // Tab with no match to take moves on to the instructions.
-                None if stroke.key == "tab" => ask.saying = true,
+            "enter" | "tab" => match finder.at.and_then(|at| found.get(at)) {
+                Some(row) => return self.pick_work_in(&row.key, cx),
+                None if stroke.key == "enter" && finder.text.trim().is_empty() => return self.start_work_in(cx),
+                // Tab with no match to take moves on to the next box.
+                None if stroke.key == "tab" => ask.on = next,
                 None => {}
             },
-            "down" => ask.at = last.map(|last| ask.at.map_or(0, |at| (at + 1).min(last))),
-            "up" => ask.at = ask.at.and_then(|at| at.checked_sub(1)),
-            "n" if mods.control => ask.at = last.map(|last| ask.at.map_or(0, |at| (at + 1).min(last))),
-            "p" if mods.control => ask.at = ask.at.and_then(|at| at.checked_sub(1)),
+            "down" => finder.at = last.map(|last| finder.at.map_or(0, |at| (at + 1).min(last))),
+            "up" => finder.at = finder.at.and_then(|at| at.checked_sub(1)),
+            "n" if mods.control => finder.at = last.map(|last| finder.at.map_or(0, |at| (at + 1).min(last))),
+            "p" if mods.control => finder.at = finder.at.and_then(|at| at.checked_sub(1)),
             // With nothing typed, backspace takes the last pick back.
-            "backspace" if ask.text.is_empty() => {
-                if let Some(repo) = ask.repos.last().cloned() {
-                    return self.drop_work_in(&repo, cx);
+            "backspace" if finder.text.is_empty() => {
+                if let Some(key) = finder.picked.last().cloned() {
+                    return self.drop_work_in(&key, cx);
                 }
             }
             "backspace" => {
                 if crate::keys::held(&mods) || mods.alt {
-                    ask.text.clear();
+                    finder.text.clear();
                 } else {
-                    ask.text.pop();
+                    finder.text.pop();
                 }
-                let found = ask.matches(&known).len();
-                typed(ask, found);
+                edited = true;
             }
             "v" if crate::keys::held(&mods) => {
                 if let Some(pasted) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                    ask.text = pasted.trim().to_string();
-                    let found = ask.matches(&known).len();
-                    typed(ask, found);
+                    finder.text = pasted.trim().to_string();
+                    edited = true;
                 }
             }
             _ if crate::keys::types(&mods) => {
                 if let Some(key_char) = &stroke.key_char {
-                    ask.text.push_str(key_char);
-                    let found = ask.matches(&known).len();
-                    typed(ask, found);
+                    finder.text.push_str(key_char);
+                    edited = true;
                 }
             }
             _ => {}
+        }
+        if edited {
+            let found = self.work_in_matches().len();
+            if let Some(finder) = self.working_in.as_mut().and_then(WorkIn::finder) {
+                finder.typed(found);
+            }
         }
         cx.notify();
     }
@@ -192,7 +302,126 @@ impl BoardView {
     pub fn start_work_in(&mut self, cx: &mut Context<Self>) {
         let Some(ask) = self.working_in.take() else { return };
         let say = Some(ask.say.text().trim().to_string()).filter(|say| !say.is_empty());
-        self.spawn_agent_in(&ask.id, "work", say, false, None, Some(ask.repos), None, cx);
+        self.start_work_with(&ask.id, say, ask.repos.picked, ask.related.picked, cx);
+    }
+
+    /// A press that gives a box the keyboard.
+    fn work_in_focus(
+        &self,
+        on: On,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static {
+        cx.listener(move |view, _: &gpui::MouseDownEvent, _, cx| {
+            if let Some(ask) = view.working_in.as_mut() {
+                ask.on = on;
+            }
+            cx.notify();
+        })
+    }
+
+    /// A box that is typed into to pick repos or tasks, with its matches under it while it has the keyboard.
+    fn work_in_finder(&self, ask: &WorkIn, on: On, found: &[Found], cx: &mut Context<Self>) -> gpui::Div {
+        let p = self.palette;
+        let (finder, label, name) = match on {
+            On::Related => (&ask.related, "related tasks", "related"),
+            _ => (&ask.repos, "repos", "input"),
+        };
+        let active = ask.on == on;
+        let focus = self.work_in_focus(on, cx);
+        let faint = |text: String| div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(text));
+        let picked = finder.picked.iter().map(|key| {
+            let own = on == On::Repos && ask.own.as_ref() == Some(key);
+            let shown = match on {
+                On::Related => self.shown_task(key).map_or_else(|| key.clone(), name_of),
+                _ => key.clone(),
+            };
+            let taken = key.clone();
+            let label = if own { shown } else { format!("{shown}  \u{00d7}") };
+            self.repo_chip(format!("work-in-picked-{key}"), &label, true).on_click(cx.listener(
+                move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.drop_work_in(&taken, cx);
+                },
+            ))
+        });
+        let (first, end) = if active { finder.window(found.len()) } else { (0, 0) };
+        let rows = found.iter().enumerate().take(end).skip(first).map(|(at, row)| {
+            let lit = finder.at == Some(at);
+            let (id, taken) = (format!("work-in-match-{}", row.key), row.key.clone());
+            div()
+                .id(SharedString::from(id.clone()))
+                .debug_selector(move || id)
+                .flex()
+                .gap(px(10.))
+                .px(px(10.))
+                .py(px(4.))
+                .rounded(px(6.))
+                .bg(if lit { mix(p.accent, CLEAR, 0.22) } else { CLEAR })
+                .text_size(px(12.))
+                .text_color(if lit { p.ink } else { p.ink_dim })
+                .cursor_pointer()
+                .hover(move |row| row.text_color(p.ink))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.pick_work_in(&taken, cx);
+                }))
+                .child(div().flex_none().font_family(MONO).child(SharedString::from(row.name.clone())))
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(row.title.clone())))
+        });
+        let more = found.len().saturating_sub(end);
+        let nothing = match on {
+            _ if !active || !found.is_empty() => None,
+            On::Related if finder.text.trim().is_empty() => Some("no other task is waiting to start"),
+            On::Related => Some("no match"),
+            _ if finder.text.trim().is_empty() => None,
+            _ => Some("no match; type owner/repo in full"),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(faint(label.to_string()))
+            .child(
+                div()
+                    .debug_selector(move || format!("work-in-{name}"))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.))
+                    .min_h(px(34.))
+                    .px(px(8.))
+                    .py(px(6.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(if active { p.accent } else { p.line })
+                    .bg(gpui::Rgba { a: 0.35, ..BLACK })
+                    .on_mouse_down(gpui::MouseButton::Left, focus)
+                    .children(picked)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .font_family(MONO)
+                            .text_size(px(12.))
+                            .text_color(p.ink)
+                            .child(SharedString::from(finder.text.clone()))
+                            .children(active.then(|| div().w(px(7.)).h(px(15.)).bg(p.accent_lt))),
+                    )
+                    .children(
+                        (!active && finder.picked.is_empty() && finder.text.is_empty()).then(|| {
+                            div().font_family(MONO).text_size(px(12.)).text_color(p.ink_faint).child("optional")
+                        }),
+                    ),
+            )
+            .children(active.then(|| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_h(px(26.))
+                    .children(rows)
+                    .children((more > 0).then(|| faint(format!("{more} more")).px(px(10.))))
+                    .children(nothing.map(|text| faint(text.to_string()).px(px(10.))))
+            }))
     }
 
     pub fn work_in_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -200,43 +429,8 @@ impl BoardView {
         let p = self.palette;
         let lines = ask.say.lines("work-in-say");
         let title = self.task(&ask.id).map(|t| t.title.clone()).unwrap_or_default();
-        let picked = ask.repos.iter().map(|repo| {
-            let own = ask.own.as_ref() == Some(repo);
-            let taken = repo.clone();
-            let label = if own { repo.clone() } else { format!("{repo}  \u{00d7}") };
-            self.repo_chip(format!("work-in-picked-{repo}"), &label, true).on_click(cx.listener(
-                move |view, _, _, cx| {
-                    cx.stop_propagation();
-                    view.drop_work_in(&taken, cx);
-                },
-            ))
-        });
-        let found = ask.matches(&self.board.repos);
-        let (first, end) = ask.window(found.len());
-        let rows = found[first..end].iter().enumerate().map(|(offset, repo)| {
-            let on = ask.at == Some(first + offset);
-            let (id, taken) = (format!("work-in-match-{repo}"), repo.clone());
-            div()
-                .id(SharedString::from(id.clone()))
-                .debug_selector(move || id)
-                .px(px(10.))
-                .py(px(4.))
-                .rounded(px(6.))
-                .bg(if on { mix(p.accent, CLEAR, 0.22) } else { CLEAR })
-                .font_family(MONO)
-                .text_size(px(12.))
-                .text_color(if on { p.ink } else { p.ink_dim })
-                .cursor_pointer()
-                .hover(move |row| row.text_color(p.ink))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    cx.stop_propagation();
-                    view.pick_work_in(&taken, cx);
-                }))
-                .child(SharedString::from(repo.clone()))
-        });
-        let more = found.len().saturating_sub(end);
-        let unmatched = !ask.saying && ask.at.is_none() && !ask.text.trim().is_empty() && found.is_empty();
-        let note = match (ask.repos.first(), ask.repos.len()) {
+        let found = self.work_in_matches();
+        let note = match (ask.repos.picked.first(), ask.repos.picked.len()) {
             (None, _) => {
                 let usual = self.board.default_repo.as_deref().unwrap_or("the default repo");
                 Some(format!("The agent starts in the main checkout of {usual}."))
@@ -244,20 +438,16 @@ impl BoardView {
             (Some(_), 1) => None,
             (Some(first), _) => Some(format!("The agent starts in {first}.")),
         };
+        let merging = match ask.related.picked.len() {
+            0 => None,
+            1 => Some("1 task merges into this one, for one PR.".to_string()),
+            n => Some(format!("{n} tasks merge into this one, for one PR.")),
+        };
         let close = |view: &mut Self, cx: &mut Context<Self>| {
             view.working_in = None;
             cx.notify();
         };
-        let unsaid = ask.say.is_empty() && !ask.saying;
-        let focus = |saying: bool| {
-            cx.listener(move |view, _: &gpui::MouseDownEvent, _, cx| {
-                if let Some(ask) = view.working_in.as_mut() {
-                    ask.saying = saying;
-                }
-                cx.notify();
-            })
-        };
-        let edge = |on: bool| if on { p.accent } else { p.line };
+        let unsaid = ask.say.is_empty() && ask.on != On::Say;
         Some(
             div()
                 .id("work-in-box")
@@ -276,54 +466,8 @@ impl BoardView {
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(crate::card::lettering("work it".to_string(), 13., &p))
                 .child(div().text_size(px(12.)).text_color(p.ink_dim).child(SharedString::from(title)))
-                .child(div().text_size(px(11.)).text_color(p.ink_faint).child("repos"))
-                .child(
-                    div()
-                        .debug_selector(|| "work-in-input".to_string())
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(6.))
-                        .px(px(8.))
-                        .py(px(6.))
-                        .rounded(px(7.))
-                        .border_1()
-                        .border_color(edge(!ask.saying))
-                        .bg(gpui::Rgba { a: 0.35, ..BLACK })
-                        .on_mouse_down(gpui::MouseButton::Left, focus(false))
-                        .children(picked)
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .font_family(MONO)
-                                .text_size(px(12.))
-                                .text_color(p.ink)
-                                .child(SharedString::from(ask.text.clone()))
-                                .children((!ask.saying).then(|| div().w(px(7.)).h(px(15.)).bg(p.accent_lt))),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .min_h(px(26.))
-                        .children(rows)
-                        .children((more > 0).then(|| {
-                            div()
-                                .px(px(10.))
-                                .text_size(px(11.))
-                                .text_color(p.ink_faint)
-                                .child(SharedString::from(format!("{more} more")))
-                        }))
-                        .children(unmatched.then(|| {
-                            div()
-                                .px(px(10.))
-                                .text_size(px(11.))
-                                .text_color(p.ink_faint)
-                                .child("no match; type owner/repo in full")
-                        })),
-                )
+                .child(self.work_in_finder(ask, On::Repos, &found, cx))
+                .child(self.work_in_finder(ask, On::Related, &found, cx))
                 .child(div().text_size(px(11.)).text_color(p.ink_faint).child("instructions"))
                 .child(
                     div()
@@ -335,7 +479,7 @@ impl BoardView {
                         .max_h(px(220.))
                         .rounded(px(7.))
                         .border_1()
-                        .border_color(edge(ask.saying))
+                        .border_color(if ask.on == On::Say { p.accent } else { p.line })
                         .bg(gpui::Rgba { a: 0.35, ..BLACK })
                         .font_family(MONO)
                         .text_size(px(12.))
@@ -344,7 +488,7 @@ impl BoardView {
                         .flex_col()
                         .gap(px(3.))
                         .overflow_y_scroll()
-                        .on_mouse_down(gpui::MouseButton::Left, focus(true))
+                        .on_mouse_down(gpui::MouseButton::Left, self.work_in_focus(On::Say, cx))
                         .children(if unsaid {
                             vec![div().text_color(p.ink_faint).child("optional").into_any_element()]
                         } else {
@@ -352,7 +496,9 @@ impl BoardView {
                         }),
                 )
                 .children(
-                    note.map(|note| div().text_size(px(12.)).text_color(p.ink_faint).child(SharedString::from(note))),
+                    note.into_iter()
+                        .chain(merging)
+                        .map(|note| div().text_size(px(12.)).text_color(p.ink_faint).child(SharedString::from(note))),
                 )
                 .child(
                     div()
@@ -376,34 +522,47 @@ impl BoardView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Ref;
 
-    fn ask(text: &str, repos: &[&str]) -> WorkIn {
-        WorkIn {
-            id: "t-1".into(),
-            own: None,
-            repos: repos.iter().map(|r| r.to_string()).collect(),
-            text: text.into(),
-            at: None,
-            say: Field::default(),
-            saying: false,
-        }
+    fn finder(text: &str, picked: &[&str]) -> Finder {
+        Finder { picked: picked.iter().map(|r| r.to_string()).collect(), text: text.into(), at: None }
+    }
+
+    fn keys(found: Vec<Found>) -> Vec<String> {
+        found.into_iter().map(|row| row.key).collect()
     }
 
     #[test]
     fn what_is_typed_finds_repos_by_any_part_of_their_name() {
         let known: Vec<String> = ["nrwl/nx", "acme/api", "nrwl/nx-console", "o/my-nx"].map(String::from).to_vec();
-        assert_eq!(ask("", &[]).matches(&known), known, "nothing typed lists them all");
-        assert_eq!(
-            ask("nx", &[]).matches(&known),
-            ["nrwl/nx", "nrwl/nx-console", "o/my-nx"],
-            "a name it starts comes first"
-        );
-        assert_eq!(
-            ask("NX", &["nrwl/nx"]).matches(&known),
-            ["nrwl/nx-console", "o/my-nx"],
-            "a picked repo is not offered"
-        );
-        assert_eq!(ask("o/new", &[]).matches(&known), ["o/new"], "a whole owner/repo is offered as typed");
-        assert_eq!(ask("zzz", &[]).matches(&known), Vec::<String>::new());
+        let of = |text: &str, picked: &[&str]| keys(finder(text, picked).repos(&known));
+        assert_eq!(of("", &[]), known, "nothing typed lists them all");
+        assert_eq!(of("nx", &[]), ["nrwl/nx", "nrwl/nx-console", "o/my-nx"], "a name it starts comes first");
+        assert_eq!(of("NX", &["nrwl/nx"]), ["nrwl/nx-console", "o/my-nx"], "a picked repo is not offered");
+        assert_eq!(of("o/new", &[]), ["o/new"], "a whole owner/repo is offered as typed");
+        assert_eq!(of("zzz", &[]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn tasks_are_found_by_title_or_link_and_the_nearest_come_first() {
+        let task = |id: &str, repo: &str, n: u32, title: &str| Task {
+            id: id.into(),
+            title: title.into(),
+            issues: vec![Ref {
+                provider: "github".into(),
+                label: format!("{repo}#{n}"),
+                url: Some(format!("https://github.com/{repo}/issues/{n}")),
+                ..Ref::default()
+            }],
+            ..Task::default()
+        };
+        let lead = task("lead", "o/web", 1, "Login fails");
+        let (api, web) = (task("api", "o/api", 2, "Login is slow"), task("web", "o/web", 3, "Logout loops"));
+        let open = [&lead, &api, &web];
+        let of = |text: &str, picked: &[&str]| keys(finder(text, picked).tasks(&lead, &open));
+        assert_eq!(of("", &[]), ["web", "api"], "its own repo first, and never itself");
+        assert_eq!(of("slow login", &[]), ["api"], "words in any order");
+        assert_eq!(of("web#3", &[]), ["web"]);
+        assert_eq!(of("", &["web"]), ["api"], "a picked task is not offered");
     }
 }

@@ -94,7 +94,7 @@ impl BoardView {
             let role = Some(adding.role.trim_matches('-').to_string()).filter(|role| !role.is_empty());
             Some((adding.kinds.get(adding.kind)?.clone(), role))
         });
-        self.spawn_agent_in(&id, "ask", say, fresh, None, None, beside, cx);
+        self.spawn_agent_in(&id, "ask", say, fresh, None, None, beside, Vec::new(), cx);
     }
 
     pub fn launch_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

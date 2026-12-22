@@ -272,7 +272,7 @@ impl BoardView {
             return Some(Holder::NewTask);
         }
         if let Some(ask) = &self.working_in {
-            return ask.saying.then_some(Holder::WorkIn);
+            return (ask.on == crate::workin::On::Say).then_some(Holder::WorkIn);
         }
         if let Some(config) = &self.configuring {
             return config.editing.is_some().then_some(Holder::Config);

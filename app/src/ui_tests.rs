@@ -2463,22 +2463,22 @@ fn work_it_asks_which_repos_the_work_needs(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("w");
     cx.run_until_parked();
     bounds(cx, "work-in-box");
-    let picked = |v: &BoardView| v.working_in.as_ref().map(|ask| ask.repos.clone());
+    let picked = |v: &BoardView| v.working_in.as_ref().map(|ask| ask.repos.picked.clone());
     view.read_with(cx, |v, _| assert_eq!(picked(v), Some(vec!["o/r".to_string()]), "the issue's repo is picked"));
 
     // Typing finds a repo, and enter adds the match.
     cx.simulate_input("ap");
     cx.run_until_parked();
-    view.read_with(cx, |v, _| assert_eq!(v.working_in.as_ref().and_then(|ask| ask.at), Some(0)));
+    view.read_with(cx, |v, _| assert_eq!(v.working_in.as_ref().and_then(|ask| ask.repos.at), Some(0)));
     bounds(cx, "work-in-match-o/api");
     view.read_with(cx, |v, _| {
-        let found = v.working_in.as_ref().map(|ask| ask.matches(&v.board.repos));
-        assert_eq!(found, Some(vec!["o/api".to_string()]), "only what matches is offered");
+        let found: Vec<String> = v.work_in_matches().into_iter().map(|row| row.key).collect();
+        assert_eq!(found, ["o/api"], "only what matches is offered");
     });
     cx.simulate_keystrokes("enter");
     view.read_with(cx, |v, _| assert_eq!(picked(v), Some(vec!["o/r".to_string(), "o/api".to_string()])));
     view.read_with(cx, |v, _| {
-        assert!(v.working_in.as_ref().is_some_and(|ask| ask.text.is_empty() && ask.at.is_none()))
+        assert!(v.working_in.as_ref().is_some_and(|ask| ask.repos.text.is_empty() && ask.repos.at.is_none()))
     });
 
     // A click on a match adds it too. Backspace in the empty box takes picks back, but never the issue's repo.
@@ -2486,6 +2486,24 @@ fn work_it_asks_which_repos_the_work_needs(cx: &mut TestAppContext) {
     view.read_with(cx, |v, _| assert_eq!(picked(v).map(|repos| repos.len()), Some(3)));
     cx.simulate_keystrokes("backspace backspace backspace");
     view.read_with(cx, |v, _| assert_eq!(picked(v), Some(vec!["o/r".to_string()])));
+
+    // Tab moves on to the related tasks. Only work nobody has started is offered, and never the task itself.
+    cx.simulate_keystrokes("tab");
+    let offered = |v: &BoardView| v.work_in_matches().into_iter().map(|row| row.key).collect::<Vec<_>>();
+    let related = |v: &BoardView| v.working_in.as_ref().unwrap().related.picked.clone();
+    let first = view.read_with(cx, |v, _| {
+        let offered = offered(v);
+        assert!(!offered.is_empty() && !offered.contains(&"t-o-r-1".to_string()), "{offered:?}");
+        assert!(!offered.contains(&"t-o-r-4".to_string()), "a task with an open PR is past joining: {offered:?}");
+        offered[0].clone()
+    });
+    cx.simulate_keystrokes("down enter");
+    view.read_with(cx, |v, _| {
+        assert_eq!(related(v), [first.clone()]);
+        assert!(!offered(v).contains(&first));
+    });
+    cx.simulate_keystrokes("backspace");
+    view.read_with(cx, |v, _| assert!(related(v).is_empty(), "backspace takes it back"));
 
     // Tab moves on to the instructions, where typing is kept for the brief and enter is a new line.
     cx.simulate_keystrokes("tab");
@@ -2497,13 +2515,13 @@ fn work_it_asks_which_repos_the_work_needs(cx: &mut TestAppContext) {
     view.read_with(cx, |v, _| {
         let ask = v.working_in.as_ref().unwrap();
         assert_eq!(ask.say.text(), "small diff\nap");
-        assert!(ask.text.is_empty() && ask.repos.len() == 1, "the repos are left alone");
+        assert!(ask.repos.text.is_empty() && ask.repos.picked.len() == 1, "the repos are left alone");
     });
-    // Tab goes back, and a click on the instructions returns to them.
+    // Tab goes round to the repos, and a click on the instructions returns to them.
     cx.simulate_keystrokes("tab");
-    view.read_with(cx, |v, _| assert!(!v.working_in.as_ref().unwrap().saying));
+    view.read_with(cx, |v, _| assert_eq!(v.working_in.as_ref().unwrap().on, crate::workin::On::Repos));
     click(cx, "work-in-say");
-    view.read_with(cx, |v, _| assert!(v.working_in.as_ref().unwrap().saying));
+    view.read_with(cx, |v, _| assert_eq!(v.working_in.as_ref().unwrap().on, crate::workin::On::Say));
     cx.simulate_keystrokes("escape");
     view.read_with(cx, |v, _| assert!(v.working_in.is_none() && v.starting.is_empty(), "esc starts nothing"));
 
