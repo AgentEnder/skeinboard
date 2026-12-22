@@ -1,6 +1,8 @@
 # Install
 
-Skeinboard is a native macOS app with a command, `skbd`. You need:
+Skeinboard has two parts. The board is a macOS app. The `skbd` command also runs on [Linux and Windows](#on-linux-and-windows), where you work from a terminal instead of the board.
+
+On a Mac you need:
 
 - macOS 12 or later
 - Xcode, because Homebrew builds the app on your machine
@@ -87,6 +89,27 @@ mkdir -p ~/.claude/skills
 ln -sfn "$PWD/skills/skeinboard" ~/.claude/skills/skeinboard
 ```
 
-## On Windows
+## On Linux and Windows
 
-`skbd` runs on Windows 10 version 1809 or later, with the daemon, sweeps and the built-in terminals. The board does not, so use `skbd board` and `skbd term`. Build the command with `cargo build --release -p skbd-cli`, which writes `app\target\release\skbd.exe`, and put that directory on your `PATH`. [Terminals](./terminals.md#on-windows) describes how terminals and reloads differ there.
+`skbd` reads your work, keeps the tasks, starts agents in its built-in terminals and reviews pull requests, as it does on a Mac.
+
+Build it from a clone. You need Rust 1.100 or later, and `gh` signed in. On Windows you need version 1809 of Windows 10 or later.
+
+```bash
+git clone https://github.com/AgentEnder/skeinboard.git
+cd skeinboard
+rustup target add wasm32-unknown-unknown
+cargo build --release -p skbd-cli
+```
+
+This writes `app/target/release/skbd`, or `skbd.exe` on Windows. Put it on your `PATH`, then try the commands that stand in for the board.
+
+| To                              | Run                                         |
+| ------------------------------- | ------------------------------------------- |
+| read your work from GitHub      | `skbd scan`                                 |
+| see the columns                 | `skbd board`                                |
+| put an agent on a task          | `skbd spawn <id>`                           |
+| see every agent and its state   | `skbd agents`                               |
+| list and open agents' terminals | `skbd term list`, `skbd term attach <term>` |
+
+Nothing sweeps on a timer without the board, so run `skbd scan` when you want fresh cards. [Terminals](./terminals.md#on-windows) lists what differs on Windows.

@@ -16,8 +16,9 @@ brew tap AgentEnder/skeinboard https://github.com/AgentEnder/skeinboard
 brew install AgentEnder/skeinboard/skbd
 ```
 
-This builds from source, so it needs macOS and Xcode. `docs/install.md` covers the rest of the
-setup, and `docs/linear.md` connects Linear if you use it.
+This builds from source, so it needs macOS and Xcode. On Linux and Windows the `skbd` command runs
+without the board. `docs/install.md` covers that and the rest of the setup, and `docs/linear.md`
+connects Linear if you use it.
 
 To run it from a checkout:
 

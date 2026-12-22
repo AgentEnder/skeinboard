@@ -110,7 +110,11 @@ export default function LandingPage() {
         <h2 className="t-heading mb-3">Install</h2>
         <p className="leading-relaxed mb-4 max-w-[62ch]">
           You need macOS 12 or later, Xcode, and the GitHub CLI signed in. Homebrew builds the app
-          on your machine in about five minutes.
+          on your machine in about five minutes. On Linux and Windows, the <code>skbd</code> command{' '}
+          <Link href="/docs/install#on-linux-and-windows" className={LINK}>
+            works without the board
+          </Link>
+          .
         </p>
         <pre className="start-code max-w-3xl">
           <code>{START}</code>

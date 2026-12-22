@@ -86,7 +86,7 @@ The app is separate. When a newer build of it is installed, **↻ relaunch** app
 
 ## On Windows
 
-`skbd`, the daemon, sweeps and the built-in terminals run on Windows 10 version 1809 or later. The board itself is a macOS app. Use `skbd board` to print the columns in a terminal, and `skbd term attach` to reach an agent.
+`skbd`, the daemon, sweeps and the built-in terminals run on Windows 10 version 1809 or later. [Install](./install.md#on-linux-and-windows) has the commands that stand in for the board.
 
 - **Programs start directly**, with no login shell in between, so an agent has to be on the daemon's own `PATH`. `skbd term open` starts `pwsh.exe`, or `powershell.exe` when that is missing.
 - **Install agents as an `.exe`.** The daemon refuses to pass a `.cmd` or `.bat` file an argument that holds a line break or any of `& | < > ^ % ! "`, and prompts often do. If an agent fails with a message that names its `.cmd` shim, install the native `.exe` and put it first on `PATH`.
