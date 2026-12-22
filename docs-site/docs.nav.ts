@@ -65,6 +65,11 @@ export const DOCS_NAV: NavSection[] = [
         about: 'Review a pull request, or have one fixed until it passes.',
       },
       {
+        slug: 'review-pane',
+        label: 'The review pane',
+        about: 'Read the changes, talk to the agent about them, and post a review.',
+      },
+      {
         slug: 'worktrees',
         label: 'Worktrees',
         about: 'Where your repos are, and tasks with no issue behind them.',

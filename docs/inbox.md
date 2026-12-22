@@ -17,13 +17,13 @@ What waits on you comes first.
 5. A task in **your move** marked **reminder**. A draft PR with green CI is one, because nothing is stuck until you mark it ready.
 6. Everything else, with **ready to merge** first, then **in motion** and **in review**.
 
-The count on the button covers the first four. Within each group the newest comes first. Done tasks are listed last, and only while the done drawer is open.
+The count on the button covers the first four. A comment's thread in the [review pane](./review-pane.md) counts only when the agent needs an answer there. Any other reply in one gives the task a dot. Within each group the newest comes first. Done tasks are listed last, and only while the done drawer is open.
 
 The search box and the [filters](./board.md#filters) work here as they do on the board. A spinner on a row means the task's agent is at work.
 
 ## A thread
 
-The title bar says which column the task is in and why. It has buttons for the agent's **terminal**, the open PR on GitHub, and the task's **details**. Opening a thread marks its messages as read.
+The title bar says which column the task is in and why. It has buttons for the agent's **terminal**, the task's review pane, the open PR on GitHub, and the task's **details**. Opening a thread marks its messages as read.
 
 Messages run oldest first.
 
@@ -38,6 +38,8 @@ Messages run oldest first.
 | `<name> reviewed`, `<name> commented` | a review or comment nobody has dealt with yet. **open ↗** goes to it            |
 | `<name> asks for your review`         | somebody else's open PR                                                         |
 | `record`                              | what the task was opened with                                                   |
+
+Each comment on the task's changes is one line, with its file and line number. Press it to open the review pane at that code.
 
 Quiet lines between the messages mark what happened to the task, such as `CI passed`, `new commits`, `approved` and `merged`. Press one with **↗** to open the PR or issue.
 

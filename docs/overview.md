@@ -85,7 +85,7 @@ The same functions compute lanes for the app and for `skbd board`, so the two al
 
 ## What it writes to GitHub
 
-Skeinboard writes to GitHub in four ways, each from a button on a card.
+Skeinboard writes to GitHub in eight ways. Four have a button on a card.
 
 | Action                                     | On the card                                                        |
 | ------------------------------------------ | ------------------------------------------------------------------ |
@@ -94,7 +94,16 @@ Skeinboard writes to GitHub in four ways, each from a button on a card.
 | squash-merge an approved, green, clean PR  | **merge**                                                          |
 | close the issue of a not-reproducible task | **close issue**, which shows the comment to edit before it is sent |
 
-The card menu has the same four actions. Skeinboard writes nothing to Linear. Agents that the board starts push branches and open PRs under their own instructions, which [Agents](./agents.md) and [Reviews](./reviews.md) describe.
+The card menu has the same four actions. The other four are in the [review pane](./review-pane.md).
+
+| Action                        | In the review pane                                           |
+| ----------------------------- | ------------------------------------------------------------ |
+| post your review of a PR      | **post review**, which shows everything that will be posted  |
+| resolve a review thread       | **resolve** on the thread                                    |
+| push the task's local commits | **push**                                                     |
+| open a PR from the branch     | **create PR**, which shows the title and description to edit |
+
+Skeinboard writes nothing to Linear. Agents that the board starts push branches and open PRs under their own instructions, which [Agents](./agents.md) and [Reviews](./reviews.md) describe.
 
 ## From the command line
 
@@ -106,4 +115,4 @@ skbd show owner/repo#456
 skbd show https://github.com/owner/repo/pull/456
 ```
 
-The four GitHub writes are `skbd ready`, `skbd approve-ci`, `skbd merge` and `skbd close-issue`. The [CLI reference](./cli-reference.md) lists every command.
+The four writes on a card are also `skbd ready`, `skbd approve-ci`, `skbd merge` and `skbd close-issue`. The four in the review pane have no command. The [CLI reference](./cli-reference.md) lists every command.

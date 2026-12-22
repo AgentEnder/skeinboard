@@ -1,8 +1,22 @@
 # Reviews
 
-Skeinboard starts an agent on a pull request, and the agent records what it found as a verdict on the task. A review is a draft for you to read. The reviewing agent posts nothing.
+Skeinboard starts an agent on a pull request, and the agent records what it found as a verdict on the task. A review is a draft for you to read. The reviewing agent posts nothing. You post what you want from it in the [review pane](./review-pane.md).
 
 The review loop repeats that for a PR of your own. The board reviews the PR, sends the findings to the task's agent to fix, and reviews again until a review passes.
+
+## The review board
+
+Press `p`, or the **▤ reviews** button in the header, to see the tasks whose PRs are under review. The button counts the ones that are ready for you. `skbd board --review` prints the same columns.
+
+| Column                 | What it holds                                                                                |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| queued for review      | reviews waiting for a place                                                                  |
+| in agent review        | an agent is reviewing the PR, or fixing what a review found                                  |
+| ready for human review | a verdict is recorded, a review came to nothing, or your draft PR has no agent at work on it |
+
+Somebody else's PR is only on this board while its review is yours to do. When you have posted the review it goes back to the main board. Your own tasks stay on the main board. They are on this one too while their PR is a draft or in the [review loop](#the-review-loop).
+
+**open review** on a card opens the [review pane](./review-pane.md).
 
 ## Review somebody's pull request
 
@@ -13,7 +27,7 @@ Press `R`, or the **review PRs** button in the header. **Board > Review a Pull R
 
 For each link the board finds the task that holds the PR, or makes one, and queues a review on it. A task you finished or dismissed comes back to the board. A task made from a bare link reads its PR from GitHub first, so the card has a title, an author and a CI state from the start.
 
-A card that already holds somebody else's open PR has a **review PR** button, which starts the review straight away. The card shows `⧖ review queued 2/4` while a review waits its turn, with its place among the reviews waiting, and **cancel review** takes it out of the queue.
+A card that already holds somebody else's open PR has a **review PR** button, which puts the review in the queue. It starts at once when a place is free. The card shows `⧖ review queued 2/4` while a review waits its turn, with its place among the reviews waiting, and **cancel review** takes it out of the queue.
 
 A review makes no worktree. The agent starts in the task's worktree when the task already has one, and in the repo's main checkout when it has none. [Worktrees](./worktrees.md#a-review-makes-no-worktree) covers the rule.
 
@@ -25,7 +39,7 @@ The board opens queued reviews itself and keeps up to three working at once. An 
 
 The brief tells the agent to look for a skill named `review-pr`, either in its list of skills or at `.claude/skills/review-pr/SKILL.md` in the checkout. When the repo has one, the agent runs `/review-pr <link>` and follows it to the end.
 
-When the repo has none, the agent reads the PR through `gh`, judges it against a fixed list of questions, sorts its findings into blocking findings and suggestions, and writes a draft to `<store>/drafts/<task>-review.md`. For somebody else's PR it is told not to check the code out, install its dependencies or run anything from it.
+When the repo has none, the agent reads the PR through `gh`, judges it against a fixed list of questions, sorts its findings into blocking findings and suggestions, and writes a draft to `<store>/drafts/<task>-review.md`. Either way it then files each finding on its lines with `skbd comment`, which is what the review pane shows. For somebody else's PR it is told not to check the code out, install its dependencies or run anything from it.
 
 You can add your own instructions to this brief for one repo or all of them. See [Prompts](./prompts.md).
 
@@ -49,13 +63,13 @@ A reviewer that cannot finish marks the task failed, and the card shows `✕ rev
 
 ### How a verdict moves the card
 
-| The PR          | The verdict                                   | Lane                                                                       |
-| --------------- | --------------------------------------------- | -------------------------------------------------------------------------- |
-| somebody else's | either, for the PR's current commit           | **your move**, until you review the PR on GitHub or it gets a newer commit |
-| yours           | `changes-needed`, for the PR's current commit | **your move**, unless a review loop is running on the task                 |
-| yours           | `passed`                                      | no change                                                                  |
+| The PR          | The verdict                                   | Lane                                                                        |
+| --------------- | --------------------------------------------- | --------------------------------------------------------------------------- |
+| somebody else's | either, for the PR's current commit           | the review board only, until you post your review or it gets a newer commit |
+| yours           | `changes-needed`, for the PR's current commit | **your move**, unless a review loop is running on the task                  |
+| yours           | `passed`                                      | no change                                                                   |
 
-A verdict on somebody else's PR is yours to deliver, so the card says to post it or approve on GitHub. A `changes-needed` on your own PR leaves **your move** once you push.
+A verdict on somebody else's PR is yours to deliver, so the task waits in **ready for human review**. Post it from the review pane, or review the PR on GitHub. A `changes-needed` on your own PR leaves **your move** once you push.
 
 Lanes and their rules are described in [The board](./board.md).
 
@@ -68,7 +82,7 @@ Right-click the card and pick **turn on auto review**, or use the **auto review*
 - A sweep finds the push, so the review starts after the next [sweep](./scan.md), while the board is open.
 - Each push is reviewed once. A rebase or a merge from the base branch counts as a push.
 - The review waits its turn with the others, [three at a time](#three-at-a-time).
-- The reviewer is told that nobody is watching, as it is in the review loop. The draft is still yours to post.
+- The reviewer is told that nobody is watching, as it is in the review loop. The review is still yours to post.
 - After a `passed` verdict the next push starts nothing, unless your own request for changes still stands on GitHub.
 - Auto review waits while the task has a review loop, an agent at work, or the status `needs-input` or `failed`.
 
@@ -99,7 +113,7 @@ The menu item is offered for a task that is `pr-open` or `triaged` and has an op
 
 1. The board starts a review of the PR once the task's agent has stopped working.
 2. The reviewer records a verdict.
-3. On `changes-needed`, the board sends the task's lead agent a `fix` brief. The brief points at the review draft and tells the agent to check each blocking finding against the code, fix the ones that hold, push, and set the task back to `pr-open`.
+3. On `changes-needed`, the board sends the task's lead agent a `fix` brief. The brief points at the review draft and the filed findings, and tells the agent to check each blocking finding against the code, fix the ones that hold, push, and set the task back to `pr-open`.
 4. The next review starts.
 
 A `passed` verdict ends the loop. So does a `changes-needed` in the last round, and the card then goes to **your move** and says the review found changes needed.

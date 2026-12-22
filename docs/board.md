@@ -27,8 +27,6 @@ A card lands in **your move** for one of these reasons.
 - Your PR has conflicts, is behind its base, failed CI, or has changes requested that nobody has answered.
 - Your draft PR is green and can be marked ready.
 - A review by an agent found changes needed on your PR, or stopped without a verdict.
-- A review of somebody else's PR is done, and you have not posted it or approved the PR.
-- Somebody pushed to their PR after you requested changes.
 - A PR's workflow runs wait for a maintainer to approve them.
 - A PR is approved and something other than CI keeps it from merging.
 - Every PR of yours merged, and the issue is still open.
@@ -73,6 +71,10 @@ Each column starts in smart order.
 Press `o` or the order button to switch to last update, last commit or priority. The board remembers your choice.
 
 A card whose PR is stacked on another card's PR is indented beneath it. Its `↓ on #N` and `↑ #N` chips jump along the stack.
+
+## The review board
+
+The board has a second set of columns for PRs under review. Press `p` or the **▤ reviews** button to go there and back. Somebody else's PR is only there while its review is yours to do. [Reviews](./reviews.md#the-review-board) describes its columns.
 
 ## Filters
 
@@ -159,7 +161,7 @@ A card carries only the buttons that apply to it.
 | **work it**, **fix CI**, **address feedback**, **look at PR** | the card is in **to start** or **your move** | gives the job to the task's agent, or starts one |
 | **address feedback**                                          | comments are waiting                         | sends the comments to an agent                   |
 | **rebase**                                                    | a PR conflicts or is behind                  | sends a rebase to an agent                       |
-| **review PR**, **review again**                               | somebody else's PR is open                   | starts a review of it                            |
+| **review PR**, **review again**                               | somebody else's PR is open                   | queues a review of it                            |
 | **cancel review**                                             | a review is queued                           | takes it out of the queue                        |
 | **focus**                                                     | the task's agent is alive                    | takes you to the agent                           |
 | **resume agent**                                              | the agent's tab is gone                      | reopens the agent in its session                 |
@@ -242,7 +244,8 @@ Right-click a card for its menu. An item appears only when it applies.
 | add agent…                                    | starts another agent beside the live one                                                            |
 | detach agent                                  | takes the agent off the task and leaves it running                                                  |
 | rebase                                        | sends a rebase to an agent                                                                          |
-| review PR, review PR again                    | starts a review, of your own PR too                                                                 |
+| open review                                   | opens the [review pane](./review-pane.md)                                                           |
+| review PR, review PR again                    | queues a review, of your own PR too                                                                 |
 | review and fix until it passes                | starts a [review loop](./reviews.md)                                                                |
 | review again                                  | restarts a loop whose reviewer gave no verdict                                                      |
 | turn on auto review                           | [reviews the PR again](./reviews.md#auto-review) when it is pushed after a review requested changes |
@@ -298,6 +301,7 @@ These guides write shortcuts as a Mac has them. On Linux and Windows, hold `ctrl
 | `t`        | switch to another theme                               |
 | `m`        | sound and music on or off                             |
 | `i`        | open the [inbox](./inbox.md), or go back              |
+| `p`        | open the review board, or go back                     |
 | `v`        | backdrop on or off                                    |
 | `o`        | change the order                                      |
 | `s`        | draft a Slack message asking for review of your PRs   |
@@ -351,7 +355,7 @@ A terminal whose program ended keeps its last screen until you press the **✕**
 
 ## The header
 
-The header holds the **✉ inbox** button, **+ new task**, **review PRs**, the search box, the filter and order buttons, **scan** and **?**. Hover **scan** to see when the last sweep ran.
+The header holds the **✉ inbox** and **▤ reviews** buttons, **+ new task**, **review PRs**, the search box, the filter and order buttons, **scan** and **?**. Hover **scan** to see when the last sweep ran.
 
 Other marks appear only when they apply.
 

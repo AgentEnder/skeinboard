@@ -139,14 +139,14 @@ A refusal from the first four comes back as `{ "refused": "why" }`.
 
 ### Capabilities
 
-| Capability       | The plugin provides                              |
-| ---------------- | ------------------------------------------------ |
-| `changes`        | your open pull requests or merge requests        |
-| `issues`         | the issues or tickets assigned to you            |
-| `change-actions` | merging a change, marking it ready, approving CI |
-| `issue-actions`  | closing an issue                                 |
-| `agent`          | a coding agent the board can start and read      |
-| `hooks`          | a hook of the board's kept in another program    |
+| Capability       | The plugin provides                                                         |
+| ---------------- | --------------------------------------------------------------------------- |
+| `changes`        | your open pull requests or merge requests                                   |
+| `issues`         | the issues or tickets assigned to you                                       |
+| `change-actions` | merging a change, marking it ready, approving CI, reviewing it, opening one |
+| `issue-actions`  | closing an issue                                                            |
+| `agent`          | a coding agent the board can start and read                                 |
+| `hooks`          | a hook of the board's kept in another program                               |
 
 The sweep asks a plugin with `changes` or `issues` for items. An action goes to the plugin that owns the item and declares the capability. A plugin with `agent` adds a coding agent under the plugin's name, and `skbd config set agent <name>` chooses it for new work.
 
@@ -237,8 +237,28 @@ The board calls each of these only when the module has it.
 - `for_task` is how `skbd scan --task` finds an item that links to one of the task's, such as a ticket a pull request is attached to. It answers with the same shape as `sweep`. Without it the board fetches the plugin's own items.
 - `detail` gets every item the sweep gathered, and a plugin changes only its own.
 - `heard` gets only items that moved since the board last read them.
-- `act` needs `change-actions` for `merge`, `ready` and `approve-ci`, and `issue-actions` for `close`. In the answer, `refused` says why the action was not taken, and `set` holds fields of the item to change at once, such as `{ "state": "merged" }`.
+- `act` needs `issue-actions` for `close`, and `change-actions` for the rest. In the answer, `refused` says why the action was not taken, and `set` holds fields of the item to change at once, such as `{ "state": "merged" }`.
 - `spent` and `allowance` are for a system that meters its API. `allowance` answers with `{ "resources": { "graphql": { "limit": 5000, "remaining": 4000, "reset": 1796239500 } } }`, and the board keeps the first reading a plugin gives.
+
+### Actions
+
+Every action names what it is taken on in `ref`, apart from `open`, which names a repository in `in`.
+
+| `do`         | Also carries                                    | Facts in the answer                                                  |
+| ------------ | ----------------------------------------------- | -------------------------------------------------------------------- |
+| `merge`      | `dry_run`                                       |                                                                      |
+| `ready`      |                                                 |                                                                      |
+| `approve-ci` |                                                 |                                                                      |
+| `close`      | `reason`, `comment`                             |                                                                      |
+| `discuss`    |                                                 | `discussion`, with the change's head, its branch and its threads     |
+| `review`     | `commit`, `event`, `body`, `threads`, `replies` | `url`, and `threads` with the ids of the new threads, in their order |
+| `resolve`    | `thread`                                        |                                                                      |
+| `open`       | `head`, `base`, `title`, `body`, `draft`        | `url`                                                                |
+
+- `review` posts one review with all its comments. Refuse it when the change is no longer at `commit`, because the line numbers are counted there. `event` is `approve`, `request-changes` or `comment`.
+- A thread is `{ "path", "lines", "old_side", "body" }`. `lines` is the first and the last line, and a thread without it is on the whole file. `old_side` counts the lines before the change.
+- A reply is `{ "thread", "body" }`.
+- The branch of an `open` is pushed before the plugin is asked.
 
 ### Plan usage
 
