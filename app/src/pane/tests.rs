@@ -599,6 +599,28 @@ fn each_message_in_a_github_thread_says_where_it_went(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn what_there_is_to_know_about_a_message_is_on_the_right(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let place = Place { path: "src/b.rs".into(), lines: Some((5, 5)), ..Place::default() };
+    let text = "why is this zero, and who counts on it? ".repeat(12);
+    let resolved_at = Some(comments::now());
+    let id = bench.add(Comment { place, text, resolved_at, ..Comment::default() });
+    comments::reply(&bench.ops, TASK, &id, "a count", None, false).unwrap();
+    let reply = bench.comments()[0].replies[0].id.clone();
+    let (_pane, cx) = bench.open(cx);
+    click(cx, "tree-src/b.rs");
+    settle(cx);
+    // Folded, the words run up to what is on the right.
+    let card = bounds(cx, &format!("thread-at-{id}"));
+    let (words, about) = (bounds(cx, &format!("words-at-{id}")), bounds(cx, &format!("about-at-{id}")));
+    assert!(words.right() <= about.left() && card.right() - about.right() < px(16.), "{words:?} {about:?} {card:?}");
+    assert!(words.size.width > card.size.width / 2.);
+    click(cx, &format!("about-at-{id}"));
+    settle(cx);
+    assert_eq!(bounds(cx, &format!("about-at-{reply}")).right(), about.right(), "a reply's are in the same column");
+}
+
+#[gpui::test]
 fn the_tree_can_hold_only_the_files_with_open_comments(cx: &mut TestAppContext) {
     let bench = Bench::new(None);
     let place = Place { path: "src/b.rs".into(), lines: Some((5, 5)), ..Place::default() };

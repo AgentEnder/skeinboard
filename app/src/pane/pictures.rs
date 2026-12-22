@@ -241,6 +241,15 @@ fn fill(dir: &Path) {
         "src/server.rs:4",
         Comment { text: "Name what is counted here.".into(), in_review: true, ..Comment::default() },
     );
+    add(
+        "docs/limits.md:1",
+        Comment {
+            text: "Say which clients this is about. The dashboard has a limit of its own, and nobody reading this page would know that the two are counted apart from each other.".into(),
+            asked: Some(Asked { sent_at: Some(ago(40)), ..Asked::default() }),
+            resolved_at: Some(ago(20)),
+            ..Comment::default()
+        },
+    );
     comments::change(&ops.store.dir, TASK, |book| {
         let comment = book.find_mut(&asked).expect("it was just made");
         comment.replies.push(Reply {

@@ -350,28 +350,19 @@ impl ReviewPane {
         let toggled = id.clone();
         let head = div()
             .id(SharedString::from(format!("head-{place}-{id}")))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(7.))
             .when(inline, |head| {
                 head.cursor_pointer().on_click(cx.listener(move |pane, _, _, cx| {
                     pane.folds.insert(toggled.clone(), !folded);
                     cx.notify();
                 }))
             })
-            .child(div().text_size(px(12.)).font_weight(FontWeight::BOLD).child(SharedString::from(who(&comment.by))))
-            .child(self.when(format!("when-{place}-{id}"), &comment.at))
-            .children(self.chips(comment))
-            .children(folded.then(|| {
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .truncate()
-                    .text_size(px(12.))
-                    .text_color(p.ink_faint)
-                    .child(SharedString::from(first_line(&comment.text)))
-            }));
+            .child(self.heading(
+                &format!("{place}-{id}"),
+                &comment.by,
+                folded.then(|| first_line(&comment.text)),
+                self.chips(comment).into_iter().map(IntoElement::into_any_element).collect(),
+                &comment.at,
+            ));
         let card = div()
             .debug_selector(move || selector)
             .w_full()
@@ -416,6 +407,43 @@ impl ReviewPane {
         card.into_any_element()
     }
 
+    /// Who said something on the left, and what there is to know about it on
+    /// the right. The start of a folded thread's words goes between the two.
+    fn heading(&self, name: &str, by: &By, words: Option<String>, about: Vec<AnyElement>, at: &str) -> AnyElement {
+        let p = self.palette;
+        let (between, right) = (format!("words-{name}"), format!("about-{name}"));
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(
+                div().flex_none().text_size(px(12.)).font_weight(FontWeight::BOLD).child(SharedString::from(who(by))),
+            )
+            .child(
+                div()
+                    .debug_selector(move || between)
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(p.ink_faint)
+                    .children(words.map(SharedString::from)),
+            )
+            .child(
+                div()
+                    .debug_selector(move || right)
+                    .flex()
+                    .flex_wrap()
+                    .min_w(px(0.))
+                    .items_center()
+                    .justify_end()
+                    .gap(px(7.))
+                    .children(about)
+                    .child(self.when(format!("when-{name}"), at)),
+            )
+            .into_any_element()
+    }
+
     fn reply_view(&self, comment: &Comment, reply: &Reply, place: &str, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let id = reply.id.clone();
@@ -434,6 +462,18 @@ impl ReviewPane {
             ))
         });
         let dropped = id.clone();
+        let went = self.went(comment, reply).map(|(word, color)| {
+            let selector = format!("went-{id}-{}", word.to_lowercase().replace(' ', "-"));
+            self.chip(word, color).debug_selector(move || selector).into_any_element()
+        });
+        let drop = unsent.then(|| {
+            self.word(&format!("drop-{id}"), "delete")
+                .on_click(cx.listener(move |pane, _, _, cx| pane.drop_said(&dropped, cx)))
+                .into_any_element()
+        });
+        let needs = reply.needs_you.then(|| self.chip("needs you", p.mine).into_any_element());
+        let drafted = drafted.map(IntoElement::into_any_element);
+        let about = [needs, went, drafted, drop].into_iter().flatten().collect();
         div()
             .debug_selector({
                 let id = id.clone();
@@ -445,30 +485,7 @@ impl ReviewPane {
             .pl(px(10.))
             .border_l_2()
             .border_color(if private { p.active } else { p.line })
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(7.))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::BOLD)
-                            .child(SharedString::from(who(&reply.by))),
-                    )
-                    .child(self.when(format!("when-{place}-{id}"), &reply.at))
-                    .children(reply.needs_you.then(|| self.chip("needs you", p.mine)))
-                    .children(self.went(comment, reply).map(|(word, color)| {
-                        let selector = format!("went-{id}-{}", word.to_lowercase().replace(' ', "-"));
-                        self.chip(word, color).debug_selector(move || selector)
-                    }))
-                    .children(drafted)
-                    .children(unsent.then(|| {
-                        self.word(&format!("drop-{id}"), "delete")
-                            .on_click(cx.listener(move |pane, _, _, cx| pane.drop_said(&dropped, cx)))
-                    })),
-            )
+            .child(self.heading(&format!("{place}-{id}"), &reply.by, None, about, &reply.at))
             .child(self.words(format!("text-{place}-{id}"), &reply.text, cx))
             .into_any_element()
     }
