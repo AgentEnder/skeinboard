@@ -9,9 +9,9 @@ use gpui::{
     Action, AnyWindowHandle, App, ClipboardItem, Context, Entity, KeyBinding, Menu, MenuItem, NoAction, SystemMenuType,
 };
 
-use crate::BoardView;
 use crate::keys::MAC;
 use crate::state::Sort;
+use crate::{BoardView, Tab};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -92,8 +92,8 @@ impl Shown {
             own_prs: view.filters.own_prs,
             muted: view.audio.muted(),
             notices: view.notices,
-            inbox: view.inbox,
-            reads: view.reads && !view.inbox,
+            inbox: view.tab() == Tab::Inbox,
+            reads: view.tab() == Tab::Reviews,
             backdrop: view.backdrop_on,
             drawer: view.drawer,
             theme: view.pack.as_ref().map(|p| p.manifest.name.clone()).unwrap_or_default(),
@@ -324,16 +324,19 @@ pub fn install(cx: &mut App, view: &Entity<BoardView>, window: AnyWindowHandle) 
     cx.bind_keys(bindings());
 
     let board = view.downgrade();
-    // A review pane has a window of its own, and the window's commands are for the one in use.
-    let front = move |cx: &App| cx.active_window().unwrap_or(window);
     cx.on_action(move |Run(command): &Run, cx| match command {
         Command::Quit => cx.quit(),
         Command::Hide => cx.hide(),
         Command::HideOthers => cx.hide_other_apps(),
         Command::ShowAll => cx.unhide_other_apps(),
-        Command::Minimize => drop(front(cx).update(cx, |_, window, _| window.minimize_window())),
-        Command::Zoom => drop(front(cx).update(cx, |_, window, _| window.zoom_window())),
-        Command::Close => drop(front(cx).update(cx, |_, window, _| window.remove_window())),
+        Command::Minimize => drop(window.update(cx, |_, window, _| window.minimize_window())),
+        Command::Zoom => drop(window.update(cx, |_, window, _| window.zoom_window())),
+        // An open review closes before the window does.
+        Command::Close => {
+            if !board.update(cx, |view, cx| view.close_front(cx)).unwrap_or_default() {
+                drop(window.update(cx, |_, window, _| window.remove_window()));
+            }
+        }
         command => drop(board.update(cx, |view, cx| view.run(command.clone(), cx))),
     });
 
@@ -382,10 +385,12 @@ impl BoardView {
             }
             Command::Palette if free => self.open_spotlight(cx),
             Command::Find if free => {
+                self.leave_pane(cx);
                 self.close_overlays();
                 self.filtering = true;
             }
             Command::Filters if free => {
+                self.leave_pane(cx);
                 let open = !self.filter_menu;
                 self.close_overlays();
                 self.filter_menu = open;
@@ -471,6 +476,13 @@ impl BoardView {
         let at = state.drivers.iter().position(|d| *d == state.driver).unwrap_or(0);
         if let Some(next) = state.drivers.get((at + 1) % state.drivers.len().max(1)).cloned() {
             self.choose_agents(Some(next), cx);
+        }
+    }
+
+    /// Go from a review to the cards.
+    fn leave_pane(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.tab(), Tab::Pane(_)) {
+            self.turn_to(Tab::Board, cx);
         }
     }
 

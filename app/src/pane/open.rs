@@ -1,103 +1,190 @@
-//! Opening a review pane from the board: one window for each task.
+//! The review panes that are open: a tab of the board's window for each.
 
-use gpui::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, WeakEntity, WindowBounds, WindowOptions, px, size,
-};
+use gpui::{AppContext as _, Context, Entity, SharedString, Window, div, prelude::*, px};
 
 use super::ReviewPane;
-use crate::BoardView;
+use crate::card::MONO;
+use crate::theme::Palette;
+use crate::{BoardView, Tab, kit, overlay};
 
-/// A review window that is open.
+/// The setting that remembers which tasks have a tab.
+const OPEN: &str = "panes";
+
+/// One review tab.
 pub struct Open {
-    window: AnyWindowHandle,
-    pane: WeakEntity<ReviewPane>,
+    task: String,
+    /// The thread the pane starts at.
+    thread: Option<String>,
+    /// Made when the tab first comes to the front.
+    pane: Option<Entity<ReviewPane>>,
+}
+
+/// The tabs that were open when the board last closed.
+pub fn kept(setting: Option<&str>) -> Vec<Open> {
+    let tasks = setting.unwrap_or_default().split(',').filter(|task| !task.is_empty());
+    tasks.map(|task| Open { task: task.to_string(), thread: None, pane: None }).collect()
 }
 
 impl ReviewPane {
-    /// Bring the board's window forward with the task's details open.
+    /// Go to the task's card, with its details open.
     pub(super) fn show_task(&self, cx: &mut Context<Self>) {
         let (board, task) = (self.board.clone(), self.task.clone());
         cx.defer(move |cx| {
-            let window = board.update(cx, |view, cx| {
-                view.open_detail(&task, cx);
-                view.own_window
-            });
-            if let Ok(Some(window)) = window {
-                window.update(cx, |_, window, _| window.activate_window()).ok();
-            }
+            board
+                .update(cx, |view, cx| {
+                    view.turn_to(Tab::Board, cx);
+                    view.reveal(&task);
+                    view.open_detail(&task, cx);
+                })
+                .ok();
         });
     }
 }
 
 impl BoardView {
     /// Open the review pane of a task, at a comment's thread when one is named.
-    /// A pane that is open already comes forward.
+    /// A pane that is open already comes to the front.
     pub fn open_pane(&mut self, id: &str, thread: Option<String>, cx: &mut Context<Self>) {
-        let Some(card) = self.shown_task(id).cloned() else { return };
-        if let Some(open) = self.panes.get(id) {
-            let (window, pane) = (open.window, open.pane.clone());
-            cx.defer(move |cx| {
-                window.update(cx, |_, window, _| window.activate_window()).ok();
-                if let Some(thread) = thread {
-                    pane.update(cx, |pane, cx| pane.open_thread(&thread, cx)).ok();
-                }
-            });
+        if self.shown_task(id).is_none() {
             return;
         }
-        let (board, palette, id) = (cx.weak_entity(), self.palette, id.to_string());
-        let title = format!("{} \u{b7} review", card.title);
-        let build = move |window: &mut gpui::Window, cx: &mut App| -> Entity<ReviewPane> {
-            let pane = cx.new(|cx| ReviewPane::new(board, card, palette, thread, window, cx));
-            let focus = pane.read(cx).focus.clone();
-            window.focus(&focus, cx);
-            pane
-        };
-        let opened = gpui::open_window(options(&title, cx), cx, build);
-        cx.spawn(async move |this, cx| {
-            let opened = opened.await;
-            this.update(cx, |view, cx| match opened {
-                Ok((window, pane)) => {
-                    let (gone, task) = (pane.downgrade(), id.clone());
-                    cx.observe_release(&pane, move |view, _, _| {
-                        // A pane opened again since is another one.
-                        if view.panes.get(&task).is_some_and(|open| open.pane == gone) {
-                            view.panes.remove(&task);
-                        }
-                    })
-                    .detach();
-                    view.panes.insert(id, Open { window, pane: pane.downgrade() });
+        match self.panes.iter_mut().find(|open| open.task == id) {
+            Some(Open { pane: Some(pane), .. }) => {
+                if let Some(thread) = thread {
+                    pane.update(cx, |pane, cx| pane.open_thread(&thread, cx));
                 }
-                Err(err) => view.fail(&id, crate::cli::Failure::from(format!("the review did not open: {err:#}")), cx),
-            })
-            .ok();
-        })
-        .detach();
+            }
+            Some(open) => open.thread = thread,
+            None => {
+                self.panes.push(Open { task: id.to_string(), thread, pane: None });
+                self.keep_panes();
+            }
+        }
+        self.turn_to(Tab::Pane(id.to_string()), cx);
+    }
+
+    /// Close a review tab. The one beside it comes to the front, and after the
+    /// last one the view it was opened from.
+    pub fn close_pane(&mut self, id: &str, cx: &mut Context<Self>) {
+        let tabs = self.pane_tabs();
+        if self.tab() == Tab::Pane(id.to_string()) {
+            let at = tabs.iter().position(|tab| tab == id).unwrap_or_default();
+            let beside = tabs.get(at + 1).or_else(|| tabs.get(at.checked_sub(1)?)).cloned();
+            self.turn_to(beside.map_or(self.came_from.clone(), Tab::Pane), cx);
+        }
+        self.panes.retain(|open| open.task != id);
+        self.keep_panes();
+        cx.notify();
+    }
+
+    /// Close the review in front. `false` when there is none.
+    pub fn close_front(&mut self, cx: &mut Context<Self>) -> bool {
+        let Tab::Pane(id) = self.tab() else { return false };
+        self.close_pane(&id, cx);
+        true
+    }
+
+    fn keep_panes(&mut self) {
+        let tasks: Vec<&str> = self.panes.iter().map(|open| open.task.as_str()).collect();
+        self.settings.set(OPEN, Some(&tasks.join(",")).filter(|tasks| !tasks.is_empty()).map(String::as_str));
+    }
+
+    /// The tasks with a tab. One that has left the board since keeps its tab only while its pane is open.
+    pub(crate) fn pane_tabs(&self) -> Vec<String> {
+        let there = self.panes.iter().filter(|open| open.pane.is_some() || self.shown_task(&open.task).is_some());
+        there.map(|open| open.task.clone()).collect()
+    }
+
+    /// The pane in front, made if this is the first time it is.
+    pub(crate) fn front_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<ReviewPane>> {
+        let Tab::Pane(id) = self.tab() else { return None };
+        let at = self.panes.iter().position(|open| open.task == id)?;
+        if self.panes[at].pane.is_none() {
+            let card = self.shown_task(&id)?.clone();
+            let (board, palette, thread) = (cx.weak_entity(), self.palette, self.panes[at].thread.take());
+            self.panes[at].pane = Some(cx.new(|cx| ReviewPane::new(board, card, palette, thread, window, cx)));
+        }
+        self.panes[at].pane.clone()
+    }
+
+    fn open_panes(&self) -> impl Iterator<Item = (&str, &Entity<ReviewPane>)> {
+        self.panes.iter().filter_map(|open| Some((open.task.as_str(), open.pane.as_ref()?)))
     }
 
     /// Tell every open review pane that the store was read again.
     pub fn tell_panes(&self, cx: &mut Context<Self>) {
-        for (id, open) in &self.panes {
+        for (id, pane) in self.open_panes() {
             let card = self.shown_task(id).cloned();
-            open.pane.update(cx, |pane, cx| pane.heard(card, cx)).ok();
+            pane.update(cx, |pane, cx| pane.heard(card, cx));
         }
     }
 
     pub fn dress_panes(&self, cx: &mut Context<Self>) {
-        for open in self.panes.values() {
-            open.pane.update(cx, |pane, cx| pane.wear(self.palette, cx)).ok();
+        for (_, pane) in self.open_panes() {
+            pane.update(cx, |pane, cx| pane.wear(self.palette, cx));
         }
     }
-}
 
-fn options(title: &str, cx: &App) -> WindowOptions {
-    let bounds = Bounds::centered(None, size(px(1480.), px(920.)), cx);
-    WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        app_id: Some("dev.skeinboard.app".into()),
-        #[cfg(target_os = "linux")]
-        icon: crate::window_icon(),
-        titlebar: Some(gpui::TitlebarOptions { title: Some(title.to_string().into()), ..Default::default() }),
-        window_min_size: Some(size(px(900.), px(480.))),
-        ..Default::default()
+    /// Read a pane's changes again as it comes to the front.
+    pub(crate) fn freshen_pane(&self, id: &str, cx: &mut Context<Self>) {
+        if let Some((_, pane)) = self.open_panes().find(|(task, _)| *task == id) {
+            pane.update(cx, |pane, cx| pane.load(cx));
+        }
+    }
+
+    /// The tab of one open review. It narrows as others join it.
+    pub(crate) fn pane_tab(&self, id: &str, p: &Palette, cx: &mut Context<Self>) -> gpui::Div {
+        let on = self.tab() == Tab::Pane(id.to_string());
+        let card = self.shown_task(id);
+        let title = card.map(|card| card.title.clone()).unwrap_or_else(|| id.to_string());
+        let pr = card.and_then(|card| card.prs.first());
+        let pr = pr.map(|pr| pr.label.rsplit('/').next().unwrap_or(&pr.label).to_string());
+        let (go, close, middle) = (id.to_string(), id.to_string(), id.to_string());
+        let (tab, shut) = (format!("tab-{id}"), format!("shut-{id}"));
+        let about = pr.as_ref().map_or(title.clone(), |pr| format!("{pr}  {title}"));
+        let mark = self.tab_mark(on);
+        div()
+            .relative()
+            .flex()
+            .items_center()
+            .h_full()
+            .min_w(px(84.))
+            .max_w(px(230.))
+            .border_l_1()
+            .border_color(p.line)
+            .on_mouse_down(gpui::MouseButton::Middle, cx.listener(move |view, _, _, cx| view.close_pane(&middle, cx)))
+            .child(
+                kit::button(SharedString::from(tab.clone()))
+                    .debug_selector(move || tab)
+                    .flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .h_full()
+                    .items_center()
+                    .gap(px(7.))
+                    .pl(px(12.))
+                    .text_size(px(12.))
+                    .text_color(if on { p.ink } else { p.ink_dim })
+                    .cursor_pointer()
+                    .hover(|tab| tab.text_color(p.ink))
+                    .tooltip(overlay::tip(about))
+                    .children(pr.map(|pr| div().flex_none().font_family(MONO).child(SharedString::from(pr))))
+                    .child(div().min_w(px(0.)).truncate().child(SharedString::from(title)))
+                    .on_click(cx.listener(move |view, _, _, cx| view.turn_to(Tab::Pane(go.clone()), cx))),
+            )
+            .child(
+                kit::button(SharedString::from(shut.clone()))
+                    .debug_selector(move || shut)
+                    .flex_none()
+                    .px(px(8.))
+                    .py(px(6.))
+                    .text_size(px(10.))
+                    .text_color(p.ink_faint)
+                    .cursor_pointer()
+                    .hover(|close| close.text_color(p.ink))
+                    .child("\u{2715}")
+                    .on_click(cx.listener(move |view, _, _, cx| view.close_pane(&close, cx))),
+            )
+            .children(mark)
     }
 }

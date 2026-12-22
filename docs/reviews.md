@@ -6,7 +6,7 @@ The review loop repeats that for a PR of your own. The board reviews the PR, sen
 
 ## The review board
 
-Press `p`, or the **▤ reviews** button in the header, to see the tasks whose PRs are under review. The button counts the ones that are ready for you. `skbd board --review` prints the same columns.
+Press `p`, or the **reviews** tab in the header, to see the tasks whose PRs are under review. The tab counts the ones that are ready for you. `skbd board --review` prints the same columns.
 
 | Column                 | What it holds                                                                                |
 | ---------------------- | -------------------------------------------------------------------------------------------- |

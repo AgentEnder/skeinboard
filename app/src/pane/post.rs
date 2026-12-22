@@ -1,6 +1,7 @@
 //! What covers the pane before something goes out: the last look at a review,
 //! the text of a new pull request, and one commit read by itself.
 
+use gpui::component::Sizable as _;
 use gpui::component::checkbox::Checkbox;
 use gpui::component::diff::{Diff, DiffFile, DiffState};
 use gpui::component::input::{InputEvent, Textarea, TextareaState};
@@ -227,7 +228,9 @@ impl ReviewPane {
             }
             Sheet::Commit { sha, state } => {
                 let body = match state {
-                    Some(state) => div().h(px(560.)).child(Diff::new(state).size_full()).into_any_element(),
+                    Some(state) => {
+                        div().h(px(560.)).child(Diff::new(state).soft_wrap(self.wrap).size_full()).into_any_element()
+                    }
                     None => crate::throb::spinner(p.ink_dim).into_any_element(),
                 };
                 ("pane-commit", sha.get(..12).unwrap_or(sha).to_string(), vec![body], None)
@@ -307,8 +310,6 @@ impl ReviewPane {
             .border_1()
             .border_color(p.line)
             .bg(p.bg)
-            .px(px(10.))
-            .py(px(7.))
             .child(Textarea::new(state).appearance(false).text_size(px(13.)))
     }
 
@@ -335,7 +336,7 @@ impl ReviewPane {
                 .child(SharedString::from(text))
                 .into_any_element()
         };
-        body.push(heading(format!("goes out ({})", plan.count())));
+        body.push(heading(format!("in this review ({})", plan.count())));
         for out in &plan.comments {
             let note = match out.way {
                 Way::Inline { .. } => None,
@@ -443,14 +444,11 @@ impl ReviewPane {
                     .child(div().flex_1())
                     .children(add.map(|on| {
                         let id = id.clone();
-                        self.word(&format!("plan-hold-{id}"), if on { "add to review" } else { "take out" })
+                        self.word(&format!("plan-hold-{id}"), if on { "add to review" } else { "take out of review" })
                             .on_click(cx.listener(move |pane, _, _, cx| pane.hold(&id, on, cx)))
                     })),
             )
-            .child(
-                crate::blocks::markdown(&p, format!("plan-text-{}", comment.id), text.to_string(), px(13.), cx)
-                    .into_any_element(),
-            )
+            .child(self.words(format!("plan-text-{}", comment.id), text, cx))
             .into_any_element()
     }
 
@@ -471,7 +469,7 @@ impl ReviewPane {
                     .into_any_element(),
             );
         }
-        let draft = Checkbox::new("pane-draft").label("draft PR").checked(new.draft).on_click(cx.listener(
+        let draft = Checkbox::new("pane-draft").label("draft").xsmall().checked(new.draft).on_click(cx.listener(
             |pane, on: &bool, _, cx| {
                 if let Some(Sheet::NewPr(new)) = &mut pane.sheet {
                     new.draft = *on;
@@ -488,7 +486,7 @@ impl ReviewPane {
         let mut foot = vec![div().debug_selector(|| "pane-draft".to_string()).child(draft).into_any_element()];
         if !new.asked && !self.agent_off() {
             let ask = cx.listener(|pane, _, _, cx| pane.ask_for_text(cx));
-            foot.push(self.word("ask-text", "have the agent write it").on_click(ask).into_any_element());
+            foot.push(self.word("ask-text", "ask agent to write this").on_click(ask).into_any_element());
         }
         foot.extend([div().flex_1().into_any_element(), create.into_any_element()]);
         (body, Some(foot))

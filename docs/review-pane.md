@@ -1,10 +1,10 @@
 # The review pane
 
-The review pane shows a task's changes in a window of its own. You read the diff there, comment on it, talk to the task's agent about it, and post the review to GitHub.
+The review pane shows a task's changes in a tab of the board. You read the diff there, comment on it, talk to the task's agent about it, and post the review to GitHub.
 
-Open it with **open review** in a [card's menu](./board.md#the-card-menu), in the task's details, on a card of the [review board](./reviews.md#the-review-board), or in the [inbox](./inbox.md). A task needs an open PR or a worktree. Each task has one pane, and opening it again brings its window forward.
+Open it with **open review** in a [card's menu](./board.md#the-card-menu), in the task's details, on a card of the [review board](./reviews.md#the-review-board), or in the [inbox](./inbox.md). A task needs an open PR or a worktree. Each task has one tab, and opening it again brings that tab to the front.
 
-The pane has three parts. The files are on the left, the source is in the middle, and the chat is on the right. Drag the lines between them to resize them. A pane you close comes back to the same file and line, with what you had typed.
+The pane has three parts. The files are on the left, the source is in the middle, and the chat is on the right. Drag the lines between them to resize them. Close a tab with its **✕**, a middle click or `cmd-w`. A pane you close comes back to the same file and line, with what you had typed. Tabs left open are still there when the board starts again.
 
 ## Two versions of the changes
 
@@ -14,12 +14,11 @@ Reading a PR makes no worktree. The board fetches the PR's commits into the repo
 
 Beside the switch, the pane says how the worktree stands.
 
-| Mark         | Meaning                                |
-| ------------ | -------------------------------------- |
-| `↑2`         | two commits are not pushed             |
-| `↓1`         | the PR has a commit the worktree lacks |
-| `✎3`         | three files have uncommitted edits     |
-| `up to date` | the worktree and the PR are the same   |
+| Mark | Meaning                                |
+| ---- | -------------------------------------- |
+| `↑2` | two commits are not pushed             |
+| `↓1` | the PR has a commit the worktree lacks |
+| `✎3` | three files have uncommitted edits     |
 
 **push** sends the commits that are not pushed. **mark ready** takes your draft PR out of draft.
 
@@ -27,7 +26,8 @@ Beside the switch, the pane says how the worktree stands.
 
 - Click a file to show it. Click a folder to close or open it. A number on a file counts its open comments, and `✓` means an agent has addressed all of them.
 - `cmd`-click a name to look for it in the whole repository, at the version on screen. Likely definitions come first. A file outside the changes opens read-only.
-- **split** shows the two sides next to each other.
+- **split** shows the two sides next to each other. **wrap** folds long lines instead of running them off the side.
+- `‹` and `›` beside the file's name go back and forward through where you have been.
 
 The pane colors TypeScript, JavaScript, JSON, Rust, Markdown, YAML, TOML, HTML, CSS, Bash, Kotlin, Java, C#, Go and Python. Other files show as plain text. It starts no language server.
 
@@ -60,13 +60,13 @@ A PR that takes no push from you has no **apply**.
 
 ## Talk to the agent
 
-The chat lists every thread and every message to the task's agent, the latest first. Press a thread to go to its code, and `cmd-[` to go back. The box at the bottom replies to the open thread. With no thread open it sends the agent a message.
+The chat lists every thread and every message to the task's agent, with the newest at the bottom. Press a thread to go to its code, and `cmd-[` to go back. The box at the bottom replies to the open thread. With no thread open it sends the agent a message.
 
 The agent answers in the thread. It can also change the code, as one commit for each comment. The thread links to the commit, and **undo** takes back that commit alone. Nothing is pushed until you press **push**. The [review loop](./reviews.md#the-review-loop) and **fix CI** still push by themselves.
 
 An agent marks a comment **addressed** when it has dealt with it. Only you resolve one.
 
-**agent on** turns the agent off. While it is off, **ask agent** reads **save for agent**, and those comments are sent when you turn it on again. A comment also waits while the agent has a question for you, because typed text would answer the question.
+The **agent** switch turns the agent off. While it is off, **ask agent** reads **save for agent**, and those comments are sent when you turn it on again. A comment also waits while the agent has a question for you, because typed text would answer the question.
 
 On a PR that takes no push from you, the agent answers and suggests, and edits nothing.
 
@@ -90,7 +90,7 @@ Threads from other people on the PR show on their lines, and are read again on e
 
 ## Create the PR
 
-A task with a worktree and no PR has **create PR**. The task's agent writes the title and the description from the repo's template, and you edit them. With no agent, or with the agent off, they start from the commit messages and the template. **draft PR** is ticked at first. **create** pushes the branch, opens the PR and ties it to the task.
+A task with a worktree and no PR has **create PR**. The task's agent writes the title and the description from the repo's template, and you edit them. With no agent, or with the agent off, they start from the commit messages and the template. **draft** is ticked at first. **create** pushes the branch, opens the PR and ties it to the task.
 
 ## Keys
 
@@ -99,11 +99,12 @@ A task with a worktree and no PR has **create PR**. The task's agent writes the 
 | `cmd-[` `cmd-]` | go back, go forward                      |
 | `j` `k`         | next file, last file                     |
 | `n` `p`         | next change, last change                 |
+| `w`             | wrap long lines, or stop                 |
 | `c`             | comment on what is selected              |
 | `e`             | suggest an edit of the selected lines    |
 | `cmd-enter`     | send what is typed                       |
 | `esc`           | clear the selection, or close the thread |
-| `cmd-w`         | close the window                         |
+| `cmd-w`         | close the review                         |
 
 ## From the command line
 

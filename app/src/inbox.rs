@@ -14,7 +14,7 @@ use crate::card::MONO;
 use crate::field::Typed;
 use crate::model::{OPEN, Talk, Task, ThreadLine};
 use crate::theme::{BLACK, CLEAR, mix};
-use crate::{BoardView, cli, derive};
+use crate::{BoardView, Tab, cli, derive};
 
 /// What the list shows of a thread without opening it.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -206,7 +206,7 @@ impl BoardView {
 
     /// While the inbox shows, read every few seconds what each live agent is
     /// doing. A session's end is read off the main thread.
-    fn watch_doing(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn watch_doing(&mut self, cx: &mut Context<Self>) {
         if !self.inbox || self.doing_watched || cfg!(test) {
             return;
         }
@@ -351,24 +351,18 @@ impl BoardView {
     }
 
     pub fn toggle_inbox(&mut self, cx: &mut Context<Self>) {
-        self.close_overlays();
-        self.inbox = !self.inbox;
-        self.inbox_typing = false;
-        self.settings.set("view", Some(if self.inbox { "inbox" } else { "board" }));
-        if !self.inbox && self.reads {
-            self.show_reads(false);
+        self.turn_to(if self.tab() == Tab::Inbox { Tab::Board } else { Tab::Inbox }, cx);
+    }
+
+    pub(crate) fn show_inbox(&mut self, cx: &mut Context<Self>) {
+        self.inbox = true;
+        self.settings.set("view", Some("inbox"));
+        let open = self.inbox_at.clone().filter(|id| self.shown_task(id).is_some());
+        // With no thread open yet, the one that most wants a look opens.
+        let first = open.or_else(|| self.inbox_rows().first().map(|r| r.task.id.clone()));
+        if let Some(id) = first {
+            self.open_thread(&id, cx);
         }
-        self.watch_doing(cx);
-        if self.inbox {
-            let open = self.inbox_at.clone().filter(|id| self.shown_task(id).is_some());
-            // With no thread open yet, the one that most wants a look opens.
-            let first = open.or_else(|| self.inbox_rows().first().map(|r| r.task.id.clone()));
-            if let Some(id) = first {
-                self.open_thread(&id, cx);
-            }
-        }
-        self.audio.play("lane");
-        cx.notify();
     }
 
     /// Show a thread, and count what it holds as read.
@@ -505,22 +499,6 @@ impl BoardView {
             _ => return false,
         }
         true
-    }
-
-    /// Shown in the header: opens the inbox, and says how many threads want a look.
-    pub fn inbox_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette;
-        let count = self.inbox_count();
-        let label = match (self.inbox, count) {
-            (true, _) => "\u{25a6} board".to_string(),
-            (false, 0) => "\u{2709} inbox".to_string(),
-            (false, n) => format!("\u{2709} inbox {n}"),
-        };
-        self.button("inbox", label)
-            .debug_selector(|| "inbox".to_string())
-            .when(count > 0 && !self.inbox, |b| b.text_color(p.mine).border_color(mix(p.mine, CLEAR, 0.4)))
-            .on_click(cx.listener(|view, _, _, cx| view.toggle_inbox(cx)))
-            .into_any_element()
     }
 
     fn thread_row(&self, row: &Row, now: i64, cx: &mut Context<Self>) -> AnyElement {

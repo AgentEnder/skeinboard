@@ -1,8 +1,10 @@
 //! The talk about a task's changes: each comment's thread, and what was said
 //! to the agent and by it outside any.
 
+use gpui::component::Sizable as _;
 use gpui::component::input::Textarea;
 use gpui::component::scroll::ScrollableElement as _;
+use gpui::component::switch::Switch;
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 use skbd_ops::comments::{self, Asked, By, Comment, Reply, Spot};
 use skbd_ops::thread::{Entry, From};
@@ -19,19 +21,33 @@ const MOST: usize = 40;
 /// A message longer than this is cut until it is opened.
 const LONG: usize = 700;
 
-/// One entry of the talk.
-enum Item<'a> {
-    Thread(&'a Comment),
-    Said(&'a Entry),
+/// One line of the chat. A line that compares equal is drawn as it was.
+#[derive(Clone, PartialEq)]
+pub(super) enum Line {
+    Empty,
+    /// How many lines come before the first one shown.
+    Earlier(usize),
+    /// A thread by its id, and when something was last said in it.
+    Thread(String, String),
+    Said(Entry),
+    /// A comment that is being written on a folder.
+    Writing(usize),
+    /// The thread that is open.
+    Open(String),
 }
 
-impl Item<'_> {
-    fn at(&self) -> &str {
-        match self {
-            Item::Thread(comment) => comment.last_at(),
-            Item::Said(entry) => entry.at.as_deref().unwrap_or_default(),
-        }
+/// The start of a long message, up to the end of a paragraph or else of a word.
+fn start_of(text: &str) -> Option<&str> {
+    let (cut, _) = text.char_indices().nth(LONG)?;
+    let start = &text[..cut];
+    let paragraph = start.rfind("\n\n").filter(|at| *at > cut / 3);
+    let mut end = paragraph.or_else(|| start.rfind(char::is_whitespace)).unwrap_or(cut);
+    // Half of a code span would be drawn with its backtick.
+    let line = start[..end].rfind('\n').map_or(0, |at| at + 1);
+    if start[line..end].matches('`').count() % 2 == 1 {
+        end = line + start[line..end].rfind('`').unwrap_or_default();
     }
+    Some(start[..end].trim_end()).filter(|start| !start.is_empty())
 }
 
 fn who(by: &By) -> String {
@@ -198,7 +214,7 @@ impl ReviewPane {
         }
         match self.spot_of(&comment.id) {
             Some(Spot::Changed { .. }) => chips.push(self.chip("changed since", p.mine)),
-            Some(Spot::Gone) => chips.push(self.chip("lines not here", p.ink_dim)),
+            Some(Spot::Gone) => chips.push(self.chip("not in this version", p.ink_dim)),
             _ => {}
         }
         if comment.thread.as_ref().is_some_and(|thread| thread.outdated) {
@@ -291,8 +307,10 @@ impl ReviewPane {
             .into_any_element()
     }
 
-    fn words(&self, id: String, text: &str, cx: &Context<Self>) -> AnyElement {
-        crate::blocks::markdown(&self.palette, id, text.to_string(), px(13.), cx).into_any_element()
+    /// Prose, at one size wherever it is drawn.
+    pub(super) fn words(&self, id: String, text: &str, cx: &Context<Self>) -> AnyElement {
+        let text = crate::blocks::markdown(&self.palette, id, text.to_string(), px(13.), cx);
+        div().text_size(px(13.)).child(text).into_any_element()
     }
 
     /// A comment and its replies. `inline` is under its line in the source, where
@@ -467,7 +485,7 @@ impl ReviewPane {
                     let on = id.clone();
                     let why = asked.problem.clone().unwrap_or_else(|| "it has not been sent".to_string());
                     out.push(
-                        self.word(&named("unask"), "do not send")
+                        self.word(&named("unask"), "don't send")
                             .tooltip(tip(why))
                             .on_click(cx.listener(move |pane, _, _, cx| {
                                 pane.change(format!("unask-{on}"), &on, false, cx, |c| c.asked = None);
@@ -583,38 +601,103 @@ impl ReviewPane {
 
     // --- the chat -----------------------------------------------------------
 
-    pub(super) fn talk_view(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette;
-        let open = self.open_one();
-        let body = match open {
-            Some(comment) => {
-                let place = comments::place_text(&comment.place);
-                let back = self.word("threads", "\u{2039} all threads").on_click(cx.listener(|pane, _, _, cx| {
-                    pane.go(super::Stop { thread: None, ..pane.here.clone() }, cx);
-                }));
-                let reviews: Vec<AnyElement> = self
-                    .writing
-                    .iter()
-                    .filter(|writing| writing.kind == Kind::Review(comment.id.clone()))
-                    .filter(|_| comment.place.folder)
-                    .map(|writing| self.writing_view(writing, cx))
-                    .collect();
-                vec![
-                    back.into_any_element(),
-                    div()
-                        .font_family(MONO)
-                        .text_size(px(11.))
-                        .text_color(p.ink_faint)
-                        .child(SharedString::from(place))
-                        .into_any_element(),
-                    self.thread_card(comment, false, window, cx),
-                ]
-                .into_iter()
-                .chain(reviews)
-                .collect()
-            }
-            None => self.talk_list(cx),
+    /// Work out the lines of the chat. Lines that stay keep their place, and a
+    /// chat that shows its end goes on showing it.
+    pub(super) fn lay_talk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.open_one().map(|comment| comment.id.clone());
+        let lines = match open {
+            Some(id) => vec![Line::Open(id)],
+            None => self.talk_lines(),
         };
+        if lines == self.talk {
+            return;
+        }
+        let same = lines.iter().zip(&self.talk).take_while(|(new, old)| new == old).count();
+        let left = lines.len().min(self.talk.len()) - same;
+        let tail = lines.iter().rev().zip(self.talk.iter().rev()).take(left).take_while(|(new, old)| new == old);
+        let tail = tail.count();
+        self.talk_list.splice(same..self.talk.len() - tail, lines.len() - tail - same);
+        self.talk = lines;
+        let hint = if self.here.thread.is_some() { "reply" } else { "message the agent" };
+        self.say.update(cx, |say, cx| say.set_placeholder(hint, window, cx));
+    }
+
+    fn talk_lines(&self) -> Vec<Line> {
+        let threads = self.reading.iter().flat_map(|reading| reading.comments());
+        let threads =
+            threads.map(|comment| (comment.last_at(), Line::Thread(comment.id.clone(), comment.last_at().to_string())));
+        let said = self.said.iter().map(|entry| (entry.at.as_deref().unwrap_or_default(), Line::Said(entry.clone())));
+        let mut lines: Vec<(&str, Line)> = threads.chain(said).collect();
+        lines.sort_by_key(|(at, _)| *at);
+        let before = if self.whole.contains("talk") { 0 } else { lines.len().saturating_sub(MOST) };
+        let writing = self.writing.iter().filter(|writing| matches!(&writing.kind, Kind::On(place) if place.folder));
+        let mut out: Vec<Line> = (before > 0).then_some(Line::Earlier(before)).into_iter().collect();
+        out.extend(lines.into_iter().skip(before).map(|(_, line)| line));
+        out.extend(writing.map(|writing| Line::Writing(writing.id)));
+        if out.is_empty() {
+            out.push(Line::Empty);
+        }
+        out
+    }
+
+    fn talk_line(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let Some(line) = self.talk.get(at) else { return div().into_any_element() };
+        let drawn = match line {
+            Line::Empty => {
+                Some(div().text_size(px(12.)).text_color(p.ink_faint).child("no messages").into_any_element())
+            }
+            Line::Earlier(many) => Some(
+                self.word("earlier", format!("{many} earlier"))
+                    .on_click(cx.listener(|pane, _, _, cx| {
+                        pane.whole.insert("talk".to_string());
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            ),
+            Line::Thread(id, _) => self.comment(id).map(|comment| self.thread_line(comment, cx)),
+            Line::Said(entry) => Some(self.said_view(at, entry, cx)),
+            Line::Writing(id) => {
+                self.writing.iter().find(|writing| writing.id == *id).map(|writing| self.writing_view(writing, cx))
+            }
+            Line::Open(id) => self.comment(id).map(|comment| self.open_view(comment, window, cx)),
+        };
+        // The list measures each line alone, so the space between two is padding inside them.
+        div().px(px(12.)).py(px(4.)).children(drawn).into_any_element()
+    }
+
+    /// The open thread, with the way back to the others.
+    fn open_view(&self, comment: &Comment, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let back = self.word("threads", "\u{2039} all threads").on_click(cx.listener(|pane, _, _, cx| {
+            pane.go(super::Stop { thread: None, ..pane.here.clone() }, cx);
+        }));
+        let place = div()
+            .min_w(px(0.))
+            .truncate()
+            .font_family(MONO)
+            .text_size(px(11.))
+            .text_color(p.ink_faint)
+            .child(SharedString::from(comments::place_text(&comment.place)));
+        let reviews = self
+            .writing
+            .iter()
+            .filter(|writing| comment.place.folder && writing.kind == Kind::Review(comment.id.clone()))
+            .map(|writing| self.writing_view(writing, cx))
+            .collect::<Vec<_>>();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(div().flex().items_center().gap(px(10.)).child(back).child(place))
+            .child(self.thread_card(comment, false, window, cx))
+            .children(reviews)
+            .into_any_element()
+    }
+
+    pub(super) fn talk_view(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let line = cx.processor(|pane: &mut Self, at: usize, window, cx| pane.talk_line(at, window, cx));
         div()
             .debug_selector(|| "pane-talk".to_string())
             .size_full()
@@ -624,11 +707,12 @@ impl ReviewPane {
             .child(self.talk_bar(cx))
             .child(
                 div()
-                    .id(SharedString::from(format!("talk-{}", self.here.thread.as_deref().unwrap_or("all"))))
+                    .relative()
                     .flex_1()
                     .min_h(px(0.))
-                    .overflow_y_scrollbar()
-                    .child(div().flex().flex_col().gap(px(8.)).px(px(12.)).py(px(8.)).children(body)),
+                    .py(px(4.))
+                    .child(gpui::list(self.talk_list.clone(), line).size_full())
+                    .vertical_scrollbar(&self.talk_list),
             )
             .child(self.say_box(cx))
             .into_any_element()
@@ -645,16 +729,7 @@ impl ReviewPane {
             _ if statuses.is_empty() => None,
             _ => Some(("idle", p.ink_faint)),
         };
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(8.))
-            .px(px(12.))
-            .py(px(6.))
-            .border_b_1()
-            .border_color(p.line)
-            .text_size(px(12.))
+        self.column_bar("chat")
             .child(div().font_weight(FontWeight::BOLD).child("chat"))
             .children(doing.map(|(word, color)| {
                 div()
@@ -665,55 +740,19 @@ impl ReviewPane {
             }))
             .children((doing.map(|(word, _)| word) == Some("working")).then(|| crate::throb::spinner(p.active)))
             .child(div().flex_1())
+            .child(self.word("terminal", "show on board").on_click(cx.listener(|pane, _, _, cx| pane.show_task(cx))))
             .child(
-                self.word("terminal", "task")
-                    .tooltip(tip("show the task on the board"))
-                    .on_click(cx.listener(|pane, _, _, cx| pane.show_task(cx))),
-            )
-            .child(
-                self.button("agent", if off { "agent off" } else { "agent on" })
-                    .text_color(if off { p.ink_faint } else { p.good })
-                    .tooltip(tip(if off {
-                        "send it what is saved, and what comes next"
-                    } else {
-                        "send it nothing for now"
-                    }))
-                    .on_click(cx.listener(move |pane, _, _, cx| pane.turn_agent(off, cx))),
+                div().debug_selector(|| "pane-agent".to_string()).child(
+                    Switch::new("pane-agent")
+                        .label("agent")
+                        .checked(!off)
+                        .xsmall()
+                        .text_color(p.ink_dim)
+                        .tooltip("while this is off, comments are saved and not sent")
+                        .on_click(cx.listener(move |pane, _: &bool, _, cx| pane.turn_agent(off, cx))),
+                ),
             )
             .into_any_element()
-    }
-
-    fn talk_list(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let p = self.palette;
-        let new = self.writing.iter().filter(|writing| match &writing.kind {
-            Kind::On(place) => place.folder,
-            _ => false,
-        });
-        let mut out: Vec<AnyElement> = new.map(|writing| self.writing_view(writing, cx)).collect();
-        let threads = self.reading.iter().flat_map(|reading| reading.comments()).map(Item::Thread);
-        let mut items: Vec<Item> = threads.chain(self.said.iter().map(Item::Said)).collect();
-        items.sort_by(|a, b| b.at().cmp(a.at()));
-        if items.is_empty() && out.is_empty() {
-            out.push(div().text_size(px(12.)).text_color(p.ink_faint).child("nothing said yet").into_any_element());
-        }
-        let (all, most) = (items.len(), if self.whole.contains("talk") { usize::MAX } else { MOST });
-        for (at, item) in items.into_iter().take(most).enumerate() {
-            out.push(match item {
-                Item::Thread(comment) => self.thread_line(comment, cx),
-                Item::Said(entry) => self.said_view(at, entry, cx),
-            });
-        }
-        if all > most {
-            out.push(
-                self.word("earlier", format!("{} earlier", all - most))
-                    .on_click(cx.listener(|pane, _, _, cx| {
-                        pane.whole.insert("talk".to_string());
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
-        }
-        out
     }
 
     /// A thread in the list of them: where it is, what it says and what came last.
@@ -774,8 +813,8 @@ impl ReviewPane {
     fn said_view(&self, at: usize, entry: &Entry, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let when = entry.at.clone().unwrap_or_default();
-        let cut = entry.text.char_indices().nth(LONG).map(|(cut, _)| cut).filter(|_| !self.whole.contains(&when));
-        let text = cut.map_or_else(|| entry.text.clone(), |cut| format!("{}\u{2026}", &entry.text[..cut]));
+        let cut = start_of(&entry.text).filter(|_| !self.whole.contains(&when));
+        let text = cut.unwrap_or(&entry.text);
         let key = when.clone();
         div()
             .debug_selector(move || format!("pane-said-{at}"))
@@ -798,7 +837,7 @@ impl ReviewPane {
                     )
                     .child(self.when(format!("said-when-{at}"), &when)),
             )
-            .child(self.words(format!("said-{when}-{at}"), &text, cx))
+            .child(self.words(format!("said-{when}-{at}"), text, cx))
             .children(cut.map(|_| {
                 self.word(&format!("more-{at}"), "more").on_click(cx.listener(move |pane, _, _, cx| {
                     pane.whole.insert(key.clone());
@@ -824,7 +863,6 @@ impl ReviewPane {
             let label = match way {
                 Way::Hold => "add to review",
                 _ if off && open.is_some() => "save for agent",
-                _ if off => "agent off",
                 _ if open.is_some() => "ask agent",
                 _ => "send",
             };
@@ -852,24 +890,25 @@ impl ReviewPane {
                     .border_1()
                     .border_color(p.line)
                     .bg(p.bg)
-                    .px(px(8.))
-                    .py(px(5.))
                     .child(Textarea::new(&self.say).appearance(false).text_size(px(13.))),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .children(open.map(|comment| {
-                        div()
-                            .text_size(px(11.))
-                            .text_color(p.ink_faint)
-                            .child(SharedString::from(format!("replying to {}", who(&comment.by))))
-                    }))
-                    .child(div().flex_1())
-                    .children(buttons),
-            )
+            .child(div().flex().items_center().gap(px(8.)).child(div().flex_1()).children(buttons))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_message_is_cut_between_words_and_never_inside_code() {
+        assert_eq!(start_of("short"), None);
+        let words = "word ".repeat(200);
+        assert!(start_of(&words).unwrap().ends_with("word"));
+        let code = format!("{}`nx affected --base main` ran.", "a".repeat(LONG - 13) + " ");
+        assert_eq!(start_of(&code).unwrap(), "a".repeat(LONG - 13));
+        let paragraphs = format!("{}\n\n{}", "b ".repeat(200), "c ".repeat(400));
+        assert!(start_of(&paragraphs).unwrap().ends_with('b'));
     }
 }

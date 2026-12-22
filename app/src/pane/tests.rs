@@ -168,7 +168,7 @@ impl Bench {
         std::fs::read_to_string(self.dir.join("asked")).unwrap_or_default()
     }
 
-    /// Open the task's pane in a window of its own.
+    /// Open the task's pane without the board around it.
     fn open<'a>(&self, cx: &'a mut TestAppContext) -> (Entity<ReviewPane>, &'a mut VisualTestContext) {
         cx.update(|cx| {
             gpui::init(cx);
@@ -586,4 +586,58 @@ fn a_closed_pane_comes_back_with_its_place_and_its_words(cx: &mut TestAppContext
     let (pane, cx) = bench.open(cx);
     assert_eq!(here(&pane, cx), "src/b.rs");
     pane.read_with(cx, |pane, cx| assert_eq!(pane.writing[0].words.read(cx).value(), "not sent yet"));
+}
+
+#[gpui::test]
+fn long_lines_wrap_when_asked_and_the_pane_remembers(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let long = format!("let three = \"{}\";", "word ".repeat(80));
+    bench.write("src/a.rs", &code(120, &[(3, &long)]));
+    {
+        let (pane, cx) = bench.open(cx);
+        // Where the lines after the long one are drawn says how much room it takes.
+        let before = point_at(&pane, cx, 4, 12).y;
+        press(cx, "w");
+        let after = point_at(&pane, cx, 5, 12).y;
+        assert!(after > before + px(50.), "the long line goes on below: {before:?} to {after:?}");
+        pane.read_with(cx, |pane, cx| pane.save(cx));
+    }
+    let (again, cx) = bench.open(cx);
+    assert!(again.read_with(cx, |pane, _| pane.wrap));
+    click(cx, "pane-wrap");
+    assert!(!again.read_with(cx, |pane, _| pane.wrap));
+}
+
+#[gpui::test]
+fn the_lines_under_the_three_headers_meet(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (_pane, cx) = bench.open(cx);
+    let [files, source, chat] = ["bar-files", "bar-source", "bar-chat"].map(|bar| bounds(cx, bar).bottom());
+    assert_eq!((files, chat), (source, source));
+}
+
+#[gpui::test]
+fn the_newest_message_is_at_the_bottom_and_stays_in_sight(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    let said = |at: usize| skbd_ops::thread::Entry {
+        at: Some(format!("2026-01-01T00:{at:02}:00Z")),
+        from: skbd_ops::thread::From::You,
+        text: format!("message {at}"),
+    };
+    pane.update(cx, |pane, cx| {
+        pane.said = (0..30).map(said).collect();
+        cx.notify();
+    });
+    settle(cx);
+    let (last, before) = (bounds(cx, "pane-said-29"), bounds(cx, "pane-said-28"));
+    let foot = bounds(cx, "pane-say-box").top();
+    assert!(before.bottom() <= last.top() && last.bottom() <= foot && foot - last.bottom() < px(40.));
+    // A new one comes in below, and the chat goes on showing its end.
+    pane.update(cx, |pane, cx| {
+        pane.said.push(said(30));
+        cx.notify();
+    });
+    settle(cx);
+    assert_eq!(bounds(cx, "pane-said-30").bottom(), last.bottom());
 }

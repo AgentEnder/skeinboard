@@ -1,8 +1,8 @@
-//! The review pane: a window on one task's changes, with a file tree, the
+//! The review pane: one task's changes in a tab of the board, with a file tree, the
 //! source and the talk about it side by side.
 
 mod load;
-mod open;
+pub(crate) mod open;
 mod pick;
 #[cfg(all(feature = "pictures", unix))]
 pub mod pictures;
@@ -21,8 +21,8 @@ use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui::component::resizable::{h_resizable, resizable_panel};
 use gpui::component::scroll::ScrollableElement as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, FocusHandle, Focusable, KeyDownEvent, SharedString, Subscription,
-    UniformListScrollHandle, WeakEntity, Window, div, prelude::*, px,
+    AnyElement, App, ClipboardItem, Context, Entity, FocusHandle, Focusable, KeyDownEvent, ListAlignment, ListState,
+    SharedString, Subscription, UniformListScrollHandle, WeakEntity, Window, div, prelude::*, px,
 };
 use serde::{Deserialize, Serialize};
 use skbd_ops::changes::{self, Subject, Version};
@@ -40,7 +40,6 @@ use crate::throb::Face;
 use crate::{BoardView, kit};
 
 use load::{Reading, Want};
-pub use open::Open;
 use source::{Shown, Writing};
 use tree::{Row, What};
 
@@ -63,6 +62,7 @@ struct Saved {
     pushed: Option<bool>,
     here: Stop,
     split: bool,
+    wrap: bool,
     shut: Vec<String>,
     /// What was typed and not sent.
     writing: Vec<source::Kept>,
@@ -78,7 +78,7 @@ pub struct ReviewPane {
     /// The task as the board last read it.
     card: Option<Task>,
     palette: Palette,
-    focus: FocusHandle,
+    pub(crate) focus: FocusHandle,
     subject: Option<String>,
     version: Option<Version>,
     reading: Option<Reading>,
@@ -93,6 +93,8 @@ pub struct ReviewPane {
     forward: Vec<Stop>,
     pages: Vec<Shown>,
     split: bool,
+    /// Long lines go on below instead of off the side.
+    wrap: bool,
     shut: HashSet<String>,
     rows: Vec<Row>,
     tree_scroll: UniformListScrollHandle,
@@ -104,6 +106,9 @@ pub struct ReviewPane {
     /// The box a message to the agent is typed in.
     say: Entity<TextareaState>,
     said: Vec<Entry>,
+    /// The lines of the chat, oldest first, and the list that draws them.
+    talk: Vec<talk::Line>,
+    talk_list: ListState,
     said_at: Option<std::time::Instant>,
     /// Long messages that are shown whole.
     whole: HashSet<String>,
@@ -147,6 +152,8 @@ impl ReviewPane {
         let mut pane = Self {
             board,
             said: load::general(&task, false),
+            talk: Vec::new(),
+            talk_list: ListState::new(0, ListAlignment::Bottom, px(800.)),
             task,
             card: Some(card),
             palette,
@@ -163,6 +170,7 @@ impl ReviewPane {
             forward: Vec::new(),
             pages: Vec::new(),
             split: saved.split,
+            wrap: saved.wrap,
             shut: saved.shut.into_iter().collect(),
             rows: Vec::new(),
             tree_scroll: UniformListScrollHandle::new(),
@@ -203,10 +211,11 @@ impl ReviewPane {
             loop {
                 let Ok(busy) = this.read_with(cx, |pane, _| pane.busy()) else { return };
                 let active = own.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false);
-                let pace = match (busy, active) {
-                    (true, _) => 1500,
-                    (false, true) => 5000,
-                    (false, false) => 20_000,
+                let front = this.read_with(cx, |pane, cx| pane.in_front(cx)).unwrap_or(false);
+                let pace = match (front, busy, active) {
+                    (true, true, _) => 1500,
+                    (true, false, true) => 5000,
+                    _ => 20_000,
                 };
                 cx.background_executor().timer(Duration::from_millis(pace)).await;
                 if this.update(cx, |pane, cx| pane.load(cx)).is_err() {
@@ -215,6 +224,11 @@ impl ReviewPane {
             }
         })
         .detach();
+    }
+
+    #[cfg(not(any(test, feature = "pictures")))]
+    fn in_front(&self, cx: &App) -> bool {
+        self.board.read_with(cx, |view, _| view.tab() == crate::Tab::Pane(self.task.clone())).unwrap_or(false)
     }
 
     /// Whether an agent of the task is in the middle of a turn.
@@ -326,7 +340,7 @@ impl ReviewPane {
     /// Read what was said in the agents' sessions, which can take a while.
     fn hear_said(&mut self, cx: &mut Context<Self>) {
         let soon = self.said_at.is_some_and(|at| at.elapsed() < Duration::from_secs(4));
-        if soon || (cfg!(test) && std::env::var_os("SKBD_CLAUDE_PROJECTS").is_none()) {
+        if cfg!(feature = "pictures") || soon || (cfg!(test) && std::env::var_os("SKBD_CLAUDE_PROJECTS").is_none()) {
             return;
         }
         self.said_at = Some(std::time::Instant::now());
@@ -370,6 +384,7 @@ impl ReviewPane {
             pushed: self.version.map(|version| version == Version::Pushed),
             here,
             split: self.split,
+            wrap: self.wrap,
             shut: self.shut.iter().cloned().collect(),
             writing: self.writing.iter().map(|writing| writing.keep(cx)).collect(),
             say: self.say.read(cx).value().to_string(),
@@ -567,9 +582,11 @@ impl ReviewPane {
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let held = crate::keys::held(&stroke.modifiers);
+        // With shift the brackets change the tab.
+        let steps = held && !stroke.modifiers.shift;
         match stroke.key.as_str() {
-            "[" | "left" if held => return self.step(true, cx),
-            "]" | "right" if held => return self.step(false, cx),
+            "[" | "left" if steps => return self.step(true, cx),
+            "]" | "right" if steps => return self.step(false, cx),
             _ => {}
         }
         if self.typing(window, cx) || held {
@@ -581,6 +598,7 @@ impl ReviewPane {
             "k" => self.turn(-1, cx),
             "n" => self.next_change(true, cx),
             "p" => self.next_change(false, cx),
+            "w" => self.turn_wrap(cx),
             "c" => self.comment_on_picked(false, window, cx),
             "e" => self.comment_on_picked(true, window, cx),
             _ => return,
@@ -602,15 +620,15 @@ impl ReviewPane {
         cx.notify();
     }
 
-    /// A menu command run while this window is in front.
+    /// A menu command run while the pane has the keyboard.
     fn command(&mut self, run: &Run, _: &mut Window, cx: &mut Context<Self>) {
         match run.0 {
             Command::Reload | Command::Scan => {
                 self.refresh(cx);
                 self.load(cx);
             }
-            // These open things in the board's own window.
-            Command::Find | Command::NewTask | Command::Palette | Command::Filters => {}
+            // These are about the cards.
+            Command::Find | Command::Filters => {}
             _ => cx.propagate(),
         }
     }
@@ -667,12 +685,29 @@ impl ReviewPane {
         div()
             .flex_none()
             .px(px(6.))
-            .rounded_full()
+            .rounded(px(4.))
             .border_1()
             .border_color(mix(color, CLEAR, 0.45))
             .text_size(px(10.))
             .text_color(color)
             .child(text.into())
+    }
+
+    /// The bar over a column. All three have one height, so their lines meet.
+    fn column_bar(&self, name: &str) -> gpui::Div {
+        let p = self.palette;
+        let selector = format!("bar-{name}");
+        div()
+            .debug_selector(move || selector)
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(10.))
+            .h(px(36.))
+            .px(px(12.))
+            .border_b_1()
+            .border_color(p.line)
+            .text_size(px(12.))
     }
 
     fn top_bar(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -683,28 +718,10 @@ impl ReviewPane {
             .items_center()
             .gap(px(8.))
             .px(px(12.))
-            .py(px(7.))
+            .h(px(42.))
             .border_b_1()
             .border_color(p.line)
             .bg(p.panel);
-        let dim = |on: bool| if on { p.ink } else { mix(p.ink_faint, CLEAR, 0.5) };
-        let bar = bar
-            .child(
-                self.word("back", "\u{2039}")
-                    .px(px(4.))
-                    .text_size(px(18.))
-                    .text_color(dim(!self.back.is_empty()))
-                    .tooltip(tip(crate::keys::shown("back  \u{2318}[")))
-                    .on_click(cx.listener(|pane, _, _, cx| pane.step(true, cx))),
-            )
-            .child(
-                self.word("forward", "\u{203a}")
-                    .px(px(4.))
-                    .text_size(px(18.))
-                    .text_color(dim(!self.forward.is_empty()))
-                    .tooltip(tip(crate::keys::shown("forward  \u{2318}]")))
-                    .on_click(cx.listener(|pane, _, _, cx| pane.step(false, cx))),
-            );
         let Some(reading) = &self.reading else {
             return bar.child(crate::throb::spinner(p.ink_dim)).into_any_element();
         };
@@ -719,20 +736,37 @@ impl ReviewPane {
         });
         let title = subject.pr.as_ref().and_then(|pr| pr.title.clone());
         let title = title.or_else(|| self.card.as_ref().map(|card| card.title.clone())).unwrap_or_default();
-        let bar = bar.children(names).child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .truncate()
-                .text_size(px(12.))
-                .text_color(p.ink_dim)
-                .child(SharedString::from(title)),
-        );
+        let title = div().truncate().text_size(px(12.)).text_color(p.ink_dim).child(SharedString::from(title));
+        let bar = bar.children(names).child(title.flex_1().min_w(px(0.)));
         bar.children(self.fetching.then(|| crate::throb::spinner(p.ink_faint)))
             .child(self.versions(reading, cx))
             .children(self.how_it_stands(reading, cx))
             .children(self.main_action(subject, cx))
             .into_any_element()
+    }
+
+    /// Back and forward through the files, lines and threads visited.
+    fn steps(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let p = self.palette;
+        let step = |name: &str, label: &'static str, keys: &str, there: bool| {
+            self.word(name, label)
+                .px(px(5.))
+                .text_size(px(18.))
+                .line_height(px(18.))
+                .text_color(if there { p.ink } else { mix(p.ink_faint, CLEAR, 0.5) })
+                .tooltip(tip(crate::keys::shown(keys)))
+        };
+        div()
+            .flex()
+            .flex_none()
+            .child(
+                step("back", "\u{2039}", "back  \u{2318}[", !self.back.is_empty())
+                    .on_click(cx.listener(|pane, _, _, cx| pane.step(true, cx))),
+            )
+            .child(
+                step("forward", "\u{203a}", "forward  \u{2318}]", !self.forward.is_empty())
+                    .on_click(cx.listener(|pane, _, _, cx| pane.step(false, cx))),
+            )
     }
 
     /// The switch between the pushed changes and the local ones.
@@ -794,7 +828,9 @@ impl ReviewPane {
                 .take(12)
                 .map(|commit| format!("{}  {}", commit.sha.get(..8).unwrap_or(&commit.sha), commit.subject)),
         );
-        let level = words.is_empty();
+        if words.is_empty() {
+            return None;
+        }
         let pushes = subject.pr.is_some() && ahead > 0 && subject.takes_a_push();
         Some(
             div()
@@ -808,8 +844,8 @@ impl ReviewPane {
                         .debug_selector(|| "pane-standing".to_string())
                         .font_family(MONO)
                         .text_size(px(11.))
-                        .text_color(if level { p.ink_faint } else { p.mine })
-                        .child(SharedString::from(if level { "up to date".to_string() } else { words.join(" ") }))
+                        .text_color(p.mine)
+                        .child(SharedString::from(words.join(" ")))
                         .tooltip(tip(about.join("\n"))),
                 )
                 .children(
@@ -830,7 +866,7 @@ impl ReviewPane {
             out.push(self.button("ready", "mark ready").on_click(ready).into_any_element());
         }
         let count = self.reading.as_ref().map_or(0, |reading| reading.comments().filter(|c| c.pending()).count());
-        let label = if count == 0 { "post review".to_string() } else { format!("post review {count}") };
+        let label = if count == 0 { "post review".to_string() } else { format!("post review ({count})") };
         let post = cx.listener(|pane, _, window, cx| pane.open_last_look(window, cx));
         let button = if count > 0 || pr.theirs { self.gold("post", label) } else { self.button("post", label) };
         out.push(button.on_click(post).into_any_element());
@@ -855,13 +891,7 @@ impl ReviewPane {
             .flex_col()
             .bg(p.panel)
             .child(
-                div()
-                    .flex_none()
-                    .px(px(12.))
-                    .py(px(8.))
-                    .text_size(px(11.))
-                    .text_color(p.ink_faint)
-                    .child(SharedString::from(heading)),
+                self.column_bar("files").text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(heading)),
             )
             .child(
                 div()
@@ -1028,6 +1058,7 @@ impl Focusable for ReviewPane {
 impl Render for ReviewPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.tend_sheet(window, cx);
+        self.lay_talk(window, cx);
         if std::mem::take(&mut self.left_box) && !self.typing(window, cx) {
             window.focus(&self.focus.clone(), cx);
         }
@@ -1035,7 +1066,7 @@ impl Render for ReviewPane {
         let panes = h_resizable("pane-panes")
             .child(resizable_panel().size(px(260.)).size_range(px(150.)..px(520.)).child(self.tree_view(cx)))
             .child(resizable_panel().child(self.source_view(window, cx)))
-            .child(resizable_panel().size(px(380.)).size_range(px(260.)..px(680.)).child(self.talk_view(window, cx)));
+            .child(resizable_panel().size(px(380.)).size_range(px(260.)..px(680.)).child(self.talk_view(cx)));
         div()
             .debug_selector(|| "review-pane".to_string())
             .key_context("ReviewPane")

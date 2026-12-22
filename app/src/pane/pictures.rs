@@ -11,7 +11,8 @@ use skbd_ops::thread::{Entry, From};
 use skbd_ops::{Ops, Store};
 
 use super::ReviewPane;
-use crate::{cli, theme};
+use crate::BoardView;
+use crate::cli;
 
 const TASK: &str = "t-acme-api-9";
 
@@ -238,26 +239,37 @@ type Step = Box<dyn FnOnce(&mut ReviewPane, &mut Window, &mut Context<ReviewPane
 
 pub fn draw(out: &Path, cx: &mut VisualTestAppContext) {
     fill(&cli::store_dir().join("pane"));
-    let card = cli::board().expect("the board reads").groups.into_values().flatten().find(|task| task.id == TASK);
-    let packs = cli::themes().unwrap_or_default();
-    let palette = packs.iter().find(|pack| pack.id == "nocturne").or(packs.first());
-    let palette = palette.map_or_else(theme::Palette::default, theme::Palette::of);
     let mut made = None;
     let window = cx
         .open_offscreen_window(size(px(1440.), px(900.)), |window, cx| {
-            let board = gpui::WeakEntity::new_invalid();
-            let pane = cx.new(|cx| ReviewPane::new(board, card.expect("the task is there"), palette, None, window, cx));
-            made = Some(pane.clone());
-            cx.new(|cx| gpui::base::Root::new(pane, window, cx))
+            let view = cx.new(BoardView::new);
+            made = Some(view.clone());
+            cx.new(|cx| gpui::base::Root::new(view, window, cx))
         })
         .expect("the window opens");
-    let pane = made.expect("the window was built");
+    let board = made.expect("the window was built");
+    cx.run_until_parked();
+    let pane = cx
+        .update_window(window.into(), |_, window, cx| {
+            board.update(cx, |view, cx| {
+                for task in ["t-acme-api-4", "t-acme-api-2", TASK] {
+                    view.open_pane(task, None, cx);
+                }
+                view.front_pane(window, cx).expect("the task is there")
+            })
+        })
+        .expect("the window is open");
     let steps: Vec<(&str, Step)> = vec![
         (
             "pane",
             Box::new(|pane, _, cx| {
                 pane.open_file("src/limits.rs", None, cx);
-                let at = |minutes: i64| Some((chrono::Utc::now() - chrono::Duration::minutes(minutes)).to_rfc3339());
+                let at = |minutes: i64| {
+                    Some(
+                        (chrono::Utc::now() - chrono::Duration::minutes(minutes))
+                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    )
+                };
                 let from = From::Reply { kind: "claude".into(), title: "Claude".into(), session: None };
                 pane.said = vec![Entry {
                     at: at(30),
@@ -314,6 +326,7 @@ pub fn draw(out: &Path, cx: &mut VisualTestAppContext) {
                 pane.turn_split(cx);
             }),
         ),
+        ("pane-wrap", Box::new(|pane, _, cx| pane.turn_wrap(cx))),
     ];
     for (name, step) in steps {
         cx.update_window(window.into(), |_, window, cx| {

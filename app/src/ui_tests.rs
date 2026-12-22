@@ -953,19 +953,20 @@ fn a_community_pr_can_be_reviewed_and_shows_its_verdict(cx: &mut TestAppContext)
     // Reading it is yours to do, so it waits on the review board and not on the main one.
     assert!(cx.debug_bounds("card-t-o-r-4").is_none());
     view.read_with(cx, |v, _| assert_eq!(v.visible_tasks(crate::model::FOR_YOU).len(), 1));
-    click(cx, "btn-reviews");
+    click(cx, "tab-reviews");
     bounds(cx, "verdict");
 
-    // Its review opens in a window of its own, once however often it is asked for.
-    let windows = |cx: &mut VisualTestContext| cx.update(|_, cx| cx.windows().len());
+    // Its review opens in a tab, once however often it is asked for.
     click(cx, "btn-open-review");
-    assert_eq!(windows(cx), 2);
+    bounds(cx, "review-pane");
+    click(cx, "tab-reviews");
+    assert!(cx.debug_bounds("review-pane").is_none());
     click(cx, "btn-open-review");
-    assert_eq!(windows(cx), 2);
-    let pane = cx.update(|window, cx| cx.windows().into_iter().find(|w| *w != window.window_handle())).unwrap();
-    pane.update(cx, |_, window, _| window.remove_window()).unwrap();
-    cx.run_until_parked();
-    view.read_with(cx, |v, _| assert!(v.panes.is_empty(), "a closed pane is forgotten"));
+    view.read_with(cx, |v, _| assert_eq!(v.pane_tabs(), ["t-o-r-4"]));
+    // Closing it goes back to where it was opened from.
+    click(cx, "shut-t-o-r-4");
+    bounds(cx, "verdict");
+    view.read_with(cx, |v, _| assert!(v.pane_tabs().is_empty()));
 
     // The choice of board is kept, and going to a task goes to the board it is on.
     cx.simulate_keystrokes("p");
@@ -975,6 +976,115 @@ fn a_community_pr_can_be_reviewed_and_shows_its_verdict(cx: &mut TestAppContext)
     view.update(cx, |v, cx| v.jump_to("t-o-r-1", cx));
     cx.run_until_parked();
     bounds(cx, "card-t-o-r-1");
+}
+
+#[gpui::test]
+fn the_header_has_a_tab_for_the_board_the_inbox_and_the_reviews(cx: &mut TestAppContext) {
+    let _store = Fixture::new("tabs");
+    let (view, cx) = open(cx);
+    // Pressing the tab that is open stays on it.
+    for (tab, shows) in [
+        ("tab-inbox", (true, false)),
+        ("tab-inbox", (true, false)),
+        ("tab-reviews", (false, true)),
+        ("tab-reviews", (false, true)),
+        ("tab-inbox", (true, true)),
+        ("tab-board", (false, false)),
+        ("tab-board", (false, false)),
+        ("tab-reviews", (false, true)),
+        ("tab-board", (false, false)),
+    ] {
+        click(cx, tab);
+        let (mark, pressed) = (bounds(cx, "tab-on"), bounds(cx, tab));
+        assert!(mark.left() >= pressed.left() && mark.right() <= pressed.right(), "{tab} is marked");
+        assert_eq!(view.read_with(cx, |v, _| (v.inbox, v.reads)), shows, "{tab}");
+    }
+}
+
+#[gpui::test]
+fn reviews_are_tabs_that_open_beside_the_fixed_ones_and_close(cx: &mut TestAppContext) {
+    let _store = Fixture::new("review-tabs");
+    let (view, cx) = open(cx);
+    let tab = |cx: &mut VisualTestContext| match view.read_with(cx, |v, _| v.tab()) {
+        crate::Tab::Board => "board".to_string(),
+        crate::Tab::Inbox => "inbox".to_string(),
+        crate::Tab::Reviews => "reviews".to_string(),
+        crate::Tab::Pane(id) => id,
+    };
+    click(cx, "tab-inbox");
+    for id in ["t-o-r-1", "t-o-r-2", "t-o-r-4"] {
+        view.update(cx, |v, cx| v.open_pane(id, None, cx));
+        cx.run_until_parked();
+        assert_eq!(tab(cx), id);
+        bounds(cx, "review-pane");
+    }
+    // The pane has the keyboard, so a key of the board does nothing there.
+    press(cx, "n");
+    view.read_with(cx, |v, _| assert!(v.creating.is_none()));
+    // What opens over it takes the keyboard, and gives it back.
+    press(cx, "cmd-k");
+    view.read_with(cx, |v, _| assert!(v.spotlight.is_some()));
+    cx.simulate_input("j");
+    press(cx, "escape");
+    view.read_with(cx, |v, _| assert!(v.spotlight.is_none()));
+    let held = view.update_in(cx, |v, window, cx| {
+        let pane = v.front_pane(window, cx).unwrap();
+        gpui::Focusable::focus_handle(pane.read(cx), cx).is_focused(window)
+    });
+    assert!(held, "the pane has the keyboard again");
+
+    press(cx, "cmd-1");
+    assert_eq!(tab(cx), "board");
+    press(cx, "cmd-5");
+    assert_eq!(tab(cx), "t-o-r-2");
+    press(cx, "cmd-}");
+    assert_eq!(tab(cx), "t-o-r-4");
+    press(cx, "cmd-}");
+    assert_eq!(tab(cx), "board");
+    press(cx, "cmd-{");
+    assert_eq!(tab(cx), "t-o-r-4");
+
+    // Closing the one in front shows the one beside it, and another stays as it is.
+    click(cx, "shut-t-o-r-4");
+    assert_eq!(tab(cx), "t-o-r-2");
+    click(cx, "shut-t-o-r-1");
+    assert_eq!(tab(cx), "t-o-r-2");
+    // The tabs come back with the board.
+    let kept = view.read_with(cx, |v, _| v.settings.get("panes").map(str::to_string));
+    assert_eq!(kept.as_deref(), Some("t-o-r-2"));
+    assert!(view.update(cx, |v, cx| v.close_front(cx)));
+    assert_eq!(tab(cx), "board");
+    assert!(!view.update(cx, |v, cx| v.close_front(cx)), "with no review in front it is the window that closes");
+}
+
+#[gpui::test]
+fn many_tabs_leave_the_header_its_buttons_in_the_narrowest_window(cx: &mut TestAppContext) {
+    let _store = Fixture::new("narrow-tabs");
+    let (view, cx) = open(cx);
+    for id in ["t-o-r-1", "t-o-r-2", "t-o-r-4"] {
+        view.update(cx, |v, cx| v.open_pane(id, None, cx));
+    }
+    view.update(cx, |v, cx| {
+        v.newer_build = true;
+        cx.notify();
+    });
+    for tab in ["tab-board", "tab-t-o-r-4"] {
+        click(cx, tab);
+        cx.simulate_resize(gpui::size(px(1190.), px(560.)));
+        cx.run_until_parked();
+        let (fixed, opened, marks) = (bounds(cx, "tab-reviews"), bounds(cx, "review-tabs"), bounds(cx, "marks"));
+        assert!(fixed.right() <= opened.left() && opened.right() <= marks.left(), "{fixed:?} {opened:?} {marks:?}");
+        assert!(opened.size.width >= px(250.), "two of them are in sight");
+        assert!(
+            bounds(cx, "relaunch").right() <= marks.right() + px(1.),
+            "the marks are whole on {tab}: {marks:?} {:?}",
+            bounds(cx, "relaunch")
+        );
+        assert!(bounds(cx, "btn-help").right() <= px(1190.));
+        cx.simulate_resize(gpui::size(px(1900.), px(560.)));
+        cx.run_until_parked();
+        bounds(cx, "btn-review-pr");
+    }
 }
 
 #[gpui::test]
@@ -1001,7 +1111,7 @@ fn your_draft_is_on_both_boards_and_its_comments_are_lines_in_the_inbox(cx: &mut
     .unwrap();
     let (view, cx) = open(cx);
     bounds(cx, "card-t-o-r-4");
-    click(cx, "btn-reviews");
+    click(cx, "tab-reviews");
     bounds(cx, "card-t-o-r-4");
     let counted = view.read_with(cx, |v, _| v.inbox_count());
     view.update(cx, |v, cx| {
@@ -2776,7 +2886,7 @@ fn a_draft_of_the_task_that_is_open_shows_beside_it(cx: &mut TestAppContext) {
     view.read_with(cx, |v, _| assert!(v.reading.is_none()));
 
     // With the inbox open it is the task's thread that has the left half.
-    click(cx, "inbox");
+    click(cx, "tab-inbox");
     view.update(cx, |v, cx| {
         v.reading = None;
         v.inbox_at = None;

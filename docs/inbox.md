@@ -2,7 +2,7 @@
 
 The inbox shows every task as a thread of messages, in place of the columns. Open it to read what your agents said and to answer them.
 
-Press `i`, the **✉ inbox** button in the header, or **View > Show Inbox**. The same key takes you back to the board. The button counts the threads that want a look.
+Press `i`, the **inbox** tab in the header, or **View > Show Inbox**. The same key takes you back to the board. The tab counts the threads that want a look.
 
 ![The inbox, with the list of tasks on the left and an agent's note in the open thread](../docs-site/public/pictures/inbox.jpg)
 
@@ -17,7 +17,7 @@ What waits on you comes first.
 5. A task in **your move** marked **reminder**. A draft PR with green CI is one, because nothing is stuck until you mark it ready.
 6. Everything else, with **ready to merge** first, then **in motion** and **in review**.
 
-The count on the button covers the first four. A comment's thread in the [review pane](./review-pane.md) counts only when the agent needs an answer there. Any other reply in one gives the task a dot. Within each group the newest comes first. Done tasks are listed last, and only while the done drawer is open.
+The count on the tab covers the first four. A comment's thread in the [review pane](./review-pane.md) counts only when the agent needs an answer there. Any other reply in one gives the task a dot. Within each group the newest comes first. Done tasks are listed last, and only while the done drawer is open.
 
 The search box and the [filters](./board.md#filters) work here as they do on the board. A spinner on a row means the task's agent is at work.
 

@@ -74,7 +74,7 @@ A card whose PR is stacked on another card's PR is indented beneath it. Its `↓
 
 ## The review board
 
-The board has a second set of columns for PRs under review. Press `p` or the **▤ reviews** button to go there and back. Somebody else's PR is only there while its review is yours to do. [Reviews](./reviews.md#the-review-board) describes its columns.
+The board has a second set of columns for PRs under review. Press the **reviews** tab to go there, or `p` to go there and back. Somebody else's PR is only there while its review is yours to do. [Reviews](./reviews.md#the-review-board) describes its columns.
 
 ## Filters
 
@@ -279,50 +279,51 @@ Press `?` for this list in the app.
 
 These guides write shortcuts as a Mac has them. On Linux and Windows, hold `ctrl` where a guide says `cmd`. Inside a terminal, hold `ctrl` and `shift`, because plain `ctrl` belongs to the program running there. `ctrl-shift-c` copies and `ctrl-c` interrupts, for example.
 
-| Key        | Does                                                  |
-| ---------- | ----------------------------------------------------- |
-| `j` `k`    | move down and up the column. The arrow keys also work |
-| `h` `l`    | move between columns                                  |
-| `1` to `6` | jump to a column                                      |
-| `enter`    | open the PR, or the issue when there is none          |
-| `w`        | work it                                               |
-| `b`        | rebase                                                |
-| `f`        | focus agent                                           |
-| `cmd-j`    | go to the agent that most needs you                   |
-| `cmd-k`    | open the command palette                              |
-| `c`        | copy the task id                                      |
-| `x`        | [choose the card](#act-on-several-cards), or let go   |
-| `/`        | search                                                |
-| `F`        | open the filter menu                                  |
-| `a`        | show only tasks with a PR of yours                    |
-| `g`        | [sweep](./scan.md) now                                |
-| `r`        | reload from disk                                      |
-| `d`        | show done tasks                                       |
-| `t`        | switch to another theme                               |
-| `m`        | sound and music on or off                             |
-| `i`        | open the [inbox](./inbox.md), or go back              |
-| `p`        | open the review board, or go back                     |
-| `v`        | backdrop on or off                                    |
-| `o`        | change the order                                      |
-| `s`        | draft a Slack message asking for review of your PRs   |
-| `R`        | review a pull request from its link                   |
-| `n`        | start a new task                                      |
-| `?`        | show the keys                                         |
-| `esc`      | close whatever is open                                |
+| Key                | Does                                                  |
+| ------------------ | ----------------------------------------------------- |
+| `j` `k`            | move down and up the column. The arrow keys also work |
+| `h` `l`            | move between columns                                  |
+| `1` to `6`         | jump to a column                                      |
+| `enter`            | open the PR, or the issue when there is none          |
+| `w`                | work it                                               |
+| `b`                | rebase                                                |
+| `f`                | focus agent                                           |
+| `cmd-j`            | go to the agent that most needs you                   |
+| `cmd-k`            | open the command palette                              |
+| `c`                | copy the task id                                      |
+| `x`                | [choose the card](#act-on-several-cards), or let go   |
+| `/`                | search                                                |
+| `F`                | open the filter menu                                  |
+| `a`                | show only tasks with a PR of yours                    |
+| `g`                | [sweep](./scan.md) now                                |
+| `r`                | reload from disk                                      |
+| `d`                | show done tasks                                       |
+| `t`                | switch to another theme                               |
+| `m`                | sound and music on or off                             |
+| `i`                | open the [inbox](./inbox.md), or go back              |
+| `p`                | open the review board, or go back                     |
+| `cmd-1` to `cmd-9` | go to a [tab of the header](#the-header) by its place |
+| `v`                | backdrop on or off                                    |
+| `o`                | change the order                                      |
+| `s`                | draft a Slack message asking for review of your PRs   |
+| `R`                | review a pull request from its link                   |
+| `n`                | start a new task                                      |
+| `?`                | show the keys                                         |
+| `esc`              | close whatever is open                                |
 
 The menus have keys of their own. macOS shows the menus in its menu bar, and on Linux and Windows they are along the top of the window.
 
-| Key           | Does               |
-| ------------- | ------------------ |
-| `cmd-,`       | open the settings  |
-| `cmd-n`       | start a new task   |
-| `cmd-f`       | search             |
-| `cmd-r`       | reload             |
-| `shift-cmd-r` | sweep              |
-| `cmd-w`       | close the window   |
-| `cmd-q`       | quit               |
-| `cmd-m`       | minimize, on macOS |
-| `cmd-h`       | hide, on macOS     |
+| Key           | Does                                          |
+| ------------- | --------------------------------------------- |
+| `cmd-,`       | open the settings                             |
+| `cmd-n`       | start a new task                              |
+| `cmd-f`       | search                                        |
+| `cmd-r`       | reload                                        |
+| `shift-cmd-r` | sweep                                         |
+| `cmd-w`       | close the review in front, or else the window |
+| `cmd-q`       | quit                                          |
+| `cmd-m`       | minimize, on macOS                            |
+| `cmd-h`       | hide, on macOS                                |
 
 ### The command palette
 
@@ -355,7 +356,9 @@ A terminal whose program ended keeps its last screen until you press the **✕**
 
 ## The header
 
-The header holds the **✉ inbox** and **▤ reviews** buttons, **+ new task**, **review PRs**, the search box, the filter and order buttons, **scan** and **?**. Hover **scan** to see when the last sweep ran.
+The header starts with tabs for the **board**, the **inbox** and the **reviews**, and one more for each [open review](./review-pane.md). `cmd-1` to `cmd-9` go to a tab by its place, and `shift-cmd-[` and `shift-cmd-]` go to the one beside it.
+
+After the tabs come **+ new task**, **review PRs**, the search box, the filter and order buttons, **scan** and **?**. The search box, the filter and the order are for cards, so they are away while a review is in front. In a narrow window some buttons are left out to make room for the tabs. Their keys and menu items still work. Hover **scan** to see when the last sweep ran.
 
 Other marks appear only when they apply.
 

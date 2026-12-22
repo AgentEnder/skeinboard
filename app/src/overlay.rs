@@ -72,7 +72,7 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
     move |window, cx| gpui::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
 }
 
-pub const KEYS: [(&str, &str); 30] = [
+pub const KEYS: [(&str, &str); 31] = [
     ("j k", "move down / up the column"),
     ("h l", "move between columns"),
     ("1 \u{2013} 6", "jump to a column"),
@@ -95,6 +95,7 @@ pub const KEYS: [(&str, &str); 30] = [
     ("m", "mute / unmute"),
     ("i", "inbox / board"),
     ("p", "review board / board"),
+    ("\u{2318}1-9", "go to a tab"),
     ("v", "backdrop on / off"),
     ("o", "change sort order"),
     ("s", "ask for review on Slack"),

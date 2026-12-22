@@ -321,6 +321,11 @@ impl ReviewPane {
         }
     }
 
+    pub(super) fn turn_wrap(&mut self, cx: &mut Context<Self>) {
+        self.wrap = !self.wrap;
+        cx.notify();
+    }
+
     pub(super) fn turn_split(&mut self, cx: &mut Context<Self>) {
         self.split = !self.split;
         let mode = if self.split { DiffMode::Split } else { DiffMode::Unified };
@@ -443,8 +448,8 @@ impl ReviewPane {
         let id = self.given;
         let hint = match (&kept.kind, &kept.code) {
             (Kind::Reply(_), _) => "reply",
-            (Kind::Review(_), _) => "what the pull request is told",
-            (Kind::On(_), Some(_)) => "why, if it needs saying",
+            (Kind::Review(_), _) => "text to post",
+            (Kind::On(_), Some(_)) => "reason (optional)",
             (Kind::On(_), None) => "comment",
         };
         let mut heard = Vec::new();
@@ -458,7 +463,7 @@ impl ReviewPane {
             }));
             state
         };
-        let code = kept.code.map(|code| area(code, "the lines as they should be", cx));
+        let code = kept.code.map(|code| area(code, "replacement code", cx));
         let words = area(kept.words, hint, cx);
         if focus {
             let first = code.as_ref().unwrap_or(&words).read(cx).focus_handle(cx);
@@ -587,8 +592,6 @@ impl ReviewPane {
                 .border_1()
                 .border_color(p.line)
                 .bg(p.bg)
-                .px(px(8.))
-                .py(px(5.))
                 .child(Textarea::new(state).appearance(false).text_size(px(13.)))
         };
         let agents = self.live_agents();
@@ -838,17 +841,9 @@ impl ReviewPane {
         let changed = self.reading.as_ref().and_then(|reading| reading.file(path));
         let on = path.to_string();
         let renamed = changed.and_then(|file| file.old_path.clone()).map(|old| format!("{old} \u{2192} "));
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(10.))
-            .px(px(12.))
-            .py(px(6.))
-            .border_b_1()
-            .border_color(p.line)
+        self.column_bar("source")
             .font_family(MONO)
-            .text_size(px(12.))
+            .child(self.steps(cx))
             .child(
                 div()
                     .debug_selector(|| "pane-path".to_string())
@@ -869,6 +864,12 @@ impl ReviewPane {
             .child(
                 self.word("comment-file", "comment")
                     .on_click(cx.listener(move |pane, _, window, cx| pane.comment_on(&on, false, window, cx))),
+            )
+            .child(
+                self.word("wrap", "wrap")
+                    .when(self.wrap, |word| word.text_color(p.accent_lt))
+                    .tooltip(super::tip("wrap long lines  w"))
+                    .on_click(cx.listener(|pane, _, _, cx| pane.turn_wrap(cx))),
             )
             .child(
                 self.word("split", if self.split { "unified" } else { "split" })
@@ -1011,6 +1012,7 @@ impl ReviewPane {
         let (hovers, clicks, adds) = (pane.clone(), pane.clone(), pane.clone());
         Diff::new(state)
             .header_visible(false)
+            .soft_wrap(self.wrap)
             .hover_highlight(DiffHoverHighlight::LineNumber)
             .annotations(notes)
             .render_annotation(move |note, window, cx| {

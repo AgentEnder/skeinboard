@@ -74,6 +74,16 @@ use state::{Filters, Sort};
 use theme::{BLACK, CLEAR, Pack, Palette, WHITE, alpha, mix};
 use throb::Face;
 
+/// What fills the window under the header.
+#[derive(Clone, PartialEq)]
+pub(crate) enum Tab {
+    Board,
+    Inbox,
+    Reviews,
+    /// The review pane of a task.
+    Pane(String),
+}
+
 struct BoardView {
     board: Board,
     palette: Palette,
@@ -329,8 +339,16 @@ struct BoardView {
     sent_on: HashMap<String, std::time::Instant>,
     /// The window the board is in.
     own_window: Option<gpui::AnyWindowHandle>,
-    /// The review windows that are open, by task.
-    panes: HashMap<String, pane::Open>,
+    /// The review tabs, in the order they were opened.
+    panes: Vec<pane::open::Open>,
+    /// The task whose review is in front.
+    pane_at: Option<String>,
+    /// The view the first review was opened from.
+    came_from: Tab,
+    /// Keeps the tab in front in sight when there are more than fit.
+    pane_scroll: gpui::ScrollHandle,
+    /// The review pane in front has the keyboard.
+    pane_held: bool,
 }
 
 /// The program's file. It is found once, at the start, because Linux stops
@@ -387,6 +405,7 @@ impl BoardView {
         let drawer = settings.is("done", "open");
         let inbox = settings.is("view", "inbox");
         let inbox_seen = settings.get("inboxSeen").map(inbox::seen_from);
+        let panes = pane::open::kept(settings.get("panes"));
         let mut view = Self {
             board: Board::default(),
             palette: Palette::default(),
@@ -531,7 +550,11 @@ impl BoardView {
             reads,
             sent_on: HashMap::new(),
             own_window: None,
-            panes: HashMap::new(),
+            panes,
+            pane_at: None,
+            came_from: Tab::Board,
+            pane_scroll: gpui::ScrollHandle::new(),
+            pane_held: false,
             error: None,
         };
         if let Some(pack) = pack {
@@ -1761,6 +1784,7 @@ impl BoardView {
             .find_map(|lane| self.visible_tasks(lane).iter().position(|t| t.id == id).map(|at| (lane, at)));
         let Some((lane, at)) = found else { return false };
         self.reads = READING.contains(&lane);
+        self.pane_at = None;
         self.lane = lane;
         self.selected = Some(id.to_string());
         self.lists[lane].scroll_to_reveal_item(at);
@@ -1774,15 +1798,10 @@ impl BoardView {
 
     /// Go between the main board and the review board.
     pub(crate) fn toggle_reads(&mut self, cx: &mut Context<Self>) {
-        self.close_overlays();
-        self.show_reads(!self.reads || self.inbox);
-        self.audio.play("lane");
-        cx.notify();
+        self.turn_to(if self.tab() == Tab::Reviews { Tab::Board } else { Tab::Reviews }, cx);
     }
 
     fn show_reads(&mut self, on: bool) {
-        self.inbox = false;
-        self.inbox_typing = false;
         self.reads = on;
         self.settings.set("view", Some(if on { "review" } else { "board" }));
         let lane = if on {
@@ -1793,21 +1812,124 @@ impl BoardView {
         self.go_lane(lane);
     }
 
-    /// Shown in the header: opens the review board, and says how many tasks wait to be read.
-    fn reads_button(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let p = self.palette;
-        let here = self.reads && !self.inbox;
-        let count = self.visible.get(model::FOR_YOU).map_or(0, Vec::len);
-        let label = match (here, count) {
-            (true, _) => "\u{25a6} board".to_string(),
-            (false, 0) => "\u{25a4} reviews".to_string(),
-            (false, n) => format!("\u{25a4} reviews {n}"),
+    pub(crate) fn tab(&self) -> Tab {
+        match (&self.pane_at, self.inbox, self.reads) {
+            (Some(id), ..) => Tab::Pane(id.clone()),
+            (_, true, _) => Tab::Inbox,
+            (_, _, true) => Tab::Reviews,
+            _ => Tab::Board,
+        }
+    }
+
+    pub(crate) fn turn_to(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        let here = self.tab();
+        if tab == here {
+            return;
+        }
+        self.close_overlays();
+        self.inbox_typing = false;
+        self.inbox = false;
+        self.pane_at = None;
+        match tab {
+            Tab::Board => self.show_reads(false),
+            Tab::Reviews => self.show_reads(true),
+            Tab::Inbox => self.show_inbox(cx),
+            Tab::Pane(id) => {
+                if !matches!(here, Tab::Pane(_)) {
+                    self.came_from = here;
+                }
+                self.freshen_pane(&id, cx);
+                if let Some(at) = self.pane_tabs().iter().position(|tab| *tab == id) {
+                    self.pane_scroll.scroll_to_item(at);
+                }
+                self.pane_at = Some(id);
+            }
+        }
+        self.watch_doing(cx);
+        self.audio.play("lane");
+        cx.notify();
+    }
+
+    /// Go to a tab by its place, or to one beside this.
+    fn step_tab(&mut self, to: detail::TabKey, cx: &mut Context<Self>) {
+        let panes = self.pane_tabs().into_iter().map(Tab::Pane);
+        let mut tabs: Vec<Tab> = [Tab::Board, Tab::Inbox, Tab::Reviews].into_iter().chain(panes).collect();
+        let at = tabs.iter().position(|tab| *tab == self.tab()).unwrap_or_default();
+        let to = match to {
+            detail::TabKey::At(at) => at,
+            detail::TabKey::Step(by) => (at as i32 + by).rem_euclid(tabs.len() as i32) as usize,
         };
-        self.button("reviews", label)
-            .tooltip(overlay::tip(if here { "main board (p)" } else { "review board (p)" }))
-            .when(count > 0 && !here, |b| b.text_color(p.review).border_color(mix(p.review, CLEAR, 0.4)))
-            .on_click(cx.listener(|view, _, _, cx| view.toggle_reads(cx)))
-            .into_any_element()
+        if to < tabs.len() {
+            self.turn_to(tabs.swap_remove(to), cx);
+        }
+    }
+
+    /// Whether something is open over the view in front, and has the keyboard.
+    fn covered(&self) -> bool {
+        self.detail.is_some()
+            || self.popup.is_some()
+            || self.filter_menu
+            || self.picking
+            || self.mixing
+            || self.help
+            || !self.sheets.is_empty()
+            || self.reading_now().is_some()
+    }
+
+    /// The line under the tab in front.
+    pub(crate) fn tab_mark(&self, on: bool) -> Option<gpui::Div> {
+        on.then(|| {
+            let mark = div().debug_selector(|| "tab-on".to_string()).absolute().bottom_0();
+            mark.left(px(8.)).right(px(8.)).h(px(2.)).bg(self.palette.accent)
+        })
+    }
+
+    /// The board, the inbox and the review board, each with how much waits in it
+    /// for you, and then the reviews that are open.
+    fn tabs(&self, cx: &mut Context<Self>) -> [gpui::AnyElement; 2] {
+        let p = self.palette;
+        let reviews = self.visible.get(model::FOR_YOU).map_or(0, Vec::len);
+        let tabs = [
+            (Tab::Board, "board", 0, p.mine, "main board"),
+            (Tab::Inbox, "inbox", self.inbox_count(), p.mine, "inbox  i"),
+            (Tab::Reviews, "reviews", reviews, p.review, "review board  p"),
+        ];
+        let panes: Vec<_> = self.pane_tabs().iter().map(|id| self.pane_tab(id, &p, cx)).collect();
+        let tabs = tabs.map(|(tab, name, count, color, about)| {
+            let on = self.tab() == tab;
+            kit::button(name)
+                .debug_selector(move || format!("tab-{name}"))
+                .relative()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(6.))
+                .h_full()
+                .px(px(12.))
+                .font_family(MONO)
+                .text_size(px(12.))
+                .text_color(if on { p.ink } else { p.ink_dim })
+                .cursor_pointer()
+                .hover(|tab| tab.text_color(p.ink))
+                .tooltip(overlay::tip(about))
+                .child(name)
+                .children((count > 0).then(|| div().text_color(color).child(SharedString::from(count.to_string()))))
+                .children(self.tab_mark(on))
+                .on_click(cx.listener(move |view, _, _, cx| view.turn_to(tab.clone(), cx)))
+        });
+        let fixed = div().flex().flex_none().h_full().children(tabs);
+        let opened = div()
+            .id("review-tabs")
+            .debug_selector(|| "review-tabs".to_string())
+            .flex()
+            .flex_shrink(YIELDS)
+            // Two tabs stay in sight, and the rest are scrolled to.
+            .min_w(px(self.pane_tabs().len().min(2) as f32 * 125.))
+            .h_full()
+            .overflow_x_scroll()
+            .track_scroll(&self.pane_scroll)
+            .children(panes);
+        [fixed.into_any_element(), opened.into_any_element()]
     }
 
     fn refetch(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -1986,10 +2108,8 @@ impl BoardView {
         if crate::keys::held(&mods) && stroke.key == "c" && self.copy_selection(window, cx) {
             return;
         }
-        if self.detail.is_some()
-            && let Some(to) = detail::TabKey::of(stroke)
-        {
-            return self.go_tab(to, cx);
+        if let Some(to) = detail::TabKey::of(stroke) {
+            return if self.detail.is_some() { self.go_tab(to, cx) } else { self.step_tab(to, cx) };
         }
         // Any other key closes the details. All but escape then act on the
         // task, so a click followed by `w` still works it.
@@ -2029,6 +2149,10 @@ impl BoardView {
                 self.mixing = false;
                 cx.notify();
             }
+            return;
+        }
+        // The rest act on the cards, and a review pane has had its own keys by now.
+        if self.pane_at.is_some() {
             return;
         }
         if self.inbox && self.inbox_key(stroke.key.as_str(), cx) {
@@ -2199,9 +2323,43 @@ impl BoardView {
         face.on(button, p.accent_lt)
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    ///
+    /// The tabs keep their place in a narrow window. The buttons that a key and a menu also
+    /// reach are left out first, and then the marks are cut short.
+    fn header(&self, wide: gpui::Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &self.palette;
         let showing = self.showing();
+        // They find and order cards, and a review has none.
+        let finds = self.pane_at.is_none();
+        // Each mark with about the room it takes.
+        let marks = [
+            (self.blocked_button(cx).map(IntoElement::into_any_element), 115.),
+            (self.asks_button(cx).map(IntoElement::into_any_element), 115.),
+            (self.drafts_button(cx).map(IntoElement::into_any_element), 145.),
+            (self.notices_button(cx).map(IntoElement::into_any_element), 190.),
+            (self.relaunch_button(cx).map(IntoElement::into_any_element), 105.),
+            (self.rebase_button(cx).map(IntoElement::into_any_element), 90.),
+        ];
+        // The logo, the fixed tabs, the scan and what follows it, and the search box and filter.
+        let mut room = f32::from(wide) - 610. - if finds { 210. } else { 0. };
+        room -= self.pane_tabs().len().min(2) as f32 * 130.;
+        room -= marks.iter().filter(|(mark, _)| mark.is_some()).map(|(_, wide)| wide).sum::<f32>();
+        let mut fits = |wide: f32| {
+            let fits = room >= wide;
+            room -= if fits { wide } else { 0. };
+            fits
+        };
+        let (new_task, sort) = (fits(110.), finds && fits(120.));
+        let (review_pr, ask) = (fits(115.), fits(155.));
+        let marks = div()
+            .debug_selector(|| "marks".to_string())
+            .flex()
+            .min_w(px(0.))
+            .items_center()
+            .gap(px(9.))
+            .h_full()
+            .overflow_hidden()
+            .children(marks.into_iter().filter_map(|(mark, _)| mark));
         // While typed in, the filter is a text box with a cursor. Otherwise it is its text.
         let filter_line = self.filtering.then(|| div().flex().children(self.filter_draft.lines("filter")));
         let filter_text: SharedString =
@@ -2231,32 +2389,28 @@ impl BoardView {
                     .children(self.icon("logo", 18.))
                     .child(card::lettering("skeinboard", 15., p)),
             )
+            .children(self.tabs(cx))
             .child(grip().flex_1().h_full())
-            .child(self.inbox_button(cx))
-            .child(self.reads_button(cx))
-            .children(self.blocked_button(cx))
-            .children(self.asks_button(cx))
-            .children(self.drafts_button(cx))
-            .children(self.notices_button(cx))
-            .children(self.relaunch_button(cx))
-            .children(self.rebase_button(cx))
-            .children(self.review_button(cx))
-            .child(
+            .child(marks)
+            .children(ask.then(|| self.review_button(cx)).flatten())
+            .children(new_task.then(|| {
                 self.button("new-task", "+ new task")
                     .tooltip(overlay::tip("new task (n)"))
-                    .on_click(cx.listener(|view, _, _, cx| view.open_new_task(cx))),
-            )
-            .child(
+                    .on_click(cx.listener(|view, _, _, cx| view.open_new_task(cx)))
+            }))
+            .children(review_pr.then(|| {
                 self.button("review-pr", "review PRs")
                     .tooltip(overlay::tip("review PRs (R)"))
-                    .on_click(cx.listener(|view, _, _, cx| view.open_review(cx))),
-            )
+                    .on_click(cx.listener(|view, _, _, cx| view.open_review(cx)))
+            }))
             .children(self.error.clone().map(|e| div().text_size(px(11.)).font_family(MONO).text_color(p.bad).child(e)))
-            .child(
+            .children(finds.then(|| {
                 div()
                     .id("filter")
                     .debug_selector(|| "filter".to_string())
                     .w(px(200.))
+                    .min_w(px(100.))
+                    .flex_shrink(YIELDS)
                     .px(px(10.))
                     .py(px(6.))
                     .rounded(px(7.))
@@ -2273,15 +2427,17 @@ impl BoardView {
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.filtering = true;
                         cx.notify();
-                    })),
-            )
-            .child(self.filter_button(cx))
-            .child(self.button("sort", self.filters.sort.label()).tooltip(overlay::tip("sort order (o)")).on_click(
-                cx.listener(|view, _, _, cx| {
-                    view.next_sort();
-                    cx.notify();
-                }),
-            ))
+                    }))
+            }))
+            .children(finds.then(|| self.filter_button(cx)))
+            .children(sort.then(|| {
+                self.button("sort", self.filters.sort.label()).tooltip(overlay::tip("sort order (o)")).on_click(
+                    cx.listener(|view, _, _, cx| {
+                        view.next_sort();
+                        cx.notify();
+                    }),
+                )
+            }))
             .children(self.scan_trouble())
             .child(
                 self.gold_as(Face::busy_if(self.scanning), "scan", "scan")
@@ -3235,6 +3391,9 @@ impl Render for BoardView {
         self.tend_sheets(window.viewport_size(), window, cx);
         self.tend_sliders(cx);
         self.tend_fields(window, cx);
+        let pane = self.front_pane(window, cx);
+        let held = pane.is_some() && !self.covered();
+        self.refocus |= std::mem::replace(&mut self.pane_held, held) != held;
         if std::mem::take(&mut self.refocus) {
             let on_terminal = self.tab_terminal(cx).is_some()
                 && self.answering.is_none()
@@ -3244,6 +3403,8 @@ impl Render for BoardView {
                 self.sheet_focus.clone()
             } else if on_terminal {
                 self.surface.read(cx).focus.clone()
+            } else if let Some(pane) = pane.as_ref().filter(|_| held) {
+                pane.read(cx).focus.clone()
             } else {
                 self.focus.clone()
             };
@@ -3254,13 +3415,16 @@ impl Render for BoardView {
         self.area = board_area(window, strip.is_some());
         let lanes = self.columns();
         let columns: Vec<_> = lanes.into_iter().map(|lane| self.column(lane).into_any_element()).collect();
-        let main = if self.inbox {
+        let reviewing = pane.is_some();
+        let main = if let Some(pane) = pane {
+            div().flex_1().min_h(px(0.)).child(pane).into_any_element()
+        } else if self.inbox {
             self.inbox_view(cx)
         } else {
             div().flex().flex_1().min_h(px(0.)).gap(px(10.)).p(px(10.)).children(columns).into_any_element()
         };
         let behind = self.behind();
-        let header = self.header(cx).into_any_element();
+        let header = self.header(window.viewport_size().width, cx).into_any_element();
         let perf = std::env::var_os("SKBD_PERF").is_some();
         let built = started.elapsed();
         let board = div()
@@ -3273,8 +3437,8 @@ impl Render for BoardView {
             .child(header)
             .children(self.broken_banner())
             .child(main)
-            .children(self.chosen_bar(cx))
-            .child(self.footer(cx))
+            .children(if reviewing { None } else { self.chosen_bar(cx) })
+            .when(!reviewing, |board| board.child(self.footer(cx)))
             .children(self.detail_layer(None, cx))
             .children(self.prose_layer(None, cx))
             .children(self.popup_layer())
@@ -3312,6 +3476,9 @@ impl Render for BoardView {
             .into_any_element()
     }
 }
+
+/// How readily the search box and the review tabs give up spare width, against the header's marks.
+const YIELDS: f32 = 50.;
 
 /// How far the kit's frame reaches past the board's edges, for its shadow, where the desktop draws no frame.
 const FRAME: gpui::Pixels = px(20.);
