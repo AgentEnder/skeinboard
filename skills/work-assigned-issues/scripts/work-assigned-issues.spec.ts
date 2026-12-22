@@ -1,6 +1,5 @@
 /**
- * Unit tests for the parts with real logic: the hard filters, the body
- * sanitizer, and queue selection.
+ * Unit tests for the hard filters, the body sanitizer and queue selection.
  * Run: npx tsx ~/.claude/skills/work-assigned-issues/scripts/work-assigned-issues.spec.ts
  */
 import {
@@ -107,12 +106,12 @@ function main() {
   check(
     'blocked: names the blocker',
     hardReject(issue({ labels: labels('blocked: repro needed') })),
-    'blocked: repro needed — waiting on someone else'
+    'blocked: repro needed, waiting on someone else'
   );
   check(
     'stale is left to the bot',
     hardReject(issue({ labels: labels('stale') })),
-    'stale — the bot countdown owns it'
+    'stale, and the bot countdown owns it'
   );
   check(
     'a wholly foreign scope is rejected',
@@ -260,7 +259,7 @@ function main() {
     'working'
   );
   check(
-    'the old flat shape is not where it lives',
+    'a status outside result.agent is unknown',
     statusOfAgentGet({ result: { state: 'working' } }),
     'unknown'
   );

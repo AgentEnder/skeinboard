@@ -1,9 +1,9 @@
 /**
- * select — the deterministic half of candidate selection.
+ * select is the part of candidate selection that needs no judgment.
  *
- * One GraphQL call for every open issue assigned to the viewer, then the filters
- * that need no judgment. Emits a compact candidate file for the scoring pass;
- * it deliberately does NOT decide tractability, because no label encodes that.
+ * It reads every open issue assigned to the viewer, applies the fixed filters
+ * and writes a compact candidate file for the scoring pass. It does not decide
+ * whether an agent can fix an issue, because no label says that.
  */
 
 import { execFile } from 'node:child_process';
@@ -15,7 +15,7 @@ const REPO_OWNER = process.env.ISSUE_REPO_OWNER ?? 'nrwl';
 const REPO_NAME = process.env.ISSUE_REPO_NAME ?? 'nx';
 const ASSIGNEE = process.env.ISSUE_ASSIGNEE ?? '@me';
 
-/** Enough of the report to judge the bug, bounded so scoring 60+ stays affordable. */
+/** Enough of the report to judge the bug, bounded so one agent can score the whole queue. */
 const BODY_BUDGET = int(process.env.BODY_BUDGET, 1200);
 
 export interface RawIssue {
@@ -118,8 +118,8 @@ export function hardReject(i: RawIssue): string | null {
     return `PR #${openPrs[0].number} is already open`;
   }
   const blocked = labels.find((l) => l.startsWith('blocked:'));
-  if (blocked) return `${blocked} — waiting on someone else`;
-  if (labels.includes('stale')) return 'stale — the bot countdown owns it';
+  if (blocked) return `${blocked}, waiting on someone else`;
+  if (labels.includes('stale')) return 'stale, and the bot countdown owns it';
   if (labels.includes('type: question / discussion')) {
     return 'question, not a defect';
   }
@@ -169,8 +169,8 @@ async function assignedNumbers(): Promise<number[]> {
 }
 
 /**
- * One aliased query for the whole queue. The REST path needed three calls per
- * issue for the same fields, which is ~190 secreq consent prompts on this queue.
+ * One aliased query for the whole queue. REST takes three calls per issue for
+ * the same fields.
  */
 async function fetchIssues(numbers: number[]): Promise<RawIssue[]> {
   if (!numbers.length) return [];

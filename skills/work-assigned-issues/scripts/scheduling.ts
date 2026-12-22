@@ -34,7 +34,7 @@ export class SlotPool {
     let spent = false;
     return {
       release: () => {
-        // Releasing twice must not conjure a permit.
+        // Releasing twice must not add a permit.
         if (spent) return;
         spent = true;
         const next = this.waiters.shift();

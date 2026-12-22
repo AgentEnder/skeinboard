@@ -1,13 +1,12 @@
 /**
- * work-many-issues — fan issue-fixing workers out across herdr tabs under a slot budget.
+ * work-many-issues starts issue-fixing workers in herdr tabs, a few at a time.
  *
  * Run with: tsx ~/.claude/skills/work-assigned-issues/scripts/work-many-issues.ts [flags]
  *
- * Scheduling follows review-many-prs' model: FIFO slots,
- * a startup floor before any terminal-looking status is believed, and a DURABLE
- * record as the authoritative completion signal instead of multiplexer state.
- * What differs is the signal itself. A worker reports its own outcome through
- * `skbd set`, because only the worker knows whether the bug reproduced.
+ * Slots are handed out first in, first out. A status that looks finished is not
+ * believed until a startup floor has passed. The task's record decides when a
+ * worker is done. Each worker reports its own outcome through `skbd set`,
+ * because only the worker knows whether the bug reproduced.
  */
 import { execFile, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -32,9 +31,8 @@ const RESUME_TIMEOUT_MS = int(
 const MIN_RUN_SECS = int(process.env.MIN_RUN_SECS, 90);
 const BASE_REF = process.env.ISSUE_BASE_REF ?? 'origin/master';
 
-// `skbd` lives in its own repo, symlinked into ~/.local/bin. SKBD_CLI overrides
-// it for a checkout that is not installed.
-const SKBD_CLI = process.env.SKBD_CLI ?? 'work';
+// Found on PATH. SKBD_CLI names another program, such as a build that is not installed.
+const SKBD_CLI = process.env.SKBD_CLI ?? 'skbd';
 // Beside this script, wherever the skill is installed.
 const PROMPT_TEMPLATE = path.join(__dirname, '..', 'references', 'worker-prompt.md');
 
@@ -130,7 +128,7 @@ function cli(args: string[]): Ran {
   };
 }
 
-/** Fire-and-forget: a record write must never fail a batch that is otherwise fine. */
+/** Write to a record. A write that fails is logged and does not stop the batch. */
 function record(args: string[]) {
   const r = cli(args);
   if (r.code !== 0 && r.stderr) log(`skbd: ${r.stderr.trim()}`);
@@ -154,8 +152,8 @@ function recordStatus(n: number): string | null {
  * The status out of `herdr agent get`, which nests it under `result.agent`.
  *
  * Reading the wrong key returns `unknown` for a live agent, which silently
- * disables every branch below that watches for one — a blocked child then looks
- * exactly like a healthy one.
+ * disables every branch below that watches for one. A blocked child then looks
+ * the same as a healthy one.
  */
 export function statusOfAgentGet(json: unknown): string {
   const agent = (json as { result?: { agent?: { agent_status?: unknown } } })
@@ -210,17 +208,17 @@ async function preflight(): Promise<string[]> {
 
   if (process.env.HERDR_ENV !== '1') {
     problems.push(
-      'HERDR_ENV is not 1 — this driver creates herdr tabs for its children'
+      'HERDR_ENV is not 1, and this driver creates herdr tabs for its children'
     );
   }
   if (!process.env.HERDR_WORKSPACE_ID) {
-    problems.push('HERDR_WORKSPACE_ID is unset — cannot place child tabs');
+    problems.push('HERDR_WORKSPACE_ID is unset, so child tabs have no workspace');
   }
   // SKBD_CLI is a bare command resolved from PATH, so asking the filesystem
   // about it would always say missing. Ask it whether it runs instead.
   if (spawnSync(SKBD_CLI, ['--help'], { encoding: 'utf-8' }).status !== 0) {
     problems.push(
-      `${SKBD_CLI} does not run — install skeinboard, or set SKBD_CLI to its path`
+      `${SKBD_CLI} does not run. Install Skeinboard, or set SKBD_CLI to its path`
     );
   }
   if (!fs.existsSync(PROMPT_TEMPLATE)) {
@@ -236,9 +234,8 @@ async function preflight(): Promise<string[]> {
 // ---------------------------------------------------------------- the worktree
 
 /**
- * Branch from the remote base explicitly. A worktree created from local
- * HEAD silently carries the current branch's unmerged commits into the PR —
- * measured on PR #35945, which shipped 6 foreign commits.
+ * Branch from the remote base explicitly. A worktree created from local HEAD
+ * carries the current branch's unmerged commits into the PR.
  */
 async function makeWorktree(issue: Issue): Promise<string | null> {
   fs.mkdirSync(WORKTREE_ROOT, { recursive: true });
@@ -251,7 +248,7 @@ async function makeWorktree(issue: Issue): Promise<string | null> {
   if (fs.existsSync(issue.worktree)) {
     const head = await run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], issue.worktree);
     if (head.code === 0 && head.stdout.trim() === issue.branch) return null;
-    return `${issue.worktree} exists but is not on ${issue.branch} — remove it or pass a different root`;
+    return `${issue.worktree} exists but is not on ${issue.branch}. Remove it or pass a different root`;
   }
 
   const added = await run('git', [
@@ -303,7 +300,7 @@ function workerPrompt(issue: Issue): string {
 async function launch(issue: Issue): Promise<boolean> {
   const existing = await herdr(['agent', 'get', issue.agent]);
   if (existing.ok) {
-    issue.note = `agent ${issue.agent} already live — close that tab first`;
+    issue.note = `agent ${issue.agent} already live. Close that tab first`;
     return false;
   }
 
@@ -372,8 +369,8 @@ async function launch(issue: Issue): Promise<boolean> {
 /**
  * The worker's own record is authoritative, and multiplexer state only
  * corroborates it. herdr classifies terminal UI, so `blocked` cannot tell a
- * permission dialog from real work, and secreq's out-of-band gh consent never
- * reaches `blocked` at all.
+ * permission dialog from real work, and a prompt shown outside the terminal
+ * never reaches `blocked` at all.
  */
 async function watch(issue: Issue, board: Board): Promise<WorkState> {
   const name = issue.agent;
@@ -401,7 +398,7 @@ async function watch(issue: Issue, board: Board): Promise<WorkState> {
     if (status === 'blocked') {
       const age = Math.round(Date.now() / 1000 - issue.startedAt);
       board.set(issue, 'needs-input', `waiting on input (${age}s in)`);
-      log(`#${issue.number} NEEDS INPUT — herdr agent focus ${name}`);
+      log(`#${issue.number} NEEDS INPUT: herdr agent focus ${name}`);
       await waitWorking(name);
       issue.sawWorking = true;
       board.set(issue, 'running');
@@ -461,15 +458,15 @@ async function workOne(issue: Issue, pool: SlotPool, board: Board) {
     log(`#${issue.number} launching (${issue.title.slice(0, 60)})`);
     if (!(await launch(issue))) {
       board.set(issue, 'failed', issue.note);
-      log(`#${issue.number} FAILED TO LAUNCH — ${issue.note}`);
+      log(`#${issue.number} FAILED TO LAUNCH: ${issue.note}`);
       return;
     }
     const outcome = await watch(issue, board);
     board.set(issue, outcome, issue.note);
-    log(`#${issue.number} ${outcome}${issue.note ? ` — ${issue.note}` : ''}`);
+    log(`#${issue.number} ${outcome}${issue.note ? `: ${issue.note}` : ''}`);
   } catch (err: any) {
     board.set(issue, 'failed', err.message);
-    log(`#${issue.number} errored — ${err.message}`);
+    log(`#${issue.number} errored: ${err.message}`);
   } finally {
     slot.release();
   }
@@ -487,9 +484,9 @@ interface StoreRow {
 
 /**
  * The GitHub issue a task is about. A task can hold several refs, so the driver
- * takes the lowest-numbered GitHub issue — the one the branch and worktree are
- * named after — and skips a task that has no GitHub issue at all, because there
- * is nothing for `/reproduce-issue` to read.
+ * takes the lowest-numbered GitHub issue, which the branch and worktree are
+ * named after. It skips a task that has no GitHub issue at all, because there is
+ * nothing for `/reproduce-issue` to read.
  */
 export function issueOfRow(row: StoreRow): number | null {
   const numbers = (row.refs ?? [])
@@ -526,8 +523,8 @@ interface StagedRow {
 
 /**
  * The queue is whatever the scoring pass staged, filtered by confidence and
- * capped. Only `triaged` rows are eligible: anything further along either ran
- * already or is running now.
+ * capped. Only `triaged` rows are eligible, because anything further along either
+ * ran already or is running now.
  *
  * Named tasks skip both filters. `skbd spawn` sets the task `running` before the
  * agent it starts gets here, so a status filter would hand that agent an empty
@@ -614,7 +611,7 @@ async function main() {
     console.log(
       problems.length
         ? `\npreflight would BLOCK:\n${problems.map((p) => `  - ${p}`).join('\n')}`
-        : '\npreflight clean — rerun without --dry-run to launch'
+        : '\npreflight clean, rerun without --dry-run to launch'
     );
     return;
   }
@@ -656,7 +653,7 @@ async function main() {
   const open = board.count('pr-open');
   console.log(
     `\n${open} draft PR(s) opened. Review them, then mark each task done or dismissed:\n` +
-      '  work board'
+      '  skbd board'
   );
 }
 
