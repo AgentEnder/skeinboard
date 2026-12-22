@@ -45,18 +45,15 @@ fn depth_of(line: &str) -> usize {
 }
 
 impl Linked {
-    /// The draft the board writes, as markdown: the ask, a blank line, then a
-    /// list item per PR with its number linked. A PR stacked on another is
-    /// nested under it. PRs from more than one repository go under a line
-    /// naming each, with a blank line between them.
+    /// The draft the board writes, as markdown: the ask, then a list item per
+    /// PR with its number linked. A PR stacked on another is nested under it.
+    /// PRs from more than one repository go under a line naming each. It has
+    /// no blank lines, because Slack already sets a list apart from the text
+    /// around it.
     pub fn for_prs(prs: &[ReviewPr]) -> Self {
         let mut draft = Self { text: default_ask(prs.len()), ..Self::default() };
-        match prs.first() {
-            Some(first) if prs.iter().any(|pr| pr.repo() != first.repo()) => {
-                draft.text.push_str(&format!("\n\n{}", named(first.repo())));
-            }
-            Some(_) => draft.text.push('\n'),
-            None => {}
+        if let Some(first) = prs.first().filter(|first| prs.iter().any(|pr| pr.repo() != first.repo())) {
+            draft.text.push_str(&format!("\n{}", named(first.repo())));
         }
         for pr in prs {
             draft.put_pr(pr, &[]);
@@ -121,7 +118,7 @@ impl Linked {
                 let end = beside.map_or(self.text.len(), |at| self.block_end(at));
                 // Other repositories are named in the message, so this one is too.
                 let name = if beside.is_none() && !self.links.is_empty() {
-                    format!("\n\n{}", named(pr.repo()))
+                    format!("\n{}", named(pr.repo()))
                 } else {
                     String::new()
                 };
@@ -190,7 +187,7 @@ impl Linked {
                 self.remove(if start > 0 { start - 1..end } else { start..(end + 1).min(self.text.len()) });
             }
             self.step(above, false);
-            // The last PR of a repository takes the line that names it along, with the blank line above it.
+            // The last PR of a repository takes the line that names it along.
             let name = named(pr.repo());
             let line = self
                 .text
@@ -198,10 +195,11 @@ impl Linked {
                 .map(|(at, _)| self.line_at(at))
                 .find(|line| self.text[line.clone()] == name);
             if let Some(line) = line.filter(|_| !self.links.iter().any(|(_, url)| home(url) == home(&pr.url))) {
-                let before = &self.text[..line.start];
-                let breaks = (before.len() - before.trim_end_matches('\n').len()).min(2);
-                let end = if breaks == 0 { (line.end + 1).min(self.text.len()) } else { line.end };
-                self.remove(line.start - breaks..end);
+                self.remove(if line.start > 0 {
+                    line.start - 1..line.end
+                } else {
+                    0..(line.end + 1).min(self.text.len())
+                });
             }
         }
         let (was, now) = (default_ask(before), default_ask(after));
@@ -373,7 +371,7 @@ mod tests {
         let all = [base.clone(), mid.clone(), top.clone(), alone.clone()];
         let without = |out: &ReviewPr| all.iter().filter(|pr| *pr != out).cloned().collect::<Vec<_>>();
         let ask = "Could I get some eyes on these PRs?";
-        let whole = format!("{ask}\n\n- #1 t1\n    - #2 t2\n        - #3 t3\n- #9 t9");
+        let whole = format!("{ask}\n- #1 t1\n    - #2 t2\n        - #3 t3\n- #9 t9");
         let linked = |d: &Linked| d.links.iter().map(|(link, _)| d.text[link.clone()].to_string()).collect::<Vec<_>>();
 
         // A draft nobody edited is written again whole. An edited one is changed in place.
@@ -385,7 +383,7 @@ mod tests {
 
             // Without the PR in the middle, the one on top of it moves a step out.
             d.set_pr(&mid, false, &[url(3)], &without(&mid), 4);
-            assert_eq!(d.text, format!("{ask}\n\n- #1 t1\n    - #3 t3\n- #9 t9{typed}"));
+            assert_eq!(d.text, format!("{ask}\n- #1 t1\n    - #3 t3\n- #9 t9{typed}"));
             assert_eq!(linked(&d), ["#1", "#3", "#9"]);
             // Back in, it takes its place between them.
             d.set_pr(&mid, true, &[url(3)], &all, 3);
@@ -397,7 +395,7 @@ mod tests {
             d.set_pr(&top, true, &[], &all, 3);
             assert_eq!(d.text, full);
             d.set_pr(&base, false, &[url(2), url(3)], &without(&base), 4);
-            assert_eq!(d.text, format!("{ask}\n\n- #2 t2\n    - #3 t3\n- #9 t9{typed}"));
+            assert_eq!(d.text, format!("{ask}\n- #2 t2\n    - #3 t3\n- #9 t9{typed}"));
             d.set_pr(&base, true, &[url(2), url(3)], &all, 3);
             assert_eq!(d.text, full);
             assert_eq!(linked(&d), ["#1", "#2", "#3", "#9"]);
@@ -415,34 +413,34 @@ mod tests {
         let (a1, a2, b1) = (pr("o/a", 1), pr("o/a", 2), pr("o/b", 5));
         let all = [a1.clone(), a2.clone(), b1.clone()];
         let ask = "Could I get some eyes on these PRs?";
-        let whole = format!("{ask}\n\n**o/a**\n- #1\n- #2\n\n**o/b**\n- #5");
+        let whole = format!("{ask}\n**o/a**\n- #1\n- #2\n**o/b**\n- #5");
         let mut d = Linked::for_prs(&all);
         assert_eq!(d.text, whole);
         // One repository needs no name, and gets it back with a second.
         d.set_pr(&b1, false, &[], &all[..2], 3);
-        assert_eq!(d.text, format!("{ask}\n\n- #1\n- #2"));
+        assert_eq!(d.text, format!("{ask}\n- #1\n- #2"));
         d.set_pr(&b1, true, &[], &all, 2);
         assert_eq!(d.text, whole);
 
         // In an edited draft a repository's last PR takes its name along, and a PR joins its own.
         d.text.push_str("\nthanks!");
         d.set_pr(&b1, false, &[], &all[..2], 3);
-        assert_eq!(d.text, format!("{ask}\n\n**o/a**\n- #1\n- #2\nthanks!"));
+        assert_eq!(d.text, format!("{ask}\n**o/a**\n- #1\n- #2\nthanks!"));
         d.set_pr(&a1, false, &[], &all[1..2], 2);
         d.set_pr(&a1, true, &[], &all[..2], 1);
-        assert_eq!(d.text, format!("Could I get some eyes on these PRs?\n\n**o/a**\n- #2\n- #1\nthanks!"));
+        assert_eq!(d.text, format!("Could I get some eyes on these PRs?\n**o/a**\n- #2\n- #1\nthanks!"));
         d.set_pr(&b1, true, &[], &all, 2);
-        assert_eq!(d.text, format!("{ask}\n\n**o/a**\n- #2\n- #1\nthanks!\n\n**o/b**\n- #5"));
+        assert_eq!(d.text, format!("{ask}\n**o/a**\n- #2\n- #1\nthanks!\n**o/b**\n- #5"));
         assert_eq!(d.links.iter().map(|(link, _)| &d.text[link.clone()]).collect::<Vec<_>>(), ["#2", "#1", "#5"]);
     }
 
     #[test]
     fn the_board_draft_links_each_number() {
         let d = Linked::for_prs(&prs());
-        assert_eq!(d.text, "Could I get some eyes on these PRs?\n\n- #7 fix <it>\n- #8");
+        assert_eq!(d.text, "Could I get some eyes on these PRs?\n- #7 fix <it>\n- #8");
         assert_eq!(
             d.markdown(),
-            "Could I get some eyes on these PRs?\n\n\
+            "Could I get some eyes on these PRs?\n\
              - [#7](https://github.com/o/r/pull/7) fix <it>\n\
              - [#8](https://github.com/o/r/pull/8)"
         );
@@ -455,17 +453,17 @@ mod tests {
         let mut d = Linked::for_prs(&prs);
         d.text.push_str("\nthanks!");
         d.set_pr(&prs[0], false, &[], &prs[1..], 2);
-        assert_eq!(d.text, "Could I get some eyes on this PR?\n\n- #8\nthanks!");
+        assert_eq!(d.text, "Could I get some eyes on this PR?\n- #8\nthanks!");
         assert_eq!(&d.text[d.links[0].0.clone()], "#8");
         d.set_pr(&prs[0], true, &[], &prs, 1);
-        assert_eq!(d.text, "Could I get some eyes on these PRs?\n\n- #8\n- #7 fix <it>\nthanks!");
+        assert_eq!(d.text, "Could I get some eyes on these PRs?\n- #8\n- #7 fix <it>\nthanks!");
         // A reworded ask is left alone.
         d.text.insert_str(0, "Hi. ");
         for (link, _) in &mut d.links {
             *link = link.start + 4..link.end + 4;
         }
         d.set_pr(&prs[1], false, &[], &prs[..1], 2);
-        assert_eq!(d.text, "Hi. Could I get some eyes on these PRs?\n\n- #7 fix <it>\nthanks!");
+        assert_eq!(d.text, "Hi. Could I get some eyes on these PRs?\n- #7 fix <it>\nthanks!");
         assert_eq!(d.markdown().matches("](").count(), 1);
     }
 

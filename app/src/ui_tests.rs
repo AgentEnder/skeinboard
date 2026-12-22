@@ -497,7 +497,7 @@ fn the_draft_and_the_close_button_work(cx: &mut TestAppContext) {
     let draft = |view: &Entity<BoardView>, cx: &mut VisualTestContext| {
         view.read_with(cx, |v, _| v.composing.as_ref().expect("the composer is open").draft.markdown())
     };
-    assert_eq!(draft(&view, cx), "Could I get some eyes on this PR?\n\n- [#9](https://github.com/o/r/pull/9) the fix");
+    assert_eq!(draft(&view, cx), "Could I get some eyes on this PR?\n- [#9](https://github.com/o/r/pull/9) the fix");
 
     // It is an editor: typing lands at the cursor, and the board's own keys
     // are text here, not commands.
