@@ -85,6 +85,9 @@ struct Host {
     listener: Listener,
     /// Held while a sweep runs, so a reload waits for it.
     sweeping: Mutex<()>,
+    /// Held to start a connection's thread, and while this process becomes its
+    /// successor. Linux refuses it new threads meanwhile.
+    serving: Mutex<()>,
     /// The build this daemon is, by when it was written.
     running: Option<SystemTime>,
     /// The build this daemon could not become, so that nothing keeps asking it to.
@@ -224,6 +227,7 @@ impl Host {
             Err(err) => return err.context("could not write the handoff"),
         };
         log(&format!("handing {live} terminal(s) to {}", bin.display()));
+        let _serving = sys::IN_PLACE.then(|| lock(&self.serving));
         let failed = sys::replace(&self.store, bin, &file, &self.listener, &passed, &lock(&self.env));
         drop(paused);
         failed.context(format!("could not run {}", bin.display()))
@@ -574,6 +578,7 @@ pub fn run() -> Result<()> {
         quiet_since: Mutex::new(Instant::now()),
         listener,
         sweeping: Mutex::new(()),
+        serving: Mutex::new(()),
         running: Host::built(),
         refused: Mutex::new(None),
     });
@@ -595,6 +600,7 @@ pub fn run() -> Result<()> {
 
     for stream in host.listener.incoming() {
         let Ok(stream) = stream else { continue };
+        let _serving = lock(&host.serving);
         let host = Arc::clone(&host);
         std::thread::spawn(move || {
             host.connections.fetch_add(1, Ordering::Relaxed);

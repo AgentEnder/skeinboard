@@ -424,7 +424,7 @@ pub fn listen_on(pipe: &Path, first: bool) -> io::Result<Listener> {
 }
 
 /// Listen for a store. A daemon that already holds the name is found by trying.
-pub fn bind(store: &Path, _answering: impl FnOnce() -> bool) -> Result<Listener> {
+pub fn bind(store: &Path, _answering: impl Fn() -> bool) -> Result<Listener> {
     let path = socket_path(store);
     match listen_on(&path, true) {
         Ok(listener) => Ok(listener),

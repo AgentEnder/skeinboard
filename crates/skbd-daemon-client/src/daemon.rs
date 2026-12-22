@@ -460,7 +460,8 @@ pub fn start(store: &Path) -> Result<()> {
     command.env("SKBD_STORE", store);
     command.args(["daemon", "run"]).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
     sys::spawn_detached(&mut command).map(drop).with_context(|| format!("could not start {} daemon", bin.display()))?;
-    if !wait_until(Duration::from_secs(5), || is_running(store)) {
+    // macOS checks a program the first time it runs, which takes seconds on a busy machine.
+    if !wait_until(Duration::from_secs(20), || is_running(store)) {
         bail!("the daemon did not start; see {}", log_path(store).display());
     }
     Ok(())

@@ -8,7 +8,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
@@ -133,8 +133,13 @@ pub fn connect(store: &Path) -> io::Result<Stream> {
     UnixStream::connect(socket).map(Stream)
 }
 
-/// Listen for a store. `answering` says whether a daemon already does.
-pub fn bind(store: &Path, answering: impl FnOnce() -> bool) -> Result<Listener> {
+/// How long a socket that takes connections may go without an answer before
+/// its daemon counts as gone.
+const SILENT: Duration = Duration::from_secs(5);
+
+/// Listen for a store. `answering` says whether a daemon already does. One
+/// that is reloading drops connections, but its socket goes on taking them.
+pub fn bind(store: &Path, answering: impl Fn() -> bool) -> Result<Listener> {
     let socket = socket_path(store);
     if socket.parent() == Some(&own_dir()) {
         match std::fs::DirBuilder::new().mode(0o700).create(own_dir()) {
@@ -143,8 +148,12 @@ pub fn bind(store: &Path, answering: impl FnOnce() -> bool) -> Result<Listener> 
         }
     }
     if socket.exists() {
-        if answering() {
-            bail!("a daemon is already running for {}", store.display());
+        let begun = Instant::now();
+        while connect(store).is_ok() && begun.elapsed() < SILENT {
+            if answering() {
+                bail!("a daemon is already running for {}", store.display());
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
         // Left by a daemon that did not get to clean up.
         std::fs::remove_file(&socket)?;
@@ -194,6 +203,15 @@ mod tests {
         // This user's own connection is served.
         let _client = connect(short.path()).unwrap();
         assert!(listener.incoming().next().unwrap().is_ok());
+
+        // One that takes connections without answering at first is still there.
+        let asked = std::cell::Cell::new(0);
+        let answers_late = || asked.replace(asked.get() + 1) == 3;
+        assert!(bind(short.path(), answers_late).is_err_and(|err| err.to_string().contains("already running")));
+
+        // One that is gone leaves its socket to the next.
+        drop(listener);
+        assert!(bind(short.path(), || panic!("nobody is there to ask")).is_ok());
 
         // A store with a long path listens in a directory nobody else can enter.
         let deep = short.path().join("d".repeat(110));

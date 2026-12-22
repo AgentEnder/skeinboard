@@ -23,6 +23,9 @@ use super::{HANDOFF_VAR, handoff_path, new_handoff, not_ours};
 /// Whether a daemon can become the build on disk and keep its terminals.
 pub const RELOADS: bool = true;
 
+/// Whether a reload turns this process into its successor.
+pub const IN_PLACE: bool = true;
+
 /// The file whose date says which build is on disk.
 pub fn program_on_disk() -> io::Result<PathBuf> {
     std::env::current_exe()

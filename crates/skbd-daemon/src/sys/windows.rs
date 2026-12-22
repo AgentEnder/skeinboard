@@ -23,6 +23,10 @@ use super::{HANDOFF_VAR, handoff_path, new_handoff, not_ours};
 /// Whether a daemon can become the build on disk and keep its terminals.
 pub const RELOADS: bool = true;
 
+/// Whether a reload turns this process into its successor. Here the successor
+/// is a process of its own, and the listener steps aside for it.
+pub const IN_PLACE: bool = false;
+
 /// The file whose date says which build is on disk. The daemon runs from a
 /// copy, and `skbd_bin` is the program the copy was made from.
 pub fn program_on_disk() -> io::Result<PathBuf> {
