@@ -14,6 +14,7 @@ use skbd_daemon_client::sys::{Stream, connect_to, listen_on, pipe_for};
 
 use crate::protocol::{Event, Hosted, Lines, Reply, Request, VERSION, decode, encode, line};
 use console::Terminal;
+pub use console::hear_ctrl_c;
 
 /// How long terminals outlive the last connection. A daemon that crashed
 /// takes its terminals with it, and one that is being replaced is back sooner.

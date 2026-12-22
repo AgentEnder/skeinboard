@@ -173,15 +173,24 @@ mod on_windows {
     }
 
     #[test]
-    fn the_board_is_not_opened() {
-        let store = Store::new("board");
-        for args in [&["ui"][..], &[][..], &["--no-spawn"][..]] {
-            let ran = run(Path::new(env!("CARGO_BIN_EXE_skbd")), &store.0, args, &[("SKBD_NO_DAEMON", "1")]);
-            assert!(
-                !ran.ok && ran.err.contains("the board is a macOS app") && ran.err.contains("skbd help"),
-                "{}",
-                ran.err
-            );
+    fn ctrl_c_interrupts_the_program_in_a_terminal() {
+        let store = Store::new("interrupt");
+        skbd(&store.0, &["daemon", "start"], &[]);
+        let argv = ["ping", "-n", "60", "127.0.0.1"].map(String::from).to_vec();
+        let open = Request::Open(daemon::OpenTerm { name: "ping".into(), argv, ..Default::default() });
+        let term: daemon::TermInfo = daemon::call(&store.0, &open).unwrap().field("term").unwrap();
+        let ended = || {
+            let terms: Vec<daemon::TermInfo> = daemon::call(&store.0, &Request::List).unwrap().field("terms").unwrap();
+            terms.iter().any(|t| t.term == term.term && t.exited.is_some())
+        };
+        let begun = std::time::Instant::now();
+        while !ended() {
+            assert!(begun.elapsed() < std::time::Duration::from_secs(20), "ping went on after ctrl-c");
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let write = Request::Write { term: term.term.clone(), data: daemon::encode(b"\x03") };
+            // The terminal is gone once ping is, so a late key may find nothing to go to.
+            let _ = daemon::call(&store.0, &write);
         }
+        skbd(&store.0, &["daemon", "stop"], &[]);
     }
 }

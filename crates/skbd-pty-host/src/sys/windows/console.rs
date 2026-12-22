@@ -10,7 +10,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE, INVALID_HANDLE_VALUE};
-use windows_sys::Win32::System::Console::{COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole};
+use windows_sys::Win32::System::Console::{
+    COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole, SetConsoleCtrlHandler,
+};
 use windows_sys::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
@@ -269,6 +271,13 @@ fn spawn(console: &Console, job: &Job, open: &Open) -> io::Result<(OwnedHandle, 
     }
     drop(owned(started.hThread));
     Ok((owned(started.hProcess), started.dwProcessId))
+}
+
+/// Let ctrl-c interrupt the programs this process starts. A process started in
+/// a group of its own ignores ctrl-c, and so does everything it starts.
+pub fn hear_ctrl_c() {
+    // SAFETY: no handler is named, so this only clears the flag that ignores ctrl-c.
+    unsafe { SetConsoleCtrlHandler(None, 0) };
 }
 
 /// Start `exe` with `args` apart from the console and any job of this

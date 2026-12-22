@@ -37,6 +37,7 @@ pub fn reads(handoff: u32) -> String {
 
 /// Run as the store's terminal host.
 pub fn host() -> Result<()> {
+    skbd_pty_host::sys::hear_ctrl_c();
     run_host(&config::store_dir(), || std::process::exit(0))?;
     Ok(())
 }
