@@ -2,7 +2,11 @@
 //!
 //! The `pictures` example runs this. It fills the store at `SKBD_DIR` with a
 //! few tasks and saves one PNG per state of the board. No window shows and no
-//! sound plays. `showcase` is the picture in the README and on the site.
+//! sound plays. With `guides` after the folder it draws the
+//! pictures in the guides instead, or only the ones named after that. `guides-close`
+//! draws them in a smaller window.
+
+mod tour;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -78,7 +82,9 @@ fn fill() -> String {
 
 /// A home folder with a few checkouts in it.
 fn sample_home() -> PathBuf {
-    let home = cli::store_dir().join("home");
+    // A store at `<home>/.skeinboard` is where a person has it, so paths read as theirs do.
+    let store = cli::store_dir();
+    let home = store.parent().filter(|_| store.ends_with(".skeinboard")).map_or(store.join("home"), PathBuf::from);
     for repo in ["api", "web", "cli"] {
         let dir = home.join("repos").join(repo);
         std::fs::create_dir_all(&dir).expect("the store is writable");
@@ -92,7 +98,7 @@ fn sample_home() -> PathBuf {
     home
 }
 
-/// The board in the README and on the site: a working day's tasks, one of each kind of card.
+/// The board the guides show: a working day's tasks, one of each kind of card.
 fn showcase(v: &mut BoardView) {
     let mut groups: std::collections::HashMap<String, Vec<serde_json::Value>> =
         serde_json::from_str(include_str!("pictures/showcase.json")).expect("the sample board parses");
@@ -131,9 +137,12 @@ pub fn draw(args: &[String]) {
         crate::kit::init(cx);
         crate::bind_tab(cx);
     });
+    // The guides show their pictures small, so a window with one thing in it is drawn smaller.
+    let (wide, tall) =
+        if args.get(1).is_some_and(|which| which == "guides-close") { (1080., 680.) } else { (1440., 900.) };
     let mut board = None;
     let window = cx
-        .open_offscreen_window(size(px(1440.), px(900.)), |window, cx| {
+        .open_offscreen_window(size(px(wide), px(tall)), |window, cx| {
             let view = cx.new(BoardView::new);
             let focus = view.read(cx).focus.clone();
             window.focus(&focus, cx);
@@ -145,8 +154,7 @@ pub fn draw(args: &[String]) {
 
     let at = point(px(420.), px(260.));
     let steps: Vec<(&str, Step)> = vec![
-        ("showcase", Box::new(|v, _| showcase(v))),
-        ("board", Box::new(|v, cx| v.reload(cx))),
+        ("board", Box::new(|_, _| {})),
         ("card-menu", Box::new(move |v, _| v.menu = Some(("t-acme-api-1".into(), at)))),
         (
             "mixer",
@@ -283,6 +291,22 @@ pub fn draw(args: &[String]) {
         picture.save(out.join(format!("{name}.png"))).expect("the picture is saved");
         println!("{name}");
     };
+    if args.get(1).is_some_and(|which| which.starts_with("guides")) {
+        for (name, step) in tour::steps() {
+            set(&mut cx, step);
+            if args.len() > 2 && !args[2..].iter().any(|wanted| wanted == name) {
+                continue;
+            }
+            // Whatever the last picture closed fades out first.
+            for _ in 0..8 {
+                cx.run_until_parked();
+                cx.advance_clock(Duration::from_millis(50));
+                let _ = cx.capture_screenshot(window.into());
+            }
+            shot(&mut cx, name);
+        }
+        return;
+    }
     for (name, step) in steps {
         set(&mut cx, step);
         shot(&mut cx, name);

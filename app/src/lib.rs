@@ -2726,7 +2726,11 @@ impl BoardView {
                         linear_color_stop(alpha(WHITE, 0.), 1.),
                     ))
                     .children(icon)
-                    .child(div().flex_1().min_w(px(0.)).child(card::lettering(self.heading(lane), 13., p)))
+                    .child(div().flex_1().min_w(px(0.)).overflow_hidden().child(card::lettering(
+                        self.heading(lane),
+                        13.,
+                        p,
+                    )))
                     .child(
                         gpui::component::tag::Tag::new()
                             .block()

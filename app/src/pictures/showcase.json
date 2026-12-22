@@ -372,7 +372,8 @@
           "ci": "passing",
           "reviewDecision": "APPROVED",
           "mergeable": "MERGEABLE",
-          "mergeStateStatus": "CLEAN"
+          "mergeStateStatus": "CLEAN",
+          "mergeReady": true
         }
       ]
     }

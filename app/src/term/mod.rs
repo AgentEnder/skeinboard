@@ -210,7 +210,7 @@ impl Hub {
     }
 
     /// A terminal with no daemon behind it, already showing `shown`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "pictures"))]
     pub fn seed(&mut self, name: &str, state: Option<&str>, shown: &[u8], cx: &mut Context<Self>) -> Arc<Session> {
         let term = format!("term-{name}");
         let session = Session::new(&term, 80, 24);
@@ -223,7 +223,7 @@ impl Hub {
     }
 
     /// Drop a seeded terminal, as the daemon does once it forgets one.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "pictures"))]
     pub fn forget(&mut self, term: &str, cx: &mut Context<Self>) {
         self.terms.retain(|t| t.term != term);
         self.sessions.remove(term);

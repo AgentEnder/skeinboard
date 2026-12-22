@@ -392,6 +392,11 @@ impl Write {
     }
 }
 
+/// A path under the home folder as `~/…`, and any other text as it is.
+fn from_home(text: &str) -> String {
+    crate::checkout::tilde(std::path::Path::new(text), &skbd_config::config::home_dir())
+}
+
 impl BoardView {
     pub fn open_config(&mut self, cx: &mut Context<Self>) {
         match listing() {
@@ -938,7 +943,7 @@ impl BoardView {
                                 .font_family(MONO)
                                 .text_size(px(11.))
                                 .text_color(p.ink_faint)
-                                .child(SharedString::from(config.file.clone())),
+                                .child(SharedString::from(from_home(&config.file))),
                         )
                         .child(
                             self.button("config-close", "close  esc")
@@ -1815,7 +1820,7 @@ impl BoardView {
                 .line_clamp(2)
                 .child(SharedString::from(match &row.value {
                     Some(serde_json::Value::Array(list)) if list.is_empty() => "none".to_string(),
-                    _ => row.text(),
+                    _ => from_home(&row.text()),
                 })),
         };
         // Where the value comes from, when that is not the file.

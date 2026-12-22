@@ -619,7 +619,7 @@ impl BoardView {
         add(
             "review",
             t.review.as_ref().map(|r| {
-                [Some(r.label().to_string()), r.note.clone()].into_iter().flatten().collect::<Vec<_>>().join(", ")
+                [Some(r.label().to_string()), r.note.clone()].into_iter().flatten().collect::<Vec<_>>().join(": ")
             }),
             cx,
         );

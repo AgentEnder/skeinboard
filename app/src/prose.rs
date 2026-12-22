@@ -705,17 +705,25 @@ impl BoardView {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(self.button("draft-discard", "discard").on_click(cx.listener(|view, _, _, cx| {
-                        cx.stop_propagation();
-                        view.discard_draft(cx);
-                    })))
-                    .child(self.button("draft-add-note", "note on all  \u{21e7}\u{2318}K").on_click(cx.listener(
-                        |view, _, _, cx| {
-                            cx.stop_propagation();
-                            view.note_draft(true, cx);
-                        },
-                    )))
-                    .child(div().flex_1())
+                    // The row wraps in a narrow pane, so the verdicts stay in reach.
+                    .flex_wrap()
+                    .justify_end()
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .mr_auto()
+                            .child(self.button("draft-discard", "discard").on_click(cx.listener(|view, _, _, cx| {
+                                cx.stop_propagation();
+                                view.discard_draft(cx);
+                            })))
+                            .child(self.button("draft-add-note", "note on all  \u{21e7}\u{2318}K").on_click(
+                                cx.listener(|view, _, _, cx| {
+                                    cx.stop_propagation();
+                                    view.note_draft(true, cx);
+                                }),
+                            )),
+                    )
                     .child(
                         self.button("draft-later", "later  esc")
                             .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
