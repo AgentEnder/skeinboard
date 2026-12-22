@@ -2647,8 +2647,10 @@ fn a_draft_put_up_for_a_read_is_noted_on_and_answered(cx: &mut TestAppContext) {
     click(cx, "drafts");
 
     // With notes or edits on it, cmd-enter asks for changes, and whoever waits is told.
+    view.update(cx, |v, _| v.toast = None);
     cx.simulate_keystrokes("cmd-enter");
     view.read_with(cx, |v, _| assert!(v.reading.is_none() && v.drafts.is_empty()));
+    view.read_with(cx, |v, _| assert!(v.toast.is_none(), "no toast repeats the verdict just given"));
     let told: Preview = preview::read(&store.dir, &asked.id).unwrap();
     assert_eq!(told.verdict.as_deref(), Some("changes"));
     assert_eq!(told.notes.len(), 3);
@@ -2699,7 +2701,9 @@ fn what_an_agent_asks_is_answered_in_its_tasks_details(cx: &mut TestAppContext) 
     // A press in the box gives it the keyboard, and cmd-enter there sends.
     click(cx, "ask-text-1");
     cx.simulate_input("the e2e suite");
+    view.update(cx, |v, _| v.toast = None);
     cx.simulate_keystrokes("cmd-enter");
+    view.read_with(cx, |v, _| assert!(v.toast.is_none(), "no toast repeats the answer just sent"));
     let told = asks::read(&store.dir, &asked.id).unwrap().replies.unwrap();
     assert_eq!(told[0].picked, ["release"]);
     assert_eq!(told[1].text.as_deref(), Some("the e2e suite"));

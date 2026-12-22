@@ -145,7 +145,8 @@ impl BoardView {
                     cli::run(|ops| skbd_ops::edit::note(ops, &task, &format!("{}\n\n{kept}", skbd_ops::thread::ASKED)));
                 cli::log("action", &format!("answered {}'s question", asking.ask.task));
                 self.audio.play("act");
-                self.say(format!("answered {}", asking.ask.task), cx);
+                // The form closing says it was answered.
+                cx.notify();
                 self.tell_late(asking.ask, kept, cx);
             }
             Err(err) => {
@@ -206,7 +207,6 @@ impl BoardView {
             this.update(cx, |view, cx| match sent {
                 Ok(Some(Told::Sent { .. })) => {
                     cli::log("action", &format!("sent {task}'s agent what its command no longer waited for"));
-                    view.say(format!("sent it to {task}'s agent"), cx);
                 }
                 Ok(Some(Told::Started { resumed, .. })) => {
                     let how = if resumed { "resumed" } else { "started" };
@@ -231,7 +231,7 @@ impl BoardView {
         self.asks.retain(|asking| asking.ask.id != id);
         self.answering = None;
         self.refocus = true;
-        self.say("dismissed the question", cx);
+        cx.notify();
     }
 
     /// Keys for the text box that has the keyboard.

@@ -548,7 +548,8 @@ impl BoardView {
                 }
                 cli::log("action", &format!("{verdict}: the draft \"{title}\", with {with}"));
                 self.audio.play("act");
-                self.say(format!("{verdict}: {title}"), cx);
+                // The draft closing says it was answered.
+                cx.notify();
                 let (dir, id) = (cli::store_dir(), told.id.clone());
                 let unread = move || preview::read(&dir, &id).is_some();
                 let (dir, task, term, by) = (cli::store_dir(), told.task.clone(), told.term.clone(), told.by.clone());
@@ -574,7 +575,7 @@ impl BoardView {
         let Some(id) = self.reading.take() else { return };
         preview::discard(&cli::store_dir(), &id);
         self.drafts.retain(|draft| draft.preview.id != id);
-        self.say("discarded the draft", cx);
+        cx.notify();
     }
 
     /// The verdict `cmd-enter` gives. Notes and edits ask for changes, and a draft with neither is approved.
