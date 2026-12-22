@@ -8,6 +8,8 @@ pub struct ReviewPr {
     pub label: String,
     pub title: Option<String>,
     pub url: String,
+    /// The PRs out for review that this one is stacked on, nearest first, by address.
+    pub on: Vec<String>,
 }
 
 impl ReviewPr {
@@ -17,14 +19,38 @@ impl ReviewPr {
 }
 
 /// Your open, non-draft PRs in the review column, once each, in its order.
+/// A task stacked on another one there comes right after it.
 pub fn review_prs(review: &[&Task]) -> Vec<ReviewPr> {
+    let stacked_on = |t: &Task, under: &Task| t.stack.iter().flat_map(|s| &s.on).any(|link| link.id == under.id);
     let mut out: Vec<ReviewPr> = Vec::new();
-    for r in review.iter().flat_map(|t| &t.prs) {
-        let Some(url) = &r.url else { continue };
-        if r.state.as_deref() != Some("open") || r.theirs || out.iter().any(|p| &p.url == url) {
-            continue;
+    let mut seen: Vec<*const Task> = Vec::new();
+    // Each task waiting to be listed, with the PRs it is stacked on, nearest first.
+    let mut waiting: Vec<(&Task, Vec<String>)> = Vec::new();
+    let roots = review.iter().filter(|t| !review.iter().any(|under| stacked_on(t, under)));
+    // Tasks stacked in a ring have no root, and are listed flat after the rest.
+    for start in roots.chain(review.iter()) {
+        waiting.push((start, Vec::new()));
+        while let Some((t, on)) = waiting.pop() {
+            if seen.contains(&std::ptr::from_ref(t)) {
+                continue;
+            }
+            seen.push(t);
+            let before = out.len();
+            for r in &t.prs {
+                let Some(url) = &r.url else { continue };
+                if r.state.as_deref() != Some("open") || r.theirs || out.iter().any(|p| &p.url == url) {
+                    continue;
+                }
+                out.push(ReviewPr { label: r.label.clone(), title: r.title.clone(), url: url.clone(), on: on.clone() });
+            }
+            let mut below = on;
+            if let Some(first) = out.get(before) {
+                below.insert(0, first.url.clone());
+            }
+            // Pushed last first, so the first task stacked on this one is listed next.
+            let above = review.iter().filter(|above| stacked_on(above, t)).rev();
+            waiting.extend(above.map(|above| (*above, below.clone())));
         }
-        out.push(ReviewPr { label: r.label.clone(), title: r.title.clone(), url: url.clone() });
     }
     out
 }
@@ -97,6 +123,37 @@ mod tests {
         let b = Task { prs: vec![pr(1, "open", false), pr(4, "open", false)], ..Task::default() };
         let labels: Vec<_> = review_prs(&[&a, &b]).into_iter().map(|p| p.label).collect();
         assert_eq!(labels, ["o/r#1", "o/r#4"]);
+    }
+
+    #[test]
+    fn a_stacked_task_is_listed_after_the_one_it_is_on() {
+        use crate::model::{Stack, StackLink};
+        let task = |id: &str, n: u32, on: &[&str]| Task {
+            id: id.into(),
+            prs: vec![pr(n, "open", false)],
+            stack: Some(Stack {
+                on: on.iter().map(|id| StackLink { id: id.to_string(), ..StackLink::default() }).collect(),
+                ..Stack::default()
+            }),
+            ..Task::default()
+        };
+        let (top, alone, base, mid) =
+            (task("top", 3, &["mid"]), task("alone", 9, &[]), task("base", 1, &[]), task("mid", 2, &["base"]));
+        let side = task("side", 4, &["base"]);
+        let listed = review_prs(&[&top, &alone, &base, &side, &mid]);
+        let url = |n: u32| format!("https://github.com/o/r/pull/{n}");
+        assert_eq!(
+            listed.iter().map(|p| (p.label.as_str(), p.on.clone())).collect::<Vec<_>>(),
+            [
+                ("o/r#9", vec![]),
+                ("o/r#1", vec![]),
+                ("o/r#4", vec![url(1)]),
+                ("o/r#2", vec![url(1)]),
+                ("o/r#3", vec![url(2), url(1)]),
+            ]
+        );
+        // A task whose base is not out for review stands alone.
+        assert_eq!(review_prs(&[&top])[0].on, Vec::<String>::new());
     }
 
     #[test]

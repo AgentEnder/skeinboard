@@ -46,7 +46,9 @@ impl Composer {
         let Some(pick) = self.picks.get_mut(at) else { return };
         pick.on = !pick.on;
         let (pr, on) = (pick.pr.clone(), pick.on);
-        self.draft.set_pr(&pr, on, before, self.picked());
+        let above: Vec<String> =
+            self.picks.iter().filter(|pick| pick.pr.on.contains(&pr.url)).map(|pick| pick.pr.url.clone()).collect();
+        self.draft.set_pr(&pr, on, &above, before, self.picked());
     }
 }
 
@@ -394,7 +396,8 @@ impl BoardView {
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .px(px(8.))
+                        .pl(px(8. + 16. * pick.pr.on.len() as f32))
+                        .pr(px(8.))
                         .py(px(3.))
                         .rounded(px(5.))
                         .cursor_pointer()

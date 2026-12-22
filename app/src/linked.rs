@@ -22,25 +22,97 @@ pub struct Linked {
     control: Option<(Entity<TextareaState>, Subscription)>,
 }
 
+/// What a PR's line opens with when it is stacked on `depth` others the message names.
+fn lead(depth: usize) -> String {
+    format!("{}{} ", "    ".repeat(depth), if depth == 0 { '\u{2022}' } else { '\u{25e6}' })
+}
+
+fn depth_of(line: &str) -> usize {
+    line.chars().take_while(|c| *c == ' ').count() / 4
+}
+
 impl Linked {
-    /// The draft the board writes: the ask, then a line per PR with its number linked.
+    /// The draft the board writes: the ask, then a line per PR with its number
+    /// linked. A PR stacked on another is indented under it.
     pub fn for_prs(prs: &[ReviewPr]) -> Self {
         let mut draft = Self { text: default_ask(prs.len()), ..Self::default() };
         for pr in prs {
-            draft.push_pr(pr);
+            draft.put_pr(pr, &[]);
         }
         draft
     }
 
-    fn push_pr(&mut self, pr: &ReviewPr) {
-        self.text.push_str("\n\u{2022} ");
-        let start = self.text.len();
-        self.text.push_str(&pr.number());
-        self.links.push((start..self.text.len(), pr.url.clone()));
-        if let Some(title) = &pr.title {
-            self.text.push_str(&format!(" {title}"));
+    /// The line around the byte `at`, without its break.
+    fn line_at(&self, at: usize) -> Range<usize> {
+        let start = self.text[..at].rfind('\n').map_or(0, |i| i + 1);
+        start..self.text[at..].find('\n').map_or(self.text.len(), |i| at + i)
+    }
+
+    /// Where the first link to one of `urls` starts.
+    fn first_of(&self, urls: &[String]) -> Option<usize> {
+        self.links.iter().filter(|(_, url)| urls.contains(url)).map(|(link, _)| link.start).min()
+    }
+
+    fn insert(&mut self, at: usize, text: &str) {
+        self.text.insert_str(at, text);
+        for (link, _) in self.links.iter_mut().filter(|(link, _)| link.start >= at) {
+            *link = link.start + text.len()..link.end + text.len();
         }
+    }
+
+    /// Write a PR's line: before the first PR stacked on it, or else at the
+    /// end of what is under the PR it is stacked on, or else last. `above`
+    /// are the PRs stacked on it.
+    fn put_pr(&mut self, pr: &ReviewPr, above: &[String]) {
+        let open = lead(pr.on.iter().filter(|url| self.first_of(std::slice::from_ref(url)).is_some()).count());
+        let line = format!("{open}{}{}", pr.number(), pr.title.as_ref().map(|t| format!(" {t}")).unwrap_or_default());
+        let base = pr.on.iter().find_map(|url| self.first_of(std::slice::from_ref(url)));
+        let (at, text, line_at) = match (self.first_of(above), base) {
+            (Some(first), _) => {
+                let start = self.line_at(first).start;
+                (start, format!("{line}\n"), start)
+            }
+            (None, Some(base)) => {
+                let under = self.line_at(base);
+                let depth = depth_of(&self.text[under.clone()]);
+                let mut end = under.end;
+                while end < self.text.len() {
+                    let next = self.line_at(end + 1);
+                    if depth_of(&self.text[next.clone()]) <= depth {
+                        break;
+                    }
+                    end = next.end;
+                }
+                (end, format!("\n{line}"), end + 1)
+            }
+            (None, None) => (self.text.len(), format!("\n{line}"), self.text.len() + 1),
+        };
+        self.insert(at, &text);
+        let number = line_at + open.len()..line_at + open.len() + pr.number().len();
+        self.links.push((number, pr.url.clone()));
+        self.links.sort_by_key(|(link, _)| link.start);
         self.stale = true;
+    }
+
+    /// Move the lines of `urls` one step in or out. A line whose opening was retyped is left alone.
+    fn step(&mut self, urls: &[String], deeper: bool) {
+        let mut lines: Vec<usize> = self
+            .links
+            .iter()
+            .filter(|(_, url)| urls.contains(url))
+            .map(|(link, _)| self.line_at(link.start).start)
+            .collect();
+        lines.dedup();
+        for start in lines.into_iter().rev() {
+            let line = &self.text[self.line_at(start)];
+            let depth = depth_of(line);
+            let was = lead(depth);
+            if !line.starts_with(&was) || (!deeper && depth == 0) {
+                continue;
+            }
+            self.remove(start..start + was.len());
+            self.insert(start, &lead(if deeper { depth + 1 } else { depth - 1 }));
+        }
     }
 
     /// Take out the bytes in `cut`, with any link that reaches into them.
@@ -53,11 +125,13 @@ impl Linked {
     }
 
     /// Put a PR's line in or take it out, leaving the rest of the text as it
-    /// was typed. `before` and `after` are how many PRs the message names, so
-    /// an ask nobody reworded keeps agreeing with the count.
-    pub fn set_pr(&mut self, pr: &ReviewPr, on: bool, before: usize, after: usize) {
+    /// was typed. `above` are the PRs stacked on it, which move a step in or
+    /// out with it. `before` and `after` are how many PRs the message names,
+    /// so an ask nobody reworded keeps agreeing with the count.
+    pub fn set_pr(&mut self, pr: &ReviewPr, on: bool, above: &[String], before: usize, after: usize) {
         if on {
-            self.push_pr(pr);
+            self.put_pr(pr, above);
+            self.step(above, true);
         } else {
             let mine: Vec<usize> = self.links.iter().filter(|(_, url)| *url == pr.url).map(|(l, _)| l.start).collect();
             // Last first, so the earlier lines stay where they were found.
@@ -67,6 +141,7 @@ impl Linked {
                 // A line takes the break before it, or the one after when it is first.
                 self.remove(if start > 0 { start - 1..end } else { start..(end + 1).min(self.text.len()) });
             }
+            self.step(above, false);
         }
         let (was, now) = (default_ask(before), default_ask(after));
         let first = self.text.find('\n').unwrap_or(self.text.len());
@@ -213,9 +288,63 @@ mod tests {
                 label: "o/r#7".into(),
                 title: Some("fix <it>".into()),
                 url: "https://github.com/o/r/pull/7".into(),
+                on: Vec::new(),
             },
-            ReviewPr { label: "o/r#8".into(), title: None, url: "https://github.com/o/r/pull/8".into() },
+            ReviewPr {
+                label: "o/r#8".into(),
+                title: None,
+                url: "https://github.com/o/r/pull/8".into(),
+                on: Vec::new(),
+            },
         ]
+    }
+
+    #[test]
+    fn a_stacked_pr_is_indented_under_the_one_it_is_on_and_follows_it_in_and_out() {
+        let url = |n: u32| format!("https://github.com/o/r/pull/{n}");
+        let pr = |n: u32, on: &[u32]| ReviewPr {
+            label: format!("o/r#{n}"),
+            title: Some(format!("t{n}")),
+            url: url(n),
+            on: on.iter().map(|n| url(*n)).collect(),
+        };
+        let (base, mid, top, alone) = (pr(1, &[]), pr(2, &[1]), pr(3, &[2, 1]), pr(9, &[]));
+        let mut d = Linked::for_prs(&[base.clone(), mid.clone(), top.clone(), alone.clone()]);
+        let ask = "Could I get some eyes on these PRs?";
+        assert_eq!(
+            d.text,
+            format!("{ask}\n\u{2022} #1 t1\n    \u{25e6} #2 t2\n        \u{25e6} #3 t3\n\u{2022} #9 t9")
+        );
+        let linked = |d: &Linked| d.links.iter().map(|(link, _)| d.text[link.clone()].to_string()).collect::<Vec<_>>();
+        assert_eq!(linked(&d), ["#1", "#2", "#3", "#9"]);
+
+        // Without the PR in the middle, the one on top of it moves a step out.
+        d.set_pr(&mid, false, &[url(3)], 4, 3);
+        assert_eq!(d.text, format!("{ask}\n\u{2022} #1 t1\n    \u{25e6} #3 t3\n\u{2022} #9 t9"));
+        assert_eq!(linked(&d), ["#1", "#3", "#9"]);
+        // Back in, it takes its place between them.
+        d.set_pr(&mid, true, &[url(3)], 3, 4);
+        assert_eq!(
+            d.text,
+            format!("{ask}\n\u{2022} #1 t1\n    \u{25e6} #2 t2\n        \u{25e6} #3 t3\n\u{2022} #9 t9")
+        );
+        assert_eq!(linked(&d), ["#1", "#2", "#3", "#9"]);
+
+        // The top of a stack rejoins at the end of what is under its base, and the base before its stack.
+        d.set_pr(&top, false, &[], 4, 3);
+        d.set_pr(&top, true, &[], 3, 4);
+        assert_eq!(
+            d.text,
+            format!("{ask}\n\u{2022} #1 t1\n    \u{25e6} #2 t2\n        \u{25e6} #3 t3\n\u{2022} #9 t9")
+        );
+        d.set_pr(&base, false, &[url(2), url(3)], 4, 3);
+        assert_eq!(d.text, format!("{ask}\n\u{2022} #2 t2\n    \u{25e6} #3 t3\n\u{2022} #9 t9"));
+        d.set_pr(&base, true, &[url(2), url(3)], 3, 4);
+        assert_eq!(
+            d.text,
+            format!("{ask}\n\u{2022} #1 t1\n    \u{25e6} #2 t2\n        \u{25e6} #3 t3\n\u{2022} #9 t9")
+        );
+        assert_eq!(linked(&d), ["#1", "#2", "#3", "#9"]);
     }
 
     #[test]
@@ -236,17 +365,17 @@ mod tests {
         let prs = prs();
         let mut d = Linked::for_prs(&prs);
         d.text.push_str("\nthanks!");
-        d.set_pr(&prs[0], false, 2, 1);
+        d.set_pr(&prs[0], false, &[], 2, 1);
         assert_eq!(d.text, "Could I get some eyes on this PR?\n\u{2022} #8\nthanks!");
         assert_eq!(&d.text[d.links[0].0.clone()], "#8");
-        d.set_pr(&prs[0], true, 1, 2);
+        d.set_pr(&prs[0], true, &[], 1, 2);
         assert_eq!(d.text, "Could I get some eyes on these PRs?\n\u{2022} #8\nthanks!\n\u{2022} #7 fix <it>");
         // A reworded ask is left alone.
         d.text.insert_str(0, "Hi. ");
         for (link, _) in &mut d.links {
             *link = link.start + 4..link.end + 4;
         }
-        d.set_pr(&prs[1], false, 2, 1);
+        d.set_pr(&prs[1], false, &[], 2, 1);
         assert_eq!(d.text, "Hi. Could I get some eyes on these PRs?\nthanks!\n\u{2022} #7 fix <it>");
         assert_eq!(d.markdown().matches("](").count(), 1);
     }
