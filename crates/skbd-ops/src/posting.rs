@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
+use skbd_board::said::FROM_THE_PANE;
 use skbd_config::config;
 use skbd_plugin_api::Action;
 use skbd_plugin_api::review::{Discussion, NewReply, NewThread};
@@ -400,7 +401,7 @@ pub fn ask_for_text(ops: &Ops, subject: &Subject) -> Result<()> {
     })?;
     let place = subject.place.worktree.as_ref().map(|dir| dir.display().to_string()).unwrap_or_default();
     let text = format!(
-        "The person is about to open a pull request for the work in {place}. Write its title and body for them, from the repository's pull request template when it has one. Save the body to a file outside the repository and run `skbd propose {} --title \"...\" --body <file>`. Do not push and do not open the pull request.",
+        "[{0}] A request for a pull request's text, {FROM_THE_PANE}\n\nThe person is about to open a pull request for the work in {place}. Write its title and body for them, from the repository's pull request template when it has one. Save the body to a file outside the repository and run `skbd propose {0} --title \"...\" --body <file>`. Do not push and do not open the pull request.",
         subject.task
     );
     match crate::agents::say(ops, &subject.task, &text, None)? {

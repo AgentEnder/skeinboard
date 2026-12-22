@@ -10,12 +10,14 @@ use std::sync::LazyLock;
 use regex::Regex;
 use skbd_agents::mux;
 pub use skbd_board::comments::{
-    Addressed, Asked, Book, By, Comment, Place, Proposal, Reply, Side, Spot, Thread, change, dir, lines_of, locate,
-    now, read, with_lines,
+    Addressed, Asked, Book, By, Comment, Place, Proposal, Reply, Side, Spot, Thread, between, change, dir, lines_of,
+    locate, now, read, with_lines,
 };
 use skbd_store::model::{Asker, Front};
 use skbd_store::store;
 use skbd_worktrees::changes::{self as git, Span, Version};
+
+use skbd_board::said::FROM_THE_PANE;
 
 use crate::agents::{self, Told};
 use crate::changes::{Subject, subject, worktree_for};
@@ -414,10 +416,8 @@ fn message(task: &Task, waiting: &Waiting) -> String {
     let side = if comment.place.side == Side::Old { ", as it was before the change" } else { "" };
     let mut parts = Vec::new();
     match &waiting.reply {
-        None => parts.push(format!("[{name}] A comment on {place}{side}, from the board's review pane.")),
-        Some(_) => {
-            parts.push(format!("[{name}] A reply under the comment on {place}{side}, from the board's review pane."))
-        }
+        None => parts.push(format!("[{name}] A comment on {place}{side}, {FROM_THE_PANE}")),
+        Some(_) => parts.push(format!("[{name}] A reply under the comment on {place}{side}, {FROM_THE_PANE}")),
     }
     let own = comment.by == By::You;
     // The agent has read what it was sent before. Anything else in the thread is told now.

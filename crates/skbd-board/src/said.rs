@@ -172,10 +172,15 @@ pub fn dir(store_dir: &Path) -> PathBuf {
     store_dir.join("said")
 }
 
+/// How the first line of a comment sent to an agent ends.
+pub const FROM_THE_PANE: &str = "from the board's review pane.";
+
 /// Whether the board typed a message itself: a brief to read, or a message it passed on.
 fn from_the_board(text: &str) -> bool {
     let brief = text.starts_with("Read ") && text.contains("/briefs/") && text.contains("follow it exactly");
-    brief || text.starts_with("Message from ") || text.starts_with("# Message from ")
+    // A comment is shown in its own thread.
+    let comment = text.starts_with('[') && text.lines().next().is_some_and(|line| line.ends_with(FROM_THE_PANE));
+    brief || comment || text.starts_with("Message from ") || text.starts_with("# Message from ")
 }
 
 /// Whether `kept` is what is held here of a message that read `text`.
@@ -272,6 +277,7 @@ mod tests {
         assert_eq!(said("  push it  ").as_deref(), Some("push it"));
         assert_eq!(said("Read /s/briefs/t-x.md and follow it exactly. It is your whole brief for task t-x."), None);
         assert_eq!(said("Message from somebody at a command line, sent through Skeinboard: hi"), None);
+        assert_eq!(said("[t-x/c3] A comment on src/a.rs:4, from the board's review pane.\n\nWhy?"), None);
         assert_eq!(said(""), None);
         let long = said(&"é".repeat(MOST + 5)).unwrap();
         assert_eq!(long.chars().count(), MOST + 1);

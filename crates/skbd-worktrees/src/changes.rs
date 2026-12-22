@@ -640,6 +640,13 @@ pub fn undo(tree: &Path, sha: &str) -> Result<String> {
     commit_of(tree, "HEAD")
 }
 
+/// What one commit changed, as a patch.
+pub fn commit_patch(dir: &Path, sha: &str) -> Result<String> {
+    let plain = ["-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false"];
+    let show = ["show", "--format=", "--patch", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", sha];
+    Ok(String::from_utf8_lossy(&raw(dir, &[plain.as_slice(), &show].concat())?).into_owned())
+}
+
 /// The whole name of a commit given by part of it.
 pub fn commit_named(tree: &Path, sha: &str) -> Result<String> {
     if sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
