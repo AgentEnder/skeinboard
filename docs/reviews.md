@@ -133,7 +133,7 @@ Comments that arrive on your PR after its last push are tracked apart from verdi
 
 ## Ask for review in Slack
 
-Press `s`, or the header's **ask for review N** button, to draft a Slack message that asks for review of your PRs in **in review**. Click a PR in the list to put it in the message or take it out. A PR stacked on another one in the message is listed right under it, indented one step for each PR below it. When the PRs come from more than one repository, each repository's PRs sit together under a line that names it. Edit the text freely, and press `cmd-enter` or **copy** to copy it. The links paste into Slack as links. A link is one piece of the text, so it is selected and deleted whole. To link some words, select them and press `cmd-k`. The board posts nothing itself.
+Press `s`, or the header's **ask for review N** button, to draft a Slack message that asks for review of your PRs in **in review**. Click a PR in the list to put it in the message or take it out. The draft is markdown. The PRs are a list, and a PR stacked on another one in the message is nested right under it, one step for each PR below it. When the PRs come from more than one repository, each repository's PRs sit together under its name in bold, with a blank line between repositories. Edit the text freely, and press `cmd-enter` or **copy** to copy it. The links paste into Slack as links. A link is one piece of the text, so it is selected and deleted whole. To link some words, select them and press `cmd-k`. The board posts nothing itself.
 
 ## From the command line
 
