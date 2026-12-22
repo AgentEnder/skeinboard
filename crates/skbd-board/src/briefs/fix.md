@@ -6,6 +6,8 @@ A review of this pull request for task {{task}} on Skeinboard found changes are 
 
 {{review}}
 
+Its findings are also filed on their lines. skbd comments {{task}} lists the open ones with their ids.
+
 ## 2. Fix the blocking findings
 
 {{where}}
@@ -18,7 +20,7 @@ Run the checks for what you touched. Commit and push to the PR branch. If a push
 
 ## 3. Record it
 
-Record each finding and what you did about it with "skbd note {{task}} ...", then run "skbd set {{task}} pr-open". That is what starts the next review.
+Answer each filed finding in its thread. For one you fixed, run skbd reply {{task}}/<comment> "<what you did>" --addressed --commit <sha>. For one that does not hold, run skbd reply {{task}}/<comment> "<why not>". Record the rest with "skbd note {{task}} ...". Then run "skbd set {{task}} pr-open". That is what starts the next review.
 If you could not fix a blocking finding that holds, run skbd set {{task}} needs-input --note "<what you need>" instead.
 
 ## Rules

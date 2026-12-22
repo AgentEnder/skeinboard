@@ -29,7 +29,17 @@ Check every finding against the code before you keep it, and give each one a fil
 
 Write the draft review to {{draft}}: the verdict, then the blocking findings, then the suggestions.
 
-## 3. Record the verdict
+## 3. File each finding on its lines
+
+The person reads your findings beside the code, so do this whether a skill or you wrote the draft. First run "skbd comments {{task}}" to see what is filed already, and file nothing twice.
+
+- skbd comment {{task}} <path>:<line>-<line> "<the finding>" --pr {{pr}}
+
+Add --blocking to one you would refuse to merge over. Count the lines at the PR's head, or add --old and count them before the change when the finding is on removed code. A path alone is the whole file. When the fix is a few lines, write what the lines should be to a file outside the repo and add --suggest <file>.
+Write each one so that it stands by itself: what goes wrong, when, and what would fix it. The person may post it to the PR as you wrote it.
+When a finding filed before is dealt with in the PR as it is now, run skbd reply {{task}}/<comment> "<what changed>" --addressed.
+
+## 4. Record the verdict
 
 The board shows the verdict on the task's card. Record exactly one before your last message:
 
@@ -41,6 +51,6 @@ If you could not finish the review, run skbd set {{task}} failed --note "<what s
 
 ## Rules
 
-- Post nothing. Do not comment, approve, request changes or push on GitHub, and do not write to Linear or Slack.
+- Post nothing. skbd comment stays on the board. Do not comment, approve, request changes or push on GitHub, and do not write to Linear or Slack.
 {{branch_rule}}
 - End with where the draft is saved and the verdict you recorded.

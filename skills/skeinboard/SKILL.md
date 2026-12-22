@@ -179,6 +179,22 @@ In a built-in terminal the board refuses Claude Code's `AskUserQuestion` tool an
 `skbd ask-user` command to run in its place. Run that command as it is given. Outside a task's
 terminal `skbd ask-user` fails, so ask in the conversation.
 
+## Answer the user's comments on the code
+
+The user comments on a task's changes in the board's review pane. Each comment reaches you as a
+message that starts with its name, such as `[t-owner-repo-123/c3]`.
+
+```bash
+skbd reply t-owner-repo-123/c3 "It returns early now." --addressed   # you dealt with it
+skbd reply t-owner-repo-123/c3 "Which of the two?" --needs-you       # you cannot go on
+skbd comments <id>                                                   # what is still open
+```
+
+- Answer in the thread with `skbd reply`. The user reads the pane and not your terminal.
+- When a comment asks for a change, make one commit for that comment and do not push. The user
+  reads the commit from the thread and pushes it. `--addressed` records your last commit.
+- Never resolve a comment or answer on GitHub. Both are the user's to do.
+
 ## Show the user a draft
 
 Show the user anything another person will read before you send it. That covers a PR body, a review,
@@ -263,6 +279,12 @@ posts nothing.
 
 When you are the reviewer, finish with a verdict. Use the repo's `review-pr` skill when it has one.
 
+File each finding on its lines, so the user can read it beside the code and post it from there.
+
+```bash
+skbd comment <id> src/watch.rs:40-52 "The handle leaks when open fails." --blocking
+```
+
 ```bash
 skbd verdict <id> passed --note "one line on why" --draft <path to the review>
 skbd verdict <id> changes-needed --note "the main blocking finding" --draft <path to the review>
@@ -271,8 +293,8 @@ skbd verdict <id> changes-needed --note "the main blocking finding" --draft <pat
 `changes-needed` means at least one finding blocks the merge. If you cannot finish, set the task to
 `failed` with a note. Add `--pr owner/repo#123` when the task holds more than one PR.
 
-A verdict on somebody else's PR puts the task in `mine`, because the user still has to post the
-review. Do not post it for them unless they ask.
+A verdict on somebody else's PR puts the task on the review board (`skbd board --review`), because
+the user still has to post the review. Do not post it for them unless they ask.
 
 `skbd auto-review <id> on` makes the board review the PR again each time it is pushed after a review
 requested changes. `off` ends it.
