@@ -3132,6 +3132,27 @@ fn replace(command: &mut std::process::Command) -> std::io::Result<()> {
     command.spawn().map(drop)
 }
 
+/// Start over with the allocator told to give freed memory back.
+///
+/// The Mac's allocator keeps the pages of large blocks after they are freed,
+/// so the board would stay as large as the largest review it has shown. The
+/// setting is only read as a process starts.
+#[cfg(target_os = "macos")]
+fn give_memory_back() {
+    const SETTING: &str = "MallocLargeCache";
+    if std::env::var_os(SETTING).is_some() {
+        // SAFETY: nothing else is running yet, so no thread is reading the environment.
+        // The agents and terminals started from here keep the usual setting.
+        return unsafe { std::env::remove_var(SETTING) };
+    }
+    let Some(exe) = PROGRAM.as_ref() else { return };
+    let mut command = std::process::Command::new(exe);
+    command.args(std::env::args_os().skip(1)).env(SETTING, "0");
+    if let Err(err) = replace(&mut command) {
+        cli::log("error", &format!("the allocator kept its usual setting: {err}"));
+    }
+}
+
 /// Why a scan left Linear out, as its notes say it.
 fn linear_note(out: &str) -> Option<String> {
     out.lines()
@@ -3343,6 +3364,8 @@ pub fn run() {
     if args.first().is_some_and(|a| a == "--probe-audio") {
         return audio::probe(&args[1..]);
     }
+    #[cfg(target_os = "macos")]
+    give_memory_back();
     gpui::application().with_assets(gpui::assets::Assets).run(|cx: &mut App| {
         gpui::init(cx);
         fonts::load(cx);
