@@ -195,7 +195,7 @@ skbd detach 123 github:owner/repo#130
 
 `attach` takes `--state` and `--title` for the new ref. It refuses a ref that another task holds. `detach` refuses to remove a task's last ref, so use `rm` for that.
 
-A sweep puts a ref back when GitHub or Linear still links it to the task. That happens when a follow-up ticket cites the PR that exposed it, because Linear records the citation as a link to the PR. `split` moves the ref to a task of its own and remembers the link in `<store>/apart.json`, so no sweep follows it again.
+A sweep puts a ref back when GitHub or Linear still links it to the task. That happens when a follow-up ticket cites the PR that exposed it, because Linear records the citation as a link to the PR. `split` moves the ref to a task of its own and remembers the link in `<store>/apart.json`, so no sweep follows it again. It also takes out an issue you [merged in as a related task](./agents.md#work-several-tasks-in-one-pr).
 
 ```sh
 skbd split t-eng-42 linear:ENG-57

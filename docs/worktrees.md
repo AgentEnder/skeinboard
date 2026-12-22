@@ -62,7 +62,7 @@ A sweep can see the new PR before the agent reports it, and it makes a second ta
 | a GitHub issue       | the issue's repo, which is always first      | add other repos, never remove it      |
 | a Linear ticket only | `github.defaultRepo`, when it has a checkout | pick any repos, in any order, or none |
 
-The box under the repos takes instructions for the agent. It is optional. Use it for anything the issue does not say. Press `tab` to reach it, and `cmd-enter` in either box to start.
+The next box picks [related tasks](./agents.md#work-several-tasks-in-one-pr) to settle in the same PR. The last one takes instructions for the agent, for anything the issue does not say. Both are optional. Press `tab` to move between the boxes, and `cmd-enter` in any of them to start.
 
 Every repo picked gets a worktree on the same branch, and the agent starts in the first. For a ticket with no repo picked, the agent starts in the main checkout of your default repo, works out where the ticket belongs and cuts a worktree there. It records that worktree on the task with `skbd start`.
 
