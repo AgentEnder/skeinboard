@@ -1,0 +1,2 @@
+# The brief templates and test fixtures are compiled in, so every system checks out the same bytes.
+* text=auto eol=lf
