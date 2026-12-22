@@ -26,7 +26,7 @@ image = "0.25"
 markdown = "1.0.0"
 matroska-demuxer = "0.8"
 notify = "8"
-similar = "2.7"
+similar.workspace = true
 regex.workspace = true
 rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "vorbis", "wav"] }
 serde.workspace = true

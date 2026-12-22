@@ -8,6 +8,7 @@ description = "Skeinboard's worktree planning."
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 skbd-config.workspace = true
