@@ -16,10 +16,16 @@ impl ReviewPr {
     pub fn number(&self) -> String {
         format!("#{}", self.label.rsplit('#').next().unwrap_or(&self.label))
     }
+
+    /// The repository it is in, as `owner/name`.
+    pub fn repo(&self) -> &str {
+        self.label.rsplit_once('#').map_or("", |(repo, _)| repo)
+    }
 }
 
 /// Your open, non-draft PRs in the review column, once each, in its order.
-/// A task stacked on another one there comes right after it.
+/// A task stacked on another one there comes right after it, and the PRs of
+/// one repository are together. A stack is only followed inside a repository.
 pub fn review_prs(review: &[&Task]) -> Vec<ReviewPr> {
     let stacked_on = |t: &Task, under: &Task| t.stack.iter().flat_map(|s| &s.on).any(|link| link.id == under.id);
     let mut out: Vec<ReviewPr> = Vec::new();
@@ -52,6 +58,13 @@ pub fn review_prs(review: &[&Task]) -> Vec<ReviewPr> {
             waiting.extend(above.map(|above| (*above, below.clone())));
         }
     }
+    let repo_of: Vec<(String, String)> = out.iter().map(|pr| (pr.url.clone(), pr.repo().to_string())).collect();
+    for pr in &mut out {
+        let home = pr.repo().to_string();
+        pr.on.retain(|url| repo_of.iter().any(|(other, repo)| other == url && *repo == home));
+    }
+    let first = |pr: &ReviewPr| repo_of.iter().position(|(_, repo)| repo == pr.repo());
+    out.sort_by_key(first);
     out
 }
 
@@ -151,6 +164,25 @@ mod tests {
                 ("o/r#2", vec![url(1)]),
                 ("o/r#3", vec![url(2), url(1)]),
             ]
+        );
+        // The PRs of a repository are together, and a stack does not cross into another.
+        let elsewhere = Task {
+            id: "elsewhere".into(),
+            prs: vec![Ref {
+                label: "o/other#5".into(),
+                url: Some("https://github.com/o/other/pull/5".into()),
+                ..pr(5, "open", false)
+            }],
+            stack: Some(Stack {
+                on: vec![StackLink { id: "base".into(), ..StackLink::default() }],
+                ..Stack::default()
+            }),
+            ..Task::default()
+        };
+        let listed = review_prs(&[&alone, &elsewhere, &base, &mid]);
+        assert_eq!(
+            listed.iter().map(|p| (p.label.as_str(), p.repo(), p.on.len())).collect::<Vec<_>>(),
+            [("o/r#9", "o/r", 0), ("o/r#1", "o/r", 0), ("o/r#2", "o/r", 1), ("o/other#5", "o/other", 0)]
         );
         // A task whose base is not out for review stands alone.
         assert_eq!(review_prs(&[&top])[0].on, Vec::<String>::new());

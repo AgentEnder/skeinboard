@@ -48,7 +48,9 @@ impl Composer {
         let (pr, on) = (pick.pr.clone(), pick.on);
         let above: Vec<String> =
             self.picks.iter().filter(|pick| pick.pr.on.contains(&pr.url)).map(|pick| pick.pr.url.clone()).collect();
-        self.draft.set_pr(&pr, on, &above, before, self.picked());
+        let picked: Vec<slack::ReviewPr> =
+            self.picks.iter().filter(|pick| pick.on).map(|pick| pick.pr.clone()).collect();
+        self.draft.set_pr(&pr, on, &above, &picked, before);
     }
 }
 
