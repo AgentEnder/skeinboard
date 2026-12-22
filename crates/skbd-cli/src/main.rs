@@ -91,6 +91,10 @@ fn main() {
         unsafe { std::env::remove_var("LINEAR_TOKEN") };
     }
     let outcome = match command {
+        Some("--version" | "-V") => {
+            println!("skbd {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         Some("daemon") => skbd_daemon::control::command(&args[1..], &env),
         Some("term") => term::run(&args[1..]),
         Some("hook") => hook(&args[1..]),

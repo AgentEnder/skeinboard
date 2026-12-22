@@ -121,7 +121,7 @@ mkdir -p ~/.local/bin
 ln -sfn "$PWD/app/target/Skeinboard.app/Contents/MacOS/skbd" ~/.local/bin/skbd
 ```
 
-`~/.local/bin` must be on your `PATH`. `skbd help` prints the commands when the link works.
+`~/.local/bin` must be on your `PATH`. `skbd --version` prints the version when the link works, and `skbd help` lists the commands.
 
 ### Link the skill
 

@@ -97,6 +97,14 @@ skbd monitor [--interval=N]
 
 The same, ending once no agent is working.
 
+### `skbd --version`
+
+```text
+skbd --version
+```
+
+Which skbd this is.
+
 ## Change tasks
 
 ### `skbd new`

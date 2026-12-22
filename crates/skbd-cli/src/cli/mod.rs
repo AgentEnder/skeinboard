@@ -186,6 +186,8 @@ fn usage(store: &Store) -> String {
   watch  [--interval=N] [--once]        print a task when its status or column changes
   monitor [--interval=N]                the same, ending once no agent is working
 
+  --version                             which skbd this is
+
 Records live in {tasks} (the `store` setting). Journal: {events}.
 Terminal statuses are {terminal}; everything else is live."#,
         lanes = store::LANES.join("|"),

@@ -106,7 +106,7 @@ fn paragraphs(lines: &[String]) -> Vec<String> {
 /// The commands under what somebody wants to do, in the order the page has them.
 const TOPICS: &[(&str, &[&str])] = &[
     ("Open the board", &["skbd", "ui", "themes", "theme"]),
-    ("Read tasks", &["list", "board", "show", "feedback", "needs-rebase", "watch", "monitor"]),
+    ("Read tasks", &["list", "board", "show", "feedback", "needs-rebase", "watch", "monitor", "--version"]),
     ("Change tasks", &["new", "set", "field", "note", "attach", "detach", "split", "hold", "release"]),
     ("Start and reach agents", &["launch", "spawn", "focus", "tell", "agents", "adopt", "move", "mux", "prompt"]),
     ("Review and merge", &["review", "verdict", "loop", "ready", "approve-ci", "merge", "close-issue"]),

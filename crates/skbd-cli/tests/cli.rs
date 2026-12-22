@@ -190,6 +190,16 @@ fn the_help_lists_every_command_and_an_unknown_one_is_refused() {
     assert_eq!(s.work(&["scan"]).code, 1);
 }
 
+#[test]
+fn asking_for_the_version_prints_it_and_opens_nothing() {
+    let s = Sandbox::new();
+    for flag in ["--version", "-V"] {
+        let ran = s.bare(&[], &[flag]);
+        assert_eq!((ran.code, ran.out.as_str()), (0, concat!("skbd ", env!("CARGO_PKG_VERSION"))), "{}", ran.err);
+    }
+    assert!(std::fs::read_dir(s.store()).unwrap().next().is_none(), "the store is untouched");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn the_board_is_not_opened_without_a_display() {
