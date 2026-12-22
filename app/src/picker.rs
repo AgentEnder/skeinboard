@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::BoardView;
-use crate::card::{MONO, lettering};
+use crate::card::{MONO, bevel, lettering};
 use crate::menubar::Command;
 use crate::overlay::tip;
 use crate::theme::{BLACK, CLEAR, Pack, Variation, WHITE, alpha, mix};
@@ -28,6 +28,7 @@ impl BoardView {
             .border_color(if chosen { p.accent } else { p.bg })
             .border_l(px(3.))
             .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.card, 1.)))
+            .shadow(bevel(0.09, 0.4))
             .font_family(MONO)
             .text_color(p.ink_dim)
             .cursor_pointer()

@@ -1977,6 +1977,7 @@ impl BoardView {
             .border_1()
             .border_color(p.bg)
             .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.card, 1.)))
+            .shadow(card::bevel(0.09, 0.4))
             .font_family(MONO)
             .text_size(px(11.))
             .text_color(p.ink_dim)

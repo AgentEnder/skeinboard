@@ -1,7 +1,9 @@
 //! One task's card.
 
 use gpui::component::tag::Tag;
-use gpui::{AnyElement, FontWeight, Rgba, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
+use gpui::{
+    AnyElement, BoxShadow, FontWeight, Rgba, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px,
+};
 
 use crate::derive::{self, CiShape, Tone};
 use crate::model::{Herdr, Ref, Task};
@@ -15,6 +17,15 @@ pub type Jump = std::rc::Rc<dyn Fn(&str, &mut gpui::App)>;
 
 fn text(s: impl Into<String>) -> SharedString {
     SharedString::from(s.into())
+}
+
+/// A lit top edge and a shadowed bottom one, which follow the rounded corners.
+/// Both reach a pixel further than they show, because a one-pixel border covers the first.
+pub fn bevel(light: f32, dark: f32) -> Vec<BoxShadow> {
+    vec![
+        BoxShadow::new(px(0.), px(2.), alpha(WHITE, light)).inset(),
+        BoxShadow::new(px(0.), px(-3.), alpha(BLACK, dark)).inset(),
+    ]
 }
 
 /// Beveled cartridge-era lettering: the text over a darker copy of itself a
@@ -84,6 +95,7 @@ pub fn card(
         .rounded(px(p.radius))
         .when(stacked, |card| card.border_dashed())
         .relative()
+        .shadow(bevel(0.08, 0.4))
         .hover(|card| {
             // Lit, and lifted a pixel.
             card.top(px(-1.)).bg(linear_gradient(
