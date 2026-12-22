@@ -4,80 +4,80 @@
 
 Settings live in `~/.skeinboard/config.json`. Read them with `skbd config` and change one with `skbd config set <key> <value>` or `skbd config unset <key>`. The settings window in the board edits the same file.
 
-A setting with an environment variable takes its value from the variable when that is set.
+Where a setting has an environment variable, the variable wins over the file.
 
 ## Sweeps
 
-| Setting | Kind | Default | Environment | What it is |
-| --- | --- | --- | --- | --- |
-| `feedback.ignore` | json | `[]` |  | Logins whose comments and reviews never count as review feedback, such as a CI bot |
-| `ui.rescan` | duration | `5m` |  | How often the open board sweeps, such as 5m; "off" for never. Takes effect at the next launch |
-| `ui.scan` | boolean | `true` |  | Whether the board sweeps once as it opens |
+| Setting | What it is | Default |
+| --- | --- | --- |
+| `feedback.ignore` | Logins whose comments and reviews never count as review feedback, such as a CI bot | `[]` |
+| `ui.rescan` | How often the open board sweeps, such as 5m; "off" for never. Takes effect at the next launch | `5m` |
+| `ui.scan` | Whether the board sweeps once as it opens | `true` |
 
 ## Repositories
 
-| Setting | Kind | Default | Environment | What it is |
-| --- | --- | --- | --- | --- |
-| `checkouts` | json | `{}` | `SKBD_CHECKOUTS` | Owner/repo to {path, baseRef}: its main checkout, and the ref new work is cut from when pinned |
-| `reposDir` | path | unset | `SKBD_REPOS_DIR` | Where a repo not named in checkouts is looked for, as <reposDir>/<repo> |
-| `worktreeRoot` | path | unset |  | Worktrees are made at <worktreeRoot>/<repo>/<name> |
+| Setting | What it is | Default | Variable |
+| --- | --- | --- | --- |
+| `checkouts` | Owner/repo to {path, baseRef}: its main checkout, and the ref new work is cut from when pinned | `{}` | `SKBD_CHECKOUTS` |
+| `reposDir` | Where a repo not named in checkouts is looked for, as `<reposDir>/<repo>` | unset | `SKBD_REPOS_DIR` |
+| `worktreeRoot` | Worktrees are made at `<worktreeRoot>/<repo>/<name>` | unset |  |
 
 ## Agents
 
-| Setting | Kind | Default | Environment | What it is |
-| --- | --- | --- | --- | --- |
-| `mux` | text | unset | `SKBD_MUX` | Where new agents open: builtin, herdr, tmux, orca or a driver of yours |
-| `agent` | text | `claude` | `SKBD_AGENT` | The agent new work is given to: claude or codex |
-| `agents.idleClose` | duration | `2h` | `SKBD_IDLE_CLOSE` | How long an agent may sit idle before its tab is closed, such as 2h; "off" for never |
-| `prompts` | json | `{}` |  | The files that hold your brief templates and each repo's own instructions, by owner/repo (or "*") and then by brief; `skbd prompt` edits it |
-| `work.reviewRounds` | number | `5` |  | How many times a review loop reviews and fixes a PR before it asks you; 0 for no loop |
-| `work.fixCi` | text | `on` |  | Start "fix CI" when a PR of yours has failing checks: on or off |
-| `work.restack` | text | `on` |  | Restack the tasks above a task when its agent pushes: on or off |
-| `work.secondReviewer` | text | `auto` |  | Who reviews again after a review loop passes: auto for the other installed agent, an agent's name, or off |
-| `herdr.bin` | text | `herdr` | `SKBD_HERDR_BIN` | The herdr program |
-| `herdr.space` | text | `skeinboard` | `SKBD_HERDR_SPACE` | The herdr workspace agents open in |
-| `tmux.bin` | text | `tmux` | `SKBD_TMUX_BIN` | The tmux program |
-| `tmux.socket` | text | `skeinboard` | `SKBD_TMUX_SOCKET` | The tmux server agents open on |
-| `orca.bin` | text | unset | `SKBD_ORCA_BIN` | The orca program; unset looks in Orca.app, then on PATH |
+| Setting | What it is | Default | Variable |
+| --- | --- | --- | --- |
+| `mux` | Where new agents open: builtin, herdr, tmux, orca or a driver of yours | unset | `SKBD_MUX` |
+| `agent` | The agent new work is given to: claude or codex | `claude` | `SKBD_AGENT` |
+| `agents.idleClose` | How long an agent may sit idle before its tab is closed, such as 2h; "off" for never | `2h` | `SKBD_IDLE_CLOSE` |
+| `prompts` | The files that hold your brief templates and each repo's own instructions, by owner/repo (or "*") and then by brief; `skbd prompt` edits it | `{}` |  |
+| `work.reviewRounds` | How many times a review loop reviews and fixes a PR before it asks you; 0 for no loop | `5` |  |
+| `work.fixCi` | Start "fix CI" when a PR of yours has failing checks: on or off | `on` |  |
+| `work.restack` | Restack the tasks above a task when its agent pushes: on or off | `on` |  |
+| `work.secondReviewer` | Who reviews again after a review loop passes: auto for the other installed agent, an agent's name, or off | `auto` |  |
+| `herdr.bin` | The herdr program | `herdr` | `SKBD_HERDR_BIN` |
+| `herdr.space` | The herdr workspace agents open in | `skeinboard` | `SKBD_HERDR_SPACE` |
+| `tmux.bin` | The tmux program | `tmux` | `SKBD_TMUX_BIN` |
+| `tmux.socket` | The tmux server agents open on | `skeinboard` | `SKBD_TMUX_SOCKET` |
+| `orca.bin` | The orca program; unset looks in Orca.app, then on PATH | unset | `SKBD_ORCA_BIN` |
 
 ## The board
 
-| Setting | Kind | Default | Environment | What it is |
-| --- | --- | --- | --- | --- |
-| `store` | path | `~/.skeinboard` | `SKBD_STORE` | Where tasks, notes, the log and theme packs are kept. Takes effect at the next launch |
-| `themesDir` | path | unset | `SKBD_THEMES_DIR` | Your theme packs |
+| Setting | What it is | Default | Variable |
+| --- | --- | --- | --- |
+| `store` | Where tasks, notes, the log and theme packs are kept. Takes effect at the next launch | `~/.skeinboard` | `SKBD_STORE` |
+| `themesDir` | Your theme packs | unset | `SKBD_THEMES_DIR` |
 
 ## Plugins
 
-| Setting | Kind | Default | Environment | What it is |
-| --- | --- | --- | --- | --- |
-| `plugins.off` | json | `[]` |  | The plugins that are turned off, by name |
+| Setting | What it is | Default |
+| --- | --- | --- |
+| `plugins.off` | The plugins that are turned off, by name | `[]` |
 
-A plugin declares its own settings, and each is saved under the plugin's name. These are the settings of the plugins the board is built with. An installed plugin's settings are listed by `skbd config` and under the plugin in the settings window.
+Each plugin has settings of its own, saved under its name. These belong to the built-in plugins. `skbd config` lists the settings of the ones you install.
 
 ### `github`
 
-| Setting | Kind | Default | Environment | What it is |
-| --- | --- | --- | --- | --- |
-| `github.org` | text | unset | `SKBD_SCAN_ORG` | The one org a sweep covers; unset sweeps everything of yours |
-| `github.defaultRepo` | text | unset | `SKBD_DEFAULT_REPO` | The owner/repo a bare issue or PR number means |
-| `github.limit` | number | `100` | `SKBD_SCAN_GH_LIMIT` | Issues and PRs a sweep asks for |
-| `github.bin` | text | `gh` | `SKBD_GH_BIN` | The gh program |
+| Setting | What it is | Default | Variable |
+| --- | --- | --- | --- |
+| `github.org` | The one org a sweep covers; unset sweeps everything of yours | unset | `SKBD_SCAN_ORG` |
+| `github.defaultRepo` | The owner/repo a bare issue or PR number means | unset | `SKBD_DEFAULT_REPO` |
+| `github.limit` | Issues and PRs a sweep asks for | `100` | `SKBD_SCAN_GH_LIMIT` |
+| `github.bin` | The gh program | `gh` | `SKBD_GH_BIN` |
 
 ### `linear`
 
-| Setting | Kind | Default | Environment | What it is |
-| --- | --- | --- | --- | --- |
-| `linear.limit` | number | `100` | `SKBD_SCAN_LINEAR_LIMIT` | Tickets a sweep asks for |
+| Setting | What it is | Default | Variable |
+| --- | --- | --- | --- |
+| `linear.limit` | Tickets a sweep asks for | `100` | `SKBD_SCAN_LINEAR_LIMIT` |
 
 ### `claude`
 
-| Setting | Kind | Default | Environment | What it is |
-| --- | --- | --- | --- | --- |
-| `claude.bin` | text | `claude` | `SKBD_CLAUDE_BIN` | The claude program a sweep asks for plan usage |
+| Setting | What it is | Default | Variable |
+| --- | --- | --- | --- |
+| `claude.bin` | The claude program a sweep asks for plan usage | `claude` | `SKBD_CLAUDE_BIN` |
 
 ### `codex`
 
-| Setting | Kind | Default | Environment | What it is |
-| --- | --- | --- | --- | --- |
-| `codex.bin` | text | `codex` | `SKBD_CODEX_BIN` | The codex program a sweep asks for plan usage |
+| Setting | What it is | Default | Variable |
+| --- | --- | --- | --- |
+| `codex.bin` | The codex program a sweep asks for plan usage | `codex` | `SKBD_CODEX_BIN` |

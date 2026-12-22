@@ -43,16 +43,19 @@ fn usage(store: &Store) -> String {
   skbd                                  open the board; `skbd <command> --help` shows one command
 
   list   [--json] [--all] [--lane {lanes}]
+                                        every live task, or one column's; --all adds the finished ones
   board  [--json [--full]]              grouped into the board's columns; --full is the app's view
   needs-rebase [--json] [--all]         your PRs whose base moved; --all adds others'
-  show   <id> [--json]
+  show   <id> [--json]                  one task, with its links, its file and its notes
   new    <url> [--title T] [--status S] [--confidence C] [--fixLocation F] [--rationale R]
-  set    <id> <status> [--note "..."]   {statuses}
-  field  <id> --<key> <value> ...       title, confidence, branch, worktree,
+                                        make a task from an issue, ticket or PR link
+  set    <id> <status> [--note "..."]   change its status to {statuses}
+  field  <id> --<key> <value> ...       change any of title, confidence, branch, worktree,
                                         session, sessionUrl, agent, note, fixLocation
   attach <id> <url> [--state S] [--title T]
+                                        add an issue, ticket or PR to a task
   split <id> <ref>                      give one of a task's refs a task of its own, and keep a sweep from folding it back
-  detach <id> <ref>
+  detach <id> <ref>                     take an issue, ticket or PR off a task
   note   <id> "text"                    append to the record body
 
   start  <id> [--agent A] [--branch B] [--worktree W] [--sessionUrl U]
@@ -177,8 +180,11 @@ fn usage(store: &Store) -> String {
   daemon reload                         the daemon becomes the skbd on disk and keeps its terminals open
   term list|open|attach|close           the daemon's terminals, from this terminal
 
-  rm <id> | prune | recover [--list]
-  watch  [--interval=N] [--once] | monitor [--interval=N]
+  rm <id>                               delete the record
+  prune                                 move finished records out of the live folder
+  recover [--list]                      put each record in the folder its status calls for, after a hand edit
+  watch  [--interval=N] [--once]        print a task when its status or column changes
+  monitor [--interval=N]                the same, ending once no agent is working
 
 Records live in {tasks} (the `store` setting). Journal: {events}.
 Terminal statuses are {terminal}; everything else is live."#,
