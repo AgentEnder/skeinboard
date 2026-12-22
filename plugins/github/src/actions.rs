@@ -80,7 +80,7 @@ fn approve_ci(gh: &Gh, repo: &str, number: &str) -> Result<Done> {
     let (owner, name) = repo.split_once('/').unwrap_or_default();
     // The check suites name every held run. The REST run list leaves some out.
     let query = format!(
-        "{{ repository(owner: \"{owner}\", name: \"{name}\") {{ pullRequest(number: {number}) {{\n    headRefOid commits(last: 1) {{ nodes {{ commit {{ checkSuites(first: 50) {{ nodes {{ conclusion app {{ slug }} workflowRun {{ databaseId }} }} }} }} }} }} }} }} }}"
+        "{{ repository(owner: \"{owner}\", name: \"{name}\") {{ pullRequest(number: {number}) {{ headRefOid commits(last: 1) {{ nodes {{ commit {{ checkSuites(first: 50) {{ nodes {{ conclusion app {{ slug }} workflowRun {{ databaseId }} }} }} }} }} }} }} }} }}"
     );
     let answer = gh_step(
         gh,
@@ -94,7 +94,7 @@ fn approve_ci(gh: &Gh, repo: &str, number: &str) -> Result<Done> {
             ".data.repository.pullRequest | .headRefOid, (.commits.nodes[0].commit.checkSuites.nodes[] | select(.conclusion == \"ACTION_REQUIRED\" and .app.slug == \"github-actions\") | .workflowRun.databaseId)",
         ],
     )?;
-    let mut lines = answer.split('\n').filter(|line| !line.is_empty());
+    let mut lines = answer.lines().filter(|line| !line.is_empty());
     let sha = lines.next().unwrap_or_default();
     let runs: Vec<&str> = lines.collect();
     if !SHA.is_match(sha) {
