@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Draw the pictures the guides use, off screen and from sample tasks, into public/pictures.
+# Run it again when the board's look changes.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+mise exec -- cargo build --quiet -p skeinboard --example pictures --features pictures
+
+# One run of the program: a theme, a window size, and the pictures to draw.
+draw() {
+  local theme=$1 size=$2 home="$work/$1-$2"
+  shift 2
+  mkdir -p "$home/.skeinboard"
+  SKBD_THEME=$theme SKBD_DIR="$home/.skeinboard" \
+    app/target/debug/examples/pictures "$work/out-$theme" "$size" "$@" >/dev/null
+}
+
+draw slate guides board &
+slate=$!
+draw skein guides board card-menu draft ready-to-merge &
+board=$!
+draw skein guides-close agent-working agent-asks review-loop review-passed inbox new-task checkouts &
+close=$!
+wait $slate
+wait $board
+wait $close
+mv "$work/out-slate/board.png" "$work/out-skein/board-slate.png"
+
+for png in "$work"/out-skein/*.png; do
+  name=$(basename "$png" .png)
+  sips -Z 1800 -s format jpeg -s formatOptions 80 "$png" --out "docs-site/public/pictures/$name.jpg" >/dev/null
+  echo "docs-site/public/pictures/$name.jpg"
+done

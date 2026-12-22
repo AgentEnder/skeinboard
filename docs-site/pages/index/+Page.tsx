@@ -45,9 +45,9 @@ export default function LandingPage() {
 
       <img
         className="shot"
-        src={applyBaseUrl('/board.jpg')}
-        width={2000}
-        height={1250}
+        src={applyBaseUrl('/pictures/board.jpg')}
+        width={1800}
+        height={1125}
         alt="The board with a day of sample tasks in six columns, from to start to ready to merge."
       />
 

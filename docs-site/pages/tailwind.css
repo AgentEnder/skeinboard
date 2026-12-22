@@ -771,8 +771,10 @@ kbd.key {
   margin: 2.6em 0;
 }
 .prose-content img {
+  display: block;
   max-width: 100%;
   height: auto;
+  border: 1px solid var(--sk-hairline);
   border-radius: var(--radius-sk, 8px);
 }
 

@@ -2,6 +2,8 @@
 
 The board is a native macOS app. It shows every live task as a card, in columns by who the task is waiting on. `skbd` opens it. Everything on this page is done in that window, with the mouse or the keyboard.
 
+![The board with sample tasks in all six columns](../docs-site/public/pictures/board.jpg)
+
 ## Columns
 
 The board has six columns, in this order. The order is the same in every theme.
@@ -279,6 +281,8 @@ The keys that change tabs work on the details tab too, and stepping past the las
 
 Right-click a card for its menu. Arrow keys and `enter` work inside it. An item appears only when it applies.
 
+![The menu of a card in to start](../docs-site/public/pictures/card-menu.jpg)
+
 | Item                                          | Shown when                                                    | Does                                                                                                              |
 | --------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | open PR `#N`, open issue `#N`, open ticket    | the ref has a link (up to three of each)                      | opens it in the browser                                                                                           |
@@ -388,6 +392,8 @@ The daemon owns every built-in terminal, so closing the board ends no agent. [Ag
 ## The inbox
 
 The inbox shows every task as a thread of messages, in place of the columns. Press `i`, the **✉ inbox** button in the header, or **View > Show Inbox** to open it, and the same again to go back to the board. The button carries a count of the threads that want a look.
+
+![The inbox, with the list of tasks on the left and an agent's note in the open thread](../docs-site/public/pictures/inbox.jpg)
 
 The list on the left is ordered by what waits on you:
 

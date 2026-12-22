@@ -3,7 +3,7 @@
 A piece of work often spans a GitHub issue, a Linear ticket and a pull request or two. Skeinboard
 puts them on **one card per job**, in a native macOS app, in columns by who the job is waiting on.
 
-![The board with a day of sample tasks in six columns](docs-site/public/board.jpg)
+![The board with a day of sample tasks in six columns](docs-site/public/pictures/board.jpg)
 
 You work from the board. A card's buttons and menu put an agent (Claude Code or Codex) on the task,
 take you to its terminal, review its pull request and merge it. The `skbd` command opens the board,
@@ -102,10 +102,16 @@ pnpm sfx                             # regenerate the theme sounds
 ```
 
 To look at the board without opening it, draw it off screen. This fills an empty store with a few
-tasks and saves one PNG per screen. `showcase.png` is the picture at the top of this page.
+tasks and saves one PNG per screen:
 
 ```bash
-SKBD_THEME=skein SKBD_DIR=$(mktemp -d) cargo run -p skeinboard --example pictures --features pictures -- /tmp/board-pictures
+SKBD_DIR=$(mktemp -d) cargo run -p skeinboard --example pictures --features pictures -- /tmp/board-pictures
+```
+
+The guides have pictures of a sample task. Redraw them when the board's look changes:
+
+```bash
+docs-site/pictures
 ```
 
 ## Docs

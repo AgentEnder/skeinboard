@@ -30,6 +30,10 @@ The store is `~/.skeinboard` unless the `store` setting moves it, so your packs 
 
 Two packs are built in. `skein` is drawn in wool and thread, and `slate` uses plain shapes and a compact layout. Neither names a game or any other product, and a pack that does belongs in your directory.
 
+![The board in the skein pack](../docs-site/public/pictures/board.jpg)
+
+![The same board in the slate pack](../docs-site/public/pictures/board-slate.jpg)
+
 A pack in your directory replaces a built-in pack with the same id.
 
 ## Choose a theme

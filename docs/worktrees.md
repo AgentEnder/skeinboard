@@ -24,6 +24,8 @@ A task's repo is the repo of its first GitHub ref. A task with no GitHub ref use
 
 The **Checkouts** list shows each repo with its main checkout and the ref its new work is cut from.
 
+![The Repos section of the settings, with three checkouts that were found](../docs-site/public/pictures/checkouts.jpg)
+
 - The list holds the repos in `checkouts`, the repos the board has work for, and the repo each checkout on this machine was cloned from.
 - A repo's checkouts are found by any of their remotes, so a fork cloned from your account is also offered for the repo it tracks. A directory named after a repo it is no checkout of is not listed for that repo.
 - A repo with more than one checkout shows the others under **also at**. **use** names one of them as the main checkout.
@@ -164,6 +166,8 @@ From a terminal, `skbd spawn <id> --repos owner/a,owner/b` picks the same way, a
 ## Start a task with no issue behind it
 
 Press **+ new task** in the header. `n`, `cmd-n` and **Board > New Task…** open the same dialog.
+
+![The new task dialog, with two of three repos picked](../docs-site/public/pictures/new-task.jpg)
 
 1. Type what the agent should do. It can run to several lines. The first line becomes the task's title, and all of it goes to the agent.
 2. Pick the repos the agent needs a worktree in. Your default repo starts picked. With no repo picked, the agent gets no worktree and starts in your home folder.

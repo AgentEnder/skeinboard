@@ -6,6 +6,8 @@ You start, reach and resume agents from the board. The commands that agents and 
 
 ## Start an agent on a task
 
+![An agent at work in a tab of its task](../docs-site/public/pictures/agent-working.jpg)
+
 Select a card and press `w`, or press the card's job button. The button's label names the job the task calls for.
 
 | Label                | The task has                                            | What the agent does                                                                                  |
@@ -400,6 +402,8 @@ An agent that needs a decision from you asks with `skbd ask-user`, and waits for
 skbd ask-user "Which base should this go on?" --option "master: the default" --option "release: ships sooner"
 ```
 
+![A question from an agent, in a form under its terminal](../docs-site/public/pictures/agent-asks.jpg)
+
 The board plays its alert, sends a notification and shows **? 1 question** in the header. The task moves to **your move** with the reason `agent asks`. Press the header button, or open the task's details, to see the form. It sits under the agent's terminal, and under the details on the other tab.
 
 | To                      | Do this                                                                                      |
@@ -447,6 +451,8 @@ An agent that has written something for another person to read can put it in fro
 ```bash
 skbd preview /tmp/pr-body.md --title "PR body for owner/repo#12" --on-accept "post it as you"
 ```
+
+![A draft PR body on the right, beside the terminal of the agent that wrote it](../docs-site/public/pictures/draft.jpg)
 
 The board plays its alert, sends a notification and shows **✎ 1 draft to read** in the header. Press it to open the draft. The text shows as rendered markdown, with the line number of each block beside it. A block is a paragraph, a heading, a list item, a table or a piece of code. An HTML comment shows as it is written, because markdown would hide it.
 

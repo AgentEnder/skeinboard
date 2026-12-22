@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import rehypeShiki from '@shikijs/rehype';
 import { rehypeGithubAlerts } from 'rehype-github-alerts';
 import rehypeRaw from 'rehype-raw';
@@ -117,11 +119,39 @@ function rehypeDocLinks() {
   };
 }
 
+/** Where the guides' pictures are, as the guides link them. The site serves the same folder at its root. */
+const PUBLIC = '../docs-site/public/';
+
+/** The URL of a picture in a guide. One the site does not hold fails the build. */
+export function resolvePicture(src: string): string {
+  if (src.startsWith('https:')) return src;
+  const path = src.startsWith(PUBLIC) ? src.slice(PUBLIC.length) : null;
+  if (!path || !existsSync(join(process.cwd(), 'public', path))) {
+    throw new Error(`[docs-site] the picture "${src}" is not in docs-site/public.`);
+  }
+  return applyBaseUrl(`/${path}`);
+}
+
+/** Rehype plugin: point each picture at the site, and link it to its full size. */
+function rehypePictures() {
+  return (tree: HastNode) => {
+    walkElements(tree, (node) => {
+      const picture = node.children?.length === 1 ? node.children[0] : undefined;
+      if (node.tagName !== 'p' || picture?.tagName !== 'img') return;
+      const src = resolvePicture(String(picture.properties?.src));
+      picture.properties = { ...picture.properties, src, loading: 'lazy' };
+      node.children = [
+        { type: 'element', tagName: 'a', properties: { href: src }, children: [picture] },
+      ];
+    });
+  };
+}
+
 /**
  * Convert a Markdown string to syntax-highlighted HTML.
  *
  * Pipeline: remarkParse -> remarkGfm -> remarkRehype -> rehypeRaw -> rehypeSlug
- *   -> rehypeDocLinks -> rehypeGithubAlerts -> @shikijs/rehype
+ *   -> rehypeDocLinks -> rehypePictures -> rehypeGithubAlerts -> @shikijs/rehype
  *   -> rehypeTableCols -> rehypeStringify
  */
 export async function renderMarkdown(md: string): Promise<string> {
@@ -132,6 +162,7 @@ export async function renderMarkdown(md: string): Promise<string> {
     .use(rehypeRaw)
     .use(rehypeSlug)
     .use(rehypeDocLinks)
+    .use(rehypePictures)
     .use(rehypeGithubAlerts, {})
     // Both palettes are emitted as CSS custom properties on every token, so
     // one build of the HTML serves light and dark. `defaultColor: false`

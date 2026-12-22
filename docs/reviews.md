@@ -73,6 +73,8 @@ Marking a draft ready notifies the PR's reviewers, which is why the button takes
 
 The loop needs a task with an open PR you can push to. That is a PR of yours, or a contributor's PR that allows edits from maintainers. Your own PR must be `pr-open`. A contributor's PR nobody has worked yet is `triaged`, and the loop starts from there too. Fixes to a contributor's PR are added as new commits on their branch, and the agent is told never to amend, rebase or force-push it. Each round is one review. `work.reviewRounds` sets how many rounds one reviewer gets. The default is 5, and 0 turns the loop off. The count starts again whenever a different agent takes the review over.
 
+![A reviewer at work in the second tab of the task](../docs-site/public/pictures/review-loop.jpg)
+
 ### How it starts
 
 - **work it** on an issue or a Linear ticket starts a loop, and so does a new task started from the board. The loop takes its first step when the agent hands back a PR.

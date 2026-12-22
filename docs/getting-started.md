@@ -2,6 +2,8 @@
 
 This page walks one task from an assigned issue to a merged PR, all from the board. It assumes you finished [Install](./install.md). Agents run in the board's built-in terminals unless you choose herdr, tmux or Orca.
 
+The pictures follow one sample task, issue 412 of a made-up `acme/api` repo.
+
 ## 1. Open the board
 
 ```bash
@@ -31,6 +33,8 @@ Each column answers who a task is waiting on.
 
 **your move** is the only column that is a to-do list. Start there. [The board](./board.md#columns) has the full rules.
 
+![The board with sample tasks in six columns. Issue 412 is the first card in to start.](../docs-site/public/pictures/board.jpg)
+
 ## 3. Read a card
 
 Pick a card in **to start** with `j` and `k`, or click it. Clicking opens its details.
@@ -49,12 +53,18 @@ The card moves to **in motion**. Its agent chip reads `working`.
 
 Press `f` on the card, or its **focus** button, to go to the agent. An agent in a built-in terminal is a tab of the task's details, and the keyboard goes to it. `cmd-j` closes the details again. [Agents](./agents.md) covers the multiplexers, and [Worktrees](./worktrees.md) covers where the worktree goes.
 
+![The task open on its agent tab. The terminal shows the agent writing a failing test and fixing it.](../docs-site/public/pictures/agent-working.jpg)
+
 > [!NOTE]
 > With no multiplexer reachable, `w` queues the job and opens no agent. The keyboard help (`?`) says so when that is the case.
 
 ## 5. Answer the agent when it asks
 
 An agent that stops to ask a question makes its card **your move**, with the reason `agent is waiting on you`. The header shows a pulsing **● N blocked** button. Click it to land in the terminal that is waiting, answer there, and the card goes back to **in motion**.
+
+An agent can also ask through the board. The question then shows as a form under the agent's terminal, and the header shows **? 1 question**. Pick an answer or type your own, then press **send**.
+
+![The agent's question in a form under its terminal, with two answers to pick from](../docs-site/public/pictures/agent-asks.jpg)
 
 An agent that reads `idle` has stopped, and the board cannot tell whether it finished or is waiting. Look at it.
 
@@ -64,11 +74,15 @@ When the agent opens a draft PR, it records the PR on the task and sets the stat
 
 The board then reviews that PR before you do. It starts a review, sends what the review finds back to the task's agent to fix, and reviews again. The card shows a dim `review loop next` chip while the agent is still on the work, then `reviewing 2/5` or `fixing review 2/5` once reviews begin. The loop ends when a review passes or the rounds run out. [Reviews](./reviews.md) covers the loop, the verdicts and the second reviewer.
 
+![The task with two agent tabs. The reviewer is working and the agent that wrote the fix is idle.](../docs-site/public/pictures/review-loop.jpg)
+
 A draft whose checks are still running sits in **in motion**. A draft of yours with green CI is **your move**, because nobody reviews a draft until you mark it ready.
 
 ## 7. Review it and send it out
 
 Open the card's details by clicking it. Read the verdict chip and its note, then open the PR with `enter` and read the diff.
+
+![The details of the task, with a passed review, a green draft PR and the mark ready button](../docs-site/public/pictures/review-passed.jpg)
 
 When you are satisfied, press **mark ready** on the card. The button turns into **confirm?** because this writes to GitHub and notifies reviewers. Press it again within six seconds.
 
@@ -79,6 +93,8 @@ The card moves to **in review** and waits on a reviewer. From there it comes bac
 An approved PR with green checks that GitHub reports as mergeable moves its card to **ready to merge**. That column appears only when something is in it.
 
 Press **merge** on the card. Skeinboard asks GitHub again, then squash-merges with the PR's title and body as the commit message.
+
+![Issue 412 in the ready to merge column, with its merge button](../docs-site/public/pictures/ready-to-merge.jpg)
 
 ## 9. Clean up
 

@@ -36,6 +36,12 @@ describe('rendering', () => {
     expect(html).toContain('<h2 id="lanes">');
   });
 
+  it('serves a picture from the site, linked to its full size', async () => {
+    const html = await renderMarkdown('![A board](../docs-site/public/pictures/board.jpg)\n');
+    expect(html).toContain('<a href="/pictures/board.jpg"><img');
+    await expect(renderMarkdown('![x](../docs-site/public/none.jpg)\n')).rejects.toThrow(/not in/);
+  });
+
   it("counts a table's columns for the grid", async () => {
     const html = await renderMarkdown('| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n');
     expect(html).toContain('--cols: 3');
