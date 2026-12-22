@@ -182,7 +182,7 @@ fn planned_tree(task: &Task, url: Option<&str>) -> Result<(String, Plan)> {
 /// The worktree a task has for the pull request at `url`, when it is there already.
 pub(crate) fn standing_tree(front: &Front, url: Option<&str>) -> Option<PathBuf> {
     let (_, plan) = tree_of(front, url).ok()??;
-    (plan.how != worktrees::How::Make && plan.path.is_dir()).then_some(plan.path)
+    (matches!(plan.how, worktrees::How::Recorded | worktrees::How::Adopted) && plan.path.is_dir()).then_some(plan.path)
 }
 
 /// A task's worktree for the pull request at `url`, made when there is none.
@@ -989,6 +989,10 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
     // A review in the main checkout is told to read the PR through gh, whatever worktree the record names.
     if action == "review" && place.as_ref().is_ok_and(|place| place.tree.is_none()) {
         briefed.worktree = None;
+    }
+    // A task with a worktree for each of two branches is told the one this job runs in.
+    if let Ok(Place { dir, tree: Some(_) }) = &place {
+        briefed.worktree = Some(dir.clone());
     }
     let comments_of = |key: &str| ops.store.read_ticket_comments(key);
     let brief_of = |front: &Front| {

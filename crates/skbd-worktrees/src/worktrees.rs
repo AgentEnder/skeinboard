@@ -338,6 +338,9 @@ pub fn standing(checkout: &Path) -> Result<Vec<Standing>> {
 pub enum How {
     /// The task records a worktree that is still there.
     Recorded,
+    /// The task records a worktree that is on another branch than the one it
+    /// is to work on, and no worktree has that branch checked out.
+    Astray,
     /// A worktree of the repo already has the branch checked out.
     Adopted,
     /// There is none, so one is made.
@@ -357,31 +360,40 @@ pub struct Plan {
 
 /// Decide where a task works in a checkout. Nothing is made.
 ///
-/// A worktree the task records wins while its directory exists, so every job
-/// on a task shares one. Next comes a worktree that has the branch checked
-/// out, which may be the main checkout, because git refuses a second checkout
-/// of a branch and moving it would pull it out from under somebody. Otherwise
-/// the plan is a new worktree under `root`, named for the branch or the PR.
+/// A worktree that has the branch checked out wins, which may be the main
+/// checkout, because git refuses a second checkout of a branch and moving it
+/// would pull it out from under somebody. A task whose PR is stacked on its
+/// own branch has one worktree for each, and this is how a job on the PR
+/// finds the PR's. Next comes a worktree the task records while its directory
+/// exists, so every job on a task shares one. Otherwise the plan is a new
+/// worktree under `root`, named for the branch or the PR.
 pub fn plan(front: &Front, slug: &str, checkout: &Path, root: &Path, target: Target, standing: &[Standing]) -> Plan {
     let planned = root.join(target.dir_name());
-    let recorded = trees_of(Some(front))
+    let recorded: Vec<PathBuf> = trees_of(Some(front))
         .into_iter()
         .filter(|tree| tree.repo.as_deref().is_none_or(|repo| repo.eq_ignore_ascii_case(slug)))
         .map(|tree| PathBuf::from(tree.path))
-        .find(|path| path.is_dir());
-    let adopted = || match target.branch() {
-        Some(branch) => {
-            standing.iter().find(|s| s.branch.as_deref() == Some(branch) && s.path.is_dir()).map(|s| s.path.clone())
+        .filter(|path| path.is_dir())
+        .collect();
+    let stands_at = |path: &Path| standing.iter().find(|s| s.path == paths::real(path));
+    let on_branch = target
+        .branch()
+        .and_then(|branch| standing.iter().find(|s| s.branch.as_deref() == Some(branch) && s.path.is_dir()));
+    let (path, how) = match (on_branch, recorded.first()) {
+        (Some(there), _) => match recorded.iter().find(|path| paths::real(path) == there.path) {
+            Some(path) => (path.clone(), How::Recorded),
+            None => (there.path.clone(), How::Adopted),
+        },
+        (None, Some(path)) => {
+            let on = stands_at(path).and_then(|s| s.branch.as_deref());
+            let astray = target.branch().is_some() && on.is_some_and(|on| Some(on) != target.branch());
+            (path.clone(), if astray { How::Astray } else { How::Recorded })
         }
         // A detached worktree is known by where it is.
-        None => {
-            let real = paths::canonical(&planned).ok()?;
-            standing.iter().skip(1).any(|s| s.path == real).then(|| planned.clone())
-        }
-    };
-    let (path, how) = match recorded {
-        Some(path) => (path, How::Recorded),
-        None => adopted().map_or((planned.clone(), How::Make), |path| (path, How::Adopted)),
+        (None, None) => match paths::canonical(&planned) {
+            Ok(real) if standing.iter().skip(1).any(|s| s.path == real) => (planned.clone(), How::Adopted),
+            _ => (planned.clone(), How::Make),
+        },
     };
     Plan { slug: slug.to_string(), checkout: checkout.to_path_buf(), target, path, how }
 }
@@ -392,9 +404,14 @@ impl Plan {
     /// Every job that changes code does, and the worktree is made when it is
     /// not there. A review and a question change nothing, so they use a
     /// worktree that exists and never make one. With none they run in the
-    /// repo's main checkout.
+    /// repo's main checkout. So does a review whose worktree is on another
+    /// branch, because the code there is not the PR's.
     pub fn serves(&self, action: &str) -> bool {
-        self.how != How::Make || !matches!(action, "review" | "ask")
+        match self.how {
+            How::Make => !matches!(action, "review" | "ask"),
+            How::Astray => action != "review",
+            How::Recorded | How::Adopted => true,
+        }
     }
 
     /// What `ensure` does with this plan, in a line.
@@ -407,6 +424,7 @@ impl Plan {
         let at = self.path.display();
         match (self.how, &self.target) {
             (How::Recorded, _) => format!("uses the task's worktree at {at}"),
+            (How::Astray, _) => format!("uses the task's worktree at {at}, which is on another branch"),
             (How::Adopted, Target::Pull { .. }) => format!("uses the worktree at {at}"),
             (How::Adopted, Target::Cut { branch } | Target::Track { branch }) => {
                 format!("uses {at}, which has {branch} checked out")
@@ -543,7 +561,7 @@ pub fn ensure_pinned(plan: &Plan, pinned: Option<&str>) -> Result<Provision> {
 /// A worktree the task already records is left as it is. A path whose
 /// directory is gone gives way to the new one.
 pub fn record(front: &mut Front, slug: &str, plan: &Plan) {
-    if plan.how == How::Recorded {
+    if matches!(plan.how, How::Recorded | How::Astray) {
         return;
     }
     let path = text(&plan.path);
@@ -1534,16 +1552,37 @@ mod tests {
     }
 
     #[test]
-    fn a_worktree_the_task_already_has_wins_over_every_other() {
+    fn a_worktree_on_the_prs_branch_wins_over_the_one_the_task_records() {
         let fx = fixture();
         let own = fx.make("fix-issue-4");
-        fx.make("feat-mine");
         let refs = serde_json::json!([pr(5, serde_json::json!({ "headRefName": "feat-mine" }))]);
         let with = |worktree: &Path| front(serde_json::json!({ "refs": refs, "worktree": text(worktree) }));
 
+        // With no worktree on the PR's branch the task's own is used, and is known to be on another.
         let kept = fx.plan(&with(&own), None);
-        assert_eq!((kept.how, &kept.path), (How::Recorded, &own), "even one on another branch than the PR's");
+        assert_eq!((kept.how, &kept.path), (How::Astray, &own));
         assert!(ensure_pinned(&kept, None).unwrap().reused);
+        assert!(kept.serves("fix") && kept.serves("ask"));
+        assert!(!kept.serves("review"), "a review there would read another branch's code");
+        let mut noted = with(&own);
+        record(&mut noted, "o/demo", &kept);
+        assert_eq!(noted, with(&own), "and the record is left as it is");
+
+        // A PR stacked on the task's branch has its own worktree, which is where a job on it runs.
+        let head = paths::real(fx.make("feat-mine"));
+        let found = fx.plan(&with(&own), None);
+        assert_eq!((found.how, &found.path), (How::Adopted, &head));
+        assert!(found.serves("review"));
+        let both =
+            serde_json::json!([{ "repo": "o/demo", "path": text(&own) }, { "repo": "o/demo", "path": text(&head) }]);
+        let listed = front(serde_json::json!({ "refs": refs, "worktree": text(&own), "worktrees": both }));
+        let again = fx.plan(&listed, None);
+        assert_eq!((again.how, &again.path), (How::Recorded, &head), "once recorded it is the task's");
+
+        // A task on its own branch keeps its own worktree.
+        let on_own = front(serde_json::json!({ "branch": "fix-issue-4", "worktree": text(&own) }));
+        let kept = fx.plan(&on_own, None);
+        assert_eq!((kept.how, &kept.path), (How::Recorded, &own));
         assert_eq!(kept.says_pinned(None), format!("uses the task's worktree at {}", own.display()));
 
         let lost = fx.plan(&with(&fx.tmp.join("deleted")), None);

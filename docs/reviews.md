@@ -29,7 +29,7 @@ For each link the board finds the task that holds the PR, or makes one, and queu
 
 A card that already holds somebody else's open PR has a **review PR** button, which puts the review in the queue. It starts at once when a place is free. The card shows `⧖ review queued 2/4` while a review waits its turn, with its place among the reviews waiting, and **cancel review** takes it out of the queue.
 
-A review makes no worktree. The agent starts in the task's worktree when the task already has one, and in the repo's main checkout when it has none. [Worktrees](./worktrees.md#a-review-makes-no-worktree) covers the rule.
+A review makes no worktree. The agent starts in the worktree that has the PR's branch checked out, and in the repo's main checkout when there is none. [Worktrees](./worktrees.md#a-review-makes-no-worktree) covers the rule.
 
 ### Three at a time
 

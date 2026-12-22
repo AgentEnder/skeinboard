@@ -74,8 +74,8 @@ A job that changes code runs in the task's worktree. That covers issue work, a C
 
 Skeinboard picks the directory in this order.
 
-1. The worktree the task records, when it still exists.
-2. A worktree of the repo that already has the task's branch checked out. This can be your main checkout, because git refuses to check a branch out twice.
+1. A worktree of the repo that already has the branch checked out. This can be your main checkout, because git refuses to check a branch out twice. The branch is the open PR's when the task has one, so a PR stacked on the task's own branch is worked in the worktree that holds the PR.
+2. The worktree the task records, when it still exists.
 3. A new worktree at `<worktreeRoot>/<repo>/<name>`.
 
 What the task holds decides the name and what is checked out.
@@ -103,7 +103,7 @@ A new branch starts from the repo's base and never from what your checkout happe
 
 ### A review makes no worktree
 
-A review runs in the task's worktree when there is one. Otherwise the agent starts in the repo's main checkout and is told to read the PR through `gh`, and not to check it out there. A job you typed yourself makes no worktree either.
+A review runs in the task's worktree when there is one and it is on the PR's branch. Otherwise the agent starts in the repo's main checkout and is told to read the PR through `gh`, and not to check it out there. A job you typed yourself makes no worktree either.
 
 A fix that follows a review changes code, so it makes the worktree, and later reviews of the task run in it.
 
