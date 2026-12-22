@@ -4,7 +4,7 @@
 //! few tasks and saves one PNG per state of the board. No window shows and no
 //! sound plays. With `guides` after the folder it draws the
 //! pictures in the guides instead, or only the ones named after that. `guides-close`
-//! draws them in a smaller window.
+//! draws them in a smaller window, and `pane` draws the review pane.
 
 mod tour;
 
@@ -137,6 +137,10 @@ pub fn draw(args: &[String]) {
         crate::kit::init(cx);
         crate::bind_tab(cx);
     });
+    #[cfg(unix)]
+    if args.get(1).is_some_and(|which| which == "pane") {
+        return crate::pane::pictures::draw(&out, &mut cx);
+    }
     // The guides show their pictures small, so a window with one thing in it is drawn smaller.
     let (wide, tall) =
         if args.get(1).is_some_and(|which| which == "guides-close") { (1080., 680.) } else { (1440., 900.) };

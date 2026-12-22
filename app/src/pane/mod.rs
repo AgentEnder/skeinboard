@@ -4,6 +4,8 @@
 mod load;
 mod open;
 mod pick;
+#[cfg(all(feature = "pictures", unix))]
+pub mod pictures;
 mod post;
 mod source;
 mod talk;

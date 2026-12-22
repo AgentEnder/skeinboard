@@ -1,0 +1,335 @@
+//! Pictures of the review pane over a small repository made for them.
+
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use gpui::{AppContext as _, Context, VisualTestAppContext, Window, px, size};
+use serde_json::json;
+use skbd_ops::comments::{self, Addressed, Asked, By, Comment, Place, Reply, Side};
+use skbd_ops::thread::{Entry, From};
+use skbd_ops::{Ops, Store};
+
+use super::ReviewPane;
+use crate::{cli, theme};
+
+const TASK: &str = "t-acme-api-9";
+
+const BEFORE: &str = r#"use std::time::{Duration, Instant};
+
+/// How many requests a client may make in one window.
+pub struct Limits {
+    pub allowed: u32,
+    pub window: Duration,
+}
+
+pub struct Counter {
+    started: Instant,
+    used: u32,
+}
+
+impl Counter {
+    pub fn new(now: Instant) -> Self {
+        Self { started: now, used: 0 }
+    }
+
+    /// Whether one more request goes through.
+    pub fn take(&mut self, limits: &Limits, now: Instant) -> bool {
+        if now - self.started >= limits.window {
+            self.started = now;
+            self.used = 0;
+        }
+        self.used += 1;
+        self.used <= limits.allowed
+    }
+
+    pub fn left(&self, limits: &Limits) -> u32 {
+        limits.allowed.saturating_sub(self.used)
+    }
+}
+"#;
+
+const AFTER: &str = r#"use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+/// How many requests a client may make in one window.
+pub struct Limits {
+    pub allowed: usize,
+    pub window: Duration,
+}
+
+/// The requests of the last window, oldest first.
+#[derive(Default)]
+pub struct Counter {
+    made: VecDeque<Instant>,
+}
+
+impl Counter {
+    /// Whether one more request goes through.
+    pub fn take(&mut self, limits: &Limits, now: Instant) -> bool {
+        self.forget(limits, now);
+        if self.made.len() >= limits.allowed {
+            return false;
+        }
+        self.made.push_back(now);
+        true
+    }
+
+    pub fn left(&self, limits: &Limits) -> usize {
+        limits.allowed - self.made.len()
+    }
+
+    fn forget(&mut self, limits: &Limits, now: Instant) {
+        while self.made.front().is_some_and(|at| now - *at >= limits.window) {
+            self.made.pop_front();
+        }
+    }
+}
+"#;
+
+const GH: &str = "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\ncase \"$*\" in\n  *\"headRefOid state\"*) cat \"$here/pull\" ;;\n  *reviewThreads*) cat \"$here/threads\" ;;\n  *) echo '{\"data\":{}}' ;;\nesac\n";
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let who = ["-c", "user.name=ada", "-c", "user.email=ada@example.com"];
+    let done = Command::new("git").args(who).args(args).current_dir(dir).output().expect("git runs");
+    assert!(done.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&done.stderr));
+    String::from_utf8_lossy(&done.stdout).trim().to_string()
+}
+
+fn write(dir: &Path, files: &[(&str, &str)]) {
+    for (path, text) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).expect("the folder is writable");
+        std::fs::write(path, text).expect("the folder is writable");
+    }
+}
+
+/// A checkout with a pull request on it, and the task that holds it.
+fn fill(dir: &Path) {
+    let (origin, repos) = (dir.join("origin/api"), dir.join("repos"));
+    std::fs::create_dir_all(&origin).expect("the folder is writable");
+    std::fs::create_dir_all(&repos).expect("the folder is writable");
+    git(&origin, &["init", "-q", "-b", "main"]);
+    write(
+        &origin,
+        &[
+            ("src/limits.rs", BEFORE),
+            ("src/server.rs", "mod limits;\n\nfn main() {\n    serve(Counter::new(Instant::now()));\n}\n"),
+            ("web/usage.ts", "export const left = (used: number) => 2000 - used;\n"),
+            ("docs/limits.md", "# Limits\n\nThe allowance starts again at midnight UTC.\n"),
+        ],
+    );
+    git(&origin, &["add", "-A"]);
+    git(&origin, &["commit", "-q", "-m", "base"]);
+    git(&origin, &["checkout", "-q", "-b", "rolling"]);
+    write(
+        &origin,
+        &[
+            ("src/limits.rs", AFTER),
+            ("src/server.rs", "mod limits;\n\nfn main() {\n    serve(Counter::default());\n}\n"),
+            (
+                "web/usage.ts",
+                "export const left = (used: number, allowed = 1000): number =>\n  Math.max(0, allowed - used);\n",
+            ),
+            ("docs/limits.md", "# Limits\n\nThe allowance is for the last 24 hours, whenever they began.\n"),
+            ("tests/rolling.rs", "#[test]\nfn a_burst_at_midnight_gets_one_allowance() {\n    // ...\n}\n"),
+        ],
+    );
+    git(&origin, &["add", "-A"]);
+    git(&origin, &["commit", "-q", "-m", "limits: count over a rolling window"]);
+    git(&origin, &["update-ref", "refs/pull/9/head", "HEAD"]);
+    let head = git(&origin, &["rev-parse", "HEAD"]);
+    git(&origin, &["checkout", "-q", "main"]);
+    git(&repos, &["clone", "-q", &origin.display().to_string(), "api"]);
+    let said = |author: &str, body: &str| json!({ "id": body, "body": body, "createdAt": "2026-12-20T10:00:00Z", "author": { "login": author } });
+    let threads = json!([{
+        "id": "T1", "isResolved": false, "isOutdated": false, "path": "docs/limits.md", "line": 3, "startLine": null,
+        "diffSide": "RIGHT", "originalLine": 3,
+        "comments": { "nodes": [said("grace", "Say what happens to a client that is over the limit when this ships.")] },
+    }]);
+    let pull = json!({
+        "headRefOid": head, "headRefName": "rolling", "headRepository": { "nameWithOwner": "acme/api" },
+        "reviewThreads": { "pageInfo": { "hasNextPage": false }, "nodes": threads },
+    });
+    let answers = json!({ "data": { "viewer": { "login": "me" }, "repository": { "pullRequest": pull } } }).to_string();
+    let at =
+        json!({ "data": { "repository": { "pullRequest": { "id": "PR", "headRefOid": head, "state": "OPEN" } } } });
+    write(dir, &[("gh", GH), ("threads", &answers), ("pull", &at.to_string())]);
+    assert!(Command::new("chmod").arg("755").arg(dir.join("gh")).status().is_ok_and(|done| done.success()));
+    // SAFETY: the pictures are drawn by one thread.
+    unsafe {
+        std::env::set_var("SKBD_REPOS_DIR", &repos);
+        std::env::set_var("SKBD_GH_BIN", dir.join("gh"));
+    }
+
+    let ops = Ops::at(Store::at(cli::store_dir()));
+    let front = json!({
+        "id": TASK, "title": "Rate limits reset at midnight UTC", "status": "triaged",
+        "refs": [{
+            "ref": "github:acme/api#9", "kind": "pr", "state": "open", "theirs": true, "author": "ada",
+            "url": "https://github.com/acme/api/pull/9", "title": "Count requests over a rolling window",
+            "headRefName": "rolling", "baseRefName": "main", "lastCommitAt": "2026-12-20T09:00:00Z",
+        }],
+        "reviews": { "github:acme/api#9": {
+            "verdict": "changes-needed", "note": "left() can underflow", "at": "2026-12-21T09:00:00Z",
+            "commit": "2026-12-20T09:00:00Z",
+        } },
+    });
+    ops.store.write(TASK, &serde_json::from_value(front).expect("the sample task parses"), "").expect("it is kept");
+    let subject = skbd_ops::changes::subject(&ops, TASK, None).expect("the task has changes");
+    subject.fetch_if_stale().expect("the pull request is read");
+    let span = subject.span(skbd_ops::changes::Version::Pushed).expect("its commits are here");
+    let claude = || By::Agent("claude".into());
+    let ago = |minutes: i64| {
+        (chrono::Utc::now() - chrono::Duration::minutes(minutes)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    };
+    let add = |at: &str, comment: Comment| {
+        let place = Place { side: Side::New, ..comments::parse_place(at) };
+        comments::add(&ops, TASK, &span, Comment { place, ..comment }).expect("the comment is kept")
+    };
+    add(
+        "src/limits.rs:27-29",
+        Comment {
+            by: claude(),
+            finding: true,
+            blocking: true,
+            text: "`left` can underflow. `allowed` is read from the config on each request, so it can drop below what was already made in this window.".into(),
+            suggestion: Some("    pub fn left(&self, limits: &Limits) -> usize {\n        limits.allowed.saturating_sub(self.made.len())\n    }\n".into()),
+            ..Comment::default()
+        },
+    );
+    let asked = add(
+        "src/limits.rs:19",
+        Comment {
+            text: "Does this run once per request, or once per client?".into(),
+            asked: Some(Asked { sent_at: Some(ago(9)), ..Asked::default() }),
+            ..Comment::default()
+        },
+    );
+    add(
+        "web/usage.ts:1",
+        Comment {
+            by: claude(),
+            finding: true,
+            text: "The default of 1000 repeats the server's setting.".into(),
+            ..Comment::default()
+        },
+    );
+    add(
+        "src/server.rs:4",
+        Comment { text: "Name what is counted here.".into(), in_review: true, ..Comment::default() },
+    );
+    comments::change(&ops.store.dir, TASK, |book| {
+        let comment = book.find_mut(&asked).expect("it was just made");
+        comment.replies.push(Reply {
+            id: "r-1".into(),
+            by: claude(),
+            at: ago(7),
+            text: "Once per request. `serve` keeps one `Counter` for each client, so the queue holds at most `allowed` times.".into(),
+            ..Reply::default()
+        });
+        comment.addressed = Some(Addressed { at: ago(7), ..Addressed::default() });
+        Ok(())
+    })
+    .expect("the reply is kept");
+}
+
+type Step = Box<dyn FnOnce(&mut ReviewPane, &mut Window, &mut Context<ReviewPane>)>;
+
+pub fn draw(out: &Path, cx: &mut VisualTestAppContext) {
+    fill(&cli::store_dir().join("pane"));
+    let card = cli::board().expect("the board reads").groups.into_values().flatten().find(|task| task.id == TASK);
+    let packs = cli::themes().unwrap_or_default();
+    let palette = packs.iter().find(|pack| pack.id == "nocturne").or(packs.first());
+    let palette = palette.map_or_else(theme::Palette::default, theme::Palette::of);
+    let mut made = None;
+    let window = cx
+        .open_offscreen_window(size(px(1440.), px(900.)), |window, cx| {
+            let board = gpui::WeakEntity::new_invalid();
+            let pane = cx.new(|cx| ReviewPane::new(board, card.expect("the task is there"), palette, None, window, cx));
+            made = Some(pane.clone());
+            cx.new(|cx| gpui::base::Root::new(pane, window, cx))
+        })
+        .expect("the window opens");
+    let pane = made.expect("the window was built");
+    let steps: Vec<(&str, Step)> = vec![
+        (
+            "pane",
+            Box::new(|pane, _, cx| {
+                pane.open_file("src/limits.rs", None, cx);
+                let at = |minutes: i64| Some((chrono::Utc::now() - chrono::Duration::minutes(minutes)).to_rfc3339());
+                let from = From::Reply { kind: "claude".into(), title: "Claude".into(), session: None };
+                pane.said = vec![Entry {
+                    at: at(30),
+                    from,
+                    text: "The PR does what it says. One finding blocks it, in `left`.".into(),
+                }];
+            }),
+        ),
+        (
+            "pane-thread",
+            Box::new(|pane, _, cx| {
+                let id = pane
+                    .reading
+                    .as_ref()
+                    .and_then(|r| r.comments().find(|c| !c.replies.is_empty()))
+                    .map(|c| c.id.clone());
+                pane.open_thread(&id.expect("one has a reply"), cx);
+            }),
+        ),
+        (
+            "pane-suggest",
+            Box::new(|pane, window, cx| {
+                let quote =
+                    "        while self.made.front().is_some_and(|at| now - *at >= limits.window) {".to_string();
+                let place = Place {
+                    path: "src/limits.rs".into(),
+                    lines: Some((32, 32)),
+                    quote: quote.clone(),
+                    ..Place::default()
+                };
+                pane.go(super::Stop { path: Some("src/limits.rs".into()), line: Some(30), ..Default::default() }, cx);
+                pane.write_on(place, Some(quote), window, cx);
+            }),
+        ),
+        (
+            "pane-search",
+            Box::new(|pane, _, cx| {
+                pane.writing.clear();
+                pane.look_for("Counter".into(), cx);
+            }),
+        ),
+        (
+            "pane-look",
+            Box::new(|pane, window, cx| {
+                pane.source.search = None;
+                pane.open_last_look(window, cx);
+            }),
+        ),
+        ("pane-new-pr", Box::new(|pane, window, cx| pane.open_new_pr(window, cx))),
+        (
+            "pane-split",
+            Box::new(|pane, _, cx| {
+                pane.sheet = None;
+                pane.turn_split(cx);
+            }),
+        ),
+    ];
+    for (name, step) in steps {
+        cx.update_window(window.into(), |_, window, cx| {
+            pane.update(cx, |pane, cx| {
+                step(pane, window, cx);
+                cx.notify();
+            });
+        })
+        .expect("the window is open");
+        for _ in 0..8 {
+            cx.run_until_parked();
+            cx.advance_clock(Duration::from_millis(50));
+            let _ = cx.capture_screenshot(window.into());
+        }
+        let picture = cx.capture_screenshot(window.into()).expect("the window draws");
+        picture.save(out.join(format!("{name}.png"))).expect("the picture is saved");
+        println!("{name}");
+    }
+}

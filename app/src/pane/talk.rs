@@ -310,7 +310,6 @@ impl ReviewPane {
         let folded = inline && self.folded(comment);
         let selector = format!("thread-{place}-{id}");
         let toggled = id.clone();
-        let opened = id.clone();
         let head = div()
             .id(SharedString::from(format!("head-{place}-{id}")))
             .flex()
@@ -376,13 +375,6 @@ impl ReviewPane {
                 };
                 (*on == id).then(|| self.writing_view(writing, cx))
             }));
-        // Words being edited for the review have no other place when the thread is open beside the source.
-        let card = card.when(inline && self.here.thread.as_ref() != Some(&id), |card| {
-            card.child(
-                self.word(&format!("open-{opened}"), "open in chat")
-                    .on_click(cx.listener(move |pane, _, _, cx| pane.open_thread(&opened, cx))),
-            )
-        });
         card.into_any_element()
     }
 
@@ -537,6 +529,14 @@ impl ReviewPane {
             out.push(
                 self.word(&named("undo"), "undo")
                     .on_click(cx.listener(move |pane, _, _, cx| pane.undo(&on, cx)))
+                    .into_any_element(),
+            );
+        }
+        if place == "at" && self.here.thread.as_ref() != Some(&id) {
+            let on = id.clone();
+            out.push(
+                self.word(&format!("open-{id}"), "open in chat")
+                    .on_click(cx.listener(move |pane, _, _, cx| pane.open_thread(&on, cx)))
                     .into_any_element(),
             );
         }

@@ -714,7 +714,7 @@ impl ReviewPane {
                 .hover(|row| row.bg(p.card_hi))
                 .font_family(MONO)
                 .text_size(px(11.))
-                .child(div().flex_none().w(px(62.)).text_color(p.good).child(if hit.defines {
+                .child(div().flex_none().w(px(76.)).text_color(p.good).child(if hit.defines {
                     "definition"
                 } else {
                     ""
