@@ -5,8 +5,6 @@
 //! nothing here can reach the real store, the settings, GitHub or a
 //! multiplexer.
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,6 +17,15 @@ const TICKET: &str = "https://linear.app/acme/issue/NXC-4730/fix-it";
 const NOWHERE_HERDR: (&str, &str) = ("SKBD_HERDR_BIN", "/nonexistent/herdr");
 const NOWHERE_GH: (&str, &str) = ("SKBD_GH_BIN", "/nonexistent/gh");
 const NX: (&str, &str) = ("SKBD_DEFAULT_REPO", "nrwl/nx");
+
+#[cfg(unix)]
+/// Write a program to run. Written from outside, because Linux will not run a
+/// file that is open for writing, and a test forking meanwhile holds it open.
+fn program(file: &Path, text: &str) {
+    let write = r#"printf %s "$2" > "$1" && chmod 755 "$1""#;
+    let done = std::process::Command::new("sh").args(["-c", write, "sh"]).arg(file).arg(text).status().unwrap();
+    assert!(done.success());
+}
 
 struct Ran {
     code: i32,
@@ -126,8 +133,7 @@ impl Sandbox {
     #[cfg(unix)]
     fn script(&self, name: &str, body: &str) -> String {
         let file = self.path(name);
-        std::fs::write(&file, format!("#!/bin/sh\n{body}")).unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        program(&file, &format!("#!/bin/sh\n{body}"));
         file.to_string_lossy().into_owned()
     }
 
@@ -182,6 +188,17 @@ fn the_help_lists_every_command_and_an_unknown_one_is_refused() {
     assert_eq!(unknown.out, help.out);
     assert!(s.work(&["ui", "--help"]).out.starts_with("skbd ui opens the board."));
     assert_eq!(s.work(&["scan"]).code, 1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_board_is_not_opened_without_a_display() {
+    let s = Sandbox::new();
+    for args in [&["ui"][..], &["ui", "--detach"]] {
+        let refused = s.work(args);
+        assert_eq!(refused.code, 1);
+        assert!(refused.err.contains("neither WAYLAND_DISPLAY nor DISPLAY is set"), "{}", refused.err);
+    }
 }
 
 #[test]
@@ -1699,8 +1716,7 @@ fn the_push_hook_is_refused_with_advice_when_the_git_on_path_is_too_old() {
     let fake = |dir: &str, version: &str| {
         let bin = s.path(dir);
         std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("git"), format!("#!/bin/sh\necho 'git version {version}'\n")).unwrap();
-        std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        program(&bin.join("git"), &format!("#!/bin/sh\necho 'git version {version}'\n"));
         bin.to_str().unwrap().to_string()
     };
     let (old, new) = (fake("old", "2.44.0"), fake("new", "2.56.1"));

@@ -31,6 +31,13 @@ fn built_app() -> Option<PathBuf> {
     beside.into_iter().chain(built).find(|bin| bin.exists())
 }
 
+/// Whether there is a desktop to open a window on. Without one, the board on
+/// Linux runs on with no window.
+fn has_display() -> bool {
+    let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    !cfg!(target_os = "linux") || set("WAYLAND_DISPLAY") || set("DISPLAY")
+}
+
 const HELP: &str = "skbd ui opens the board.
 
   --theme <id>   start on this theme pack
@@ -98,6 +105,9 @@ pub(super) fn ui(ctx: &Ops, argv: &[String]) -> Result<i32> {
     if f.on("help") || f.on("h") {
         println!("{HELP}");
         return Ok(0);
+    }
+    if !has_display() {
+        bail!("the board needs a desktop to open on, and neither WAYLAND_DISPLAY nor DISPLAY is set");
     }
     let Some(built) = built_app() else {
         bail!("the app is not built yet. Run: {}", app_dir().join(BUNDLE).display());
