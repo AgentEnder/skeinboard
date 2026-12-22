@@ -18,7 +18,7 @@ env:
 jobs:
   checks:
     name: checks
-    # The board is a macOS app, and its tests link gpui against AppKit.
+    # The Mac bundle is what most people run, so the whole graph is checked there.
     runs-on: macos-latest
     steps:
       # `nx affected` diffs against the merge base, so it needs the history.
@@ -58,10 +58,10 @@ jobs:
       #   vale          published prose; errors fail, suggestions do not
       - run: npx nx affected -t lint,format:check,test,typecheck,check,vale
 
-  # The CLI and the daemon on the other systems they run on. The board is left
-  # out, and plain cargo runs everything, because no graph decides what to skip.
+  # Everything in Rust on the other systems it runs on. Plain cargo runs it all, because no graph
+  # decides what to skip.
   portable:
-    name: cli on ${{ matrix.os }}
+    name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -70,11 +70,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The terminal tests start a login shell, and the runner has no zsh.
+      # The terminal tests start a login shell, and the runner has no zsh. The rest is what the board links.
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y zsh
+        run: >-
+          sudo apt-get update && sudo apt-get install -y zsh clang cmake pkg-config libasound2-dev libfontconfig-dev
+          libwayland-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev
 
-      - run: rustup update stable && rustup default stable && rustup component add clippy
+      - run: >-
+          rustup update stable && rustup default stable && rustup component add clippy
+          && rustup target add wasm32-unknown-unknown
 
       - name: Cache cargo registry and build artifacts
         uses: Swatinem/rust-cache@v2
@@ -82,4 +86,4 @@ jobs:
           workspaces: . -> app/target
 
       - run: cargo clippy --workspace --exclude skeinboard --all-targets -- -D warnings
-      - run: cargo test --workspace --exclude skeinboard --no-fail-fast
+      - run: cargo test --workspace --no-fail-fast
