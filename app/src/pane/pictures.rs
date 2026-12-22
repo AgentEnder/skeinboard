@@ -177,6 +177,23 @@ fn fill(dir: &Path) {
         } },
     });
     ops.store.write(TASK, &serde_json::from_value(front).expect("the sample task parses"), "").expect("it is kept");
+    // Two more pull requests sit on it, each in a task of its own.
+    let above = [
+        (10, "rolling", "headers", "draft", "Say how many requests are left in a header"),
+        (11, "headers", "dashboard", "open", "Show the allowance on the dashboard"),
+    ];
+    for (number, base, head, state, title) in above {
+        let front = json!({
+            "id": format!("t-acme-api-{number}"), "title": title, "status": "triaged",
+            "refs": [{
+                "ref": format!("github:acme/api#{number}"), "kind": "pr", "state": state, "theirs": true,
+                "url": format!("https://github.com/acme/api/pull/{number}"), "title": title,
+                "headRefName": head, "baseRefName": base, "lastCommitAt": "2026-12-20T09:00:00Z",
+            }],
+        });
+        let front = serde_json::from_value(front).expect("the sample task parses");
+        ops.store.write(&format!("t-acme-api-{number}"), &front, "").expect("it is kept");
+    }
     let subject = skbd_ops::changes::subject(&ops, TASK, None).expect("the task has changes");
     subject.fetch_if_stale().expect("the pull request is read");
     let span = subject.span(skbd_ops::changes::Version::Pushed).expect("its commits are here");
@@ -327,6 +344,13 @@ pub fn draw(out: &Path, cx: &mut VisualTestAppContext) {
             }),
         ),
         ("pane-wrap", Box::new(|pane, _, cx| pane.turn_wrap(cx))),
+        (
+            "pane-stack",
+            Box::new(|pane, _, cx| {
+                pane.turn_wrap(cx);
+                pane.stack_open = true;
+            }),
+        ),
     ];
     for (name, step) in steps {
         cx.update_window(window.into(), |_, window, cx| {

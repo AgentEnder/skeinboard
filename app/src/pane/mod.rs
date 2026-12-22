@@ -8,6 +8,7 @@ mod pick;
 pub mod pictures;
 mod post;
 mod source;
+mod stack;
 mod talk;
 #[cfg(all(test, unix))]
 mod tests;
@@ -120,6 +121,8 @@ pub struct ReviewPane {
     doing: HashSet<String>,
     failure: Option<String>,
     sheet: Option<post::Sheet>,
+    /// The list of the stack is showing.
+    stack_open: bool,
     _heard: Vec<Subscription>,
 }
 
@@ -128,13 +131,17 @@ impl ReviewPane {
         board: WeakEntity<BoardView>,
         card: Task,
         palette: Palette,
-        thread: Option<String>,
+        from: open::Start,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let task = card.id.clone();
         let saved = comments::read(&cli::store_dir(), &task).map(|book| book.pane).unwrap_or_default();
-        let saved: Saved = serde_json::from_value(saved).unwrap_or_default();
+        let mut saved: Saved = serde_json::from_value(saved).unwrap_or_default();
+        if from.subject.is_some() && from.subject != saved.subject {
+            // The place that was kept is in another pull request.
+            (saved.subject, saved.pushed, saved.here) = (from.subject, None, Stop::default());
+        }
         let say = cx.new(|cx| {
             let state = TextareaState::new(window, cx).auto_grow(1, 8).placeholder("message the agent");
             state.default_value(saved.say.clone())
@@ -186,13 +193,14 @@ impl ReviewPane {
             doing: HashSet::new(),
             failure: None,
             sheet: None,
+            stack_open: false,
             _heard: vec![heard, gone, quits],
         };
         for kept in saved.writing {
             pane.write(kept, false, window, cx);
         }
-        if thread.is_some() {
-            pane.here.thread = thread;
+        if from.thread.is_some() {
+            pane.here.thread = from.thread;
         }
         pane.load(cx);
         pane.hear_said(cx);
@@ -250,7 +258,7 @@ impl ReviewPane {
             this.update(cx, |pane, cx| {
                 pane.loading = false;
                 // A reading of something else than what is wanted now is dropped.
-                let stale = pane.reading.is_some() && (&pane.subject, pane.version) != (&want.subject, want.version);
+                let stale = (&pane.subject, pane.version) != (&want.subject, want.version);
                 if !stale {
                     pane.take(got, cx);
                 }
@@ -503,7 +511,7 @@ impl ReviewPane {
         cx.notify();
     }
 
-    fn turn_to_subject(&mut self, key: &str, cx: &mut Context<Self>) {
+    pub(super) fn turn_to_subject(&mut self, key: &str, cx: &mut Context<Self>) {
         if self.subject.as_deref() == Some(key) {
             return;
         }
@@ -592,7 +600,13 @@ impl ReviewPane {
         if self.typing(window, cx) || held {
             return;
         }
+        match stroke.key.as_str() {
+            "up" if stroke.modifiers.alt => return self.climb(true, false, cx),
+            "down" if stroke.modifiers.alt => return self.climb(false, false, cx),
+            _ => {}
+        }
         match stroke.key_char.as_deref().unwrap_or(&stroke.key) {
+            "escape" if std::mem::take(&mut self.stack_open) => cx.notify(),
             "escape" => self.escape(cx),
             "j" => self.turn(1, cx),
             "k" => self.turn(-1, cx),
@@ -723,7 +737,7 @@ impl ReviewPane {
             .border_color(p.line)
             .bg(p.panel);
         let Some(reading) = &self.reading else {
-            return bar.child(crate::throb::spinner(p.ink_dim)).into_any_element();
+            return bar.child(crate::throb::spinner(p.ink_dim)).children(self.stack_view(cx)).into_any_element();
         };
         let subject = reading.subject();
         let names = reading.subjects.iter().map(|one| {
@@ -737,7 +751,7 @@ impl ReviewPane {
         let title = subject.pr.as_ref().and_then(|pr| pr.title.clone());
         let title = title.or_else(|| self.card.as_ref().map(|card| card.title.clone())).unwrap_or_default();
         let title = div().truncate().text_size(px(12.)).text_color(p.ink_dim).child(SharedString::from(title));
-        let bar = bar.children(names).child(title.flex_1().min_w(px(0.)));
+        let bar = bar.children(names).children(self.stack_view(cx)).child(title.flex_1().min_w(px(0.)));
         bar.children(self.fetching.then(|| crate::throb::spinner(p.ink_faint)))
             .child(self.versions(reading, cx))
             .children(self.how_it_stands(reading, cx))

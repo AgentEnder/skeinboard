@@ -22,6 +22,17 @@ Beside the switch, the pane says how the worktree stands.
 
 **push** sends the commits that are not pushed. **mark ready** takes your draft PR out of draft.
 
+## Walk a stack
+
+A PR whose base is another open PR's branch is stacked on it. The pane then shows where the PR is in its stack, such as **2 of 4**, counted from the bottom.
+
+- `↓` and `↑` beside the count go to the PR below and the PR above.
+- Press the count for the whole stack, with the top first. Press a PR to go to it.
+
+The tab goes with you, so a walk through a stack stays in one tab. Hold `cmd` as you press to open the PR in a tab of its own. A PR whose task already has a tab opens there.
+
+The stack holds the PRs that have a task on your board. To add one that is missing, [review it from its link](./board.md#keyboard) or make a task for it.
+
 ## Read the source
 
 - Click a file to show it. Click a folder to close or open it. A number on a file counts its open comments, and `✓` means an agent has addressed all of them.
@@ -94,17 +105,18 @@ A task with a worktree and no PR has **create PR**. The task's agent writes the 
 
 ## Keys
 
-| Key             | Does                                     |
-| --------------- | ---------------------------------------- |
-| `cmd-[` `cmd-]` | go back, go forward                      |
-| `j` `k`         | next file, last file                     |
-| `n` `p`         | next change, last change                 |
-| `w`             | wrap long lines, or stop                 |
-| `c`             | comment on what is selected              |
-| `e`             | suggest an edit of the selected lines    |
-| `cmd-enter`     | send what is typed                       |
-| `esc`           | clear the selection, or close the thread |
-| `cmd-w`         | close the review                         |
+| Key                 | Does                                     |
+| ------------------- | ---------------------------------------- |
+| `cmd-[` `cmd-]`     | go back, go forward                      |
+| `alt-up` `alt-down` | go up or down the stack                  |
+| `j` `k`             | next file, last file                     |
+| `n` `p`             | next change, last change                 |
+| `w`                 | wrap long lines, or stop                 |
+| `c`                 | comment on what is selected              |
+| `e`                 | suggest an edit of the selected lines    |
+| `cmd-enter`         | send what is typed                       |
+| `esc`               | clear the selection, or close the thread |
+| `cmd-w`             | close the review                         |
 
 ## From the command line
 

@@ -372,6 +372,10 @@ pub fn task_view(
         .map(|r| {
             let mut view = ref_view(r);
             view["mergeReady"] = json!(r.is_pr() && store::merge_ready(r, stack));
+            // The open PR this one is stacked on.
+            if let Some(under) = stack.base_of.get(&r.r#ref) {
+                view["under"] = json!(under);
+            }
             // An issue the task's finding says to close, which the board can offer.
             view["closable"] = json!(to_close.contains(r.r#ref.as_str()));
             view

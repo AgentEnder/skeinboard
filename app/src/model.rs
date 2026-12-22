@@ -440,6 +440,10 @@ pub struct Priority {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Ref {
+    /// Its name in the store, as in `github:owner/repo#12`.
+    pub r#ref: String,
+    /// The open PR this one is stacked on, by its name in the store.
+    pub under: Option<String>,
     pub kind: String,
     pub provider: String,
     pub label: String,

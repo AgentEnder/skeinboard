@@ -15,8 +15,8 @@ use skbd_ops::{Ops, Store};
 
 use super::ReviewPane;
 use super::source::Kind;
-use crate::cli;
 use crate::ui_tests::{STORE, bounds, click, press};
+use crate::{BoardView, cli};
 
 const TASK: &str = "t-7";
 
@@ -168,6 +168,25 @@ impl Bench {
         std::fs::read_to_string(self.dir.join("asked")).unwrap_or_default()
     }
 
+    /// Open the board itself, with no pane on it.
+    fn board<'a>(&self, cx: &'a mut TestAppContext) -> (Entity<BoardView>, &'a mut VisualTestContext) {
+        cx.update(|cx| {
+            gpui::init(cx);
+            crate::kit::init(cx);
+            crate::bind_tab(cx);
+        });
+        let mut made = None;
+        let window = cx.add_window(|window, cx| {
+            let view = cx.new(BoardView::new);
+            made = Some(view.clone());
+            gpui::base::Root::new(view, window, cx)
+        });
+        let cx = Box::leak(Box::new(VisualTestContext::from_window(window.into(), cx)));
+        cx.simulate_resize(size(px(1500.), px(900.)));
+        cx.run_until_parked();
+        (made.unwrap(), cx)
+    }
+
     /// Open the task's pane without the board around it.
     fn open<'a>(&self, cx: &'a mut TestAppContext) -> (Entity<ReviewPane>, &'a mut VisualTestContext) {
         cx.update(|cx| {
@@ -179,7 +198,16 @@ impl Bench {
         let mut made = None;
         let window = cx.add_window(|window, cx| {
             let palette = crate::theme::Palette::default();
-            let pane = cx.new(|cx| ReviewPane::new(gpui::WeakEntity::new_invalid(), card, palette, None, window, cx));
+            let pane = cx.new(|cx| {
+                ReviewPane::new(
+                    gpui::WeakEntity::new_invalid(),
+                    card,
+                    palette,
+                    super::open::Start::default(),
+                    window,
+                    cx,
+                )
+            });
             let focus = pane.read(cx).focus.clone();
             window.focus(&focus, cx);
             made = Some(pane.clone());
@@ -640,4 +668,54 @@ fn the_newest_message_is_at_the_bottom_and_stays_in_sight(cx: &mut TestAppContex
     });
     settle(cx);
     assert_eq!(bounds(cx, "pane-said-30").bottom(), last.bottom());
+}
+
+#[gpui::test]
+fn a_stack_is_walked_in_one_tab_and_opened_beside_it_when_asked(cx: &mut TestAppContext) {
+    let bench = Bench::new(Some(json!({})));
+    let above = json!({
+        "id": "t-9", "title": "Nine", "status": "pr-open", "refs": [{
+            "ref": "github:o/r#9", "kind": "pr", "state": "draft", "url": "https://github.com/o/r/pull/9",
+            "title": "On top", "headRefName": "more", "baseRefName": "work", "lastCommitAt": "2026-01-01T00:00:00Z",
+        }],
+    });
+    bench.ops.store.write("t-9", &serde_json::from_value(above).unwrap(), "").unwrap();
+    let (view, cx) = bench.board(cx);
+    view.update(cx, |view, cx| view.open_pane(TASK, None, cx));
+    settle(cx);
+    let on = |cx: &mut VisualTestContext| {
+        settle(cx);
+        let pane = view.update_in(cx, |view, window, cx| view.front_pane(window, cx).unwrap());
+        let key = pane.read_with(cx, |pane, _| pane.on().map(|subject| subject.key()));
+        (view.read_with(cx, |view, _| view.pane_tabs()), key.unwrap_or_default().replace("github:o/r", ""))
+    };
+    assert_eq!(on(cx), (vec![TASK.to_string()], "#7".to_string()));
+
+    // Up takes the tab along, and down brings it back.
+    click(cx, "pane-stack-up");
+    assert_eq!(on(cx), (vec!["t-9".to_string()], "#9".to_string()));
+    press(cx, "alt-up");
+    assert_eq!(on(cx).1, "#9", "nothing is above the top");
+    press(cx, "alt-down");
+    assert_eq!(on(cx), (vec![TASK.to_string()], "#7".to_string()));
+
+    // The list has the top first, and a press beside it shuts it.
+    click(cx, "pane-stack");
+    settle(cx);
+    let (top, bottom) = (bounds(cx, "stack-github:o/r#9"), bounds(cx, "stack-github:o/r#7"));
+    assert!(top.bottom() <= bottom.top());
+    click(cx, "pane-source");
+    settle(cx);
+    assert!(cx.debug_bounds("pane-stack-list").is_none());
+
+    // With the key held it opens a tab of its own, and then each keeps to its tab.
+    click(cx, "pane-stack");
+    settle(cx);
+    let held = if crate::MAC { Modifiers::command() } else { Modifiers::control() };
+    let at = bounds(cx, "stack-github:o/r#9").center();
+    cx.simulate_click(at, held);
+    let both = vec![TASK.to_string(), "t-9".to_string()];
+    assert_eq!(on(cx), (both.clone(), "#9".to_string()));
+    click(cx, "pane-stack-down");
+    assert_eq!(on(cx), (both, "#7".to_string()));
 }

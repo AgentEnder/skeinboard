@@ -10,11 +10,18 @@ use crate::{BoardView, Tab, kit, overlay};
 /// The setting that remembers which tasks have a tab.
 const OPEN: &str = "panes";
 
+/// Where a pane starts, when that is not where it was left.
+#[derive(Default)]
+pub struct Start {
+    /// The pull request, or the repository of a worktree without one.
+    pub subject: Option<String>,
+    pub thread: Option<String>,
+}
+
 /// One review tab.
 pub struct Open {
     task: String,
-    /// The thread the pane starts at.
-    thread: Option<String>,
+    start: Start,
     /// Made when the tab first comes to the front.
     pane: Option<Entity<ReviewPane>>,
 }
@@ -22,7 +29,7 @@ pub struct Open {
 /// The tabs that were open when the board last closed.
 pub fn kept(setting: Option<&str>) -> Vec<Open> {
     let tasks = setting.unwrap_or_default().split(',').filter(|task| !task.is_empty());
-    tasks.map(|task| Open { task: task.to_string(), thread: None, pane: None }).collect()
+    tasks.map(|task| Open { task: task.to_string(), start: Start::default(), pane: None }).collect()
 }
 
 impl ReviewPane {
@@ -54,13 +61,34 @@ impl BoardView {
                     pane.update(cx, |pane, cx| pane.open_thread(&thread, cx));
                 }
             }
-            Some(open) => open.thread = thread,
+            Some(open) => open.start.thread = thread,
             None => {
-                self.panes.push(Open { task: id.to_string(), thread, pane: None });
+                self.panes.push(Open { task: id.to_string(), start: Start { thread, subject: None }, pane: None });
                 self.keep_panes();
             }
         }
         self.turn_to(Tab::Pane(id.to_string()), cx);
+    }
+
+    /// Open the review pane of a task at one of its pull requests.
+    pub(crate) fn open_pane_on(&mut self, id: &str, subject: &str, cx: &mut Context<Self>) {
+        self.open_pane(id, None, cx);
+        match self.panes.iter_mut().find(|open| open.task == id) {
+            Some(Open { pane: Some(pane), .. }) => pane.update(cx, |pane, cx| pane.turn_to_subject(subject, cx)),
+            Some(open) => open.start.subject = Some(subject.to_string()),
+            None => {}
+        }
+    }
+
+    /// Give a task's tab to another task, which may have one already.
+    pub(crate) fn replace_pane(&mut self, id: &str, by: &str) {
+        if self.shown_task(by).is_none() || self.panes.iter().any(|open| open.task == by) {
+            return;
+        }
+        if let Some(open) = self.panes.iter_mut().find(|open| open.task == id) {
+            *open = Open { task: by.to_string(), start: Start::default(), pane: None };
+            self.keep_panes();
+        }
     }
 
     /// Close a review tab. The one beside it comes to the front, and after the
@@ -101,8 +129,9 @@ impl BoardView {
         let at = self.panes.iter().position(|open| open.task == id)?;
         if self.panes[at].pane.is_none() {
             let card = self.shown_task(&id)?.clone();
-            let (board, palette, thread) = (cx.weak_entity(), self.palette, self.panes[at].thread.take());
-            self.panes[at].pane = Some(cx.new(|cx| ReviewPane::new(board, card, palette, thread, window, cx)));
+            let (board, palette) = (cx.weak_entity(), self.palette);
+            let start = std::mem::take(&mut self.panes[at].start);
+            self.panes[at].pane = Some(cx.new(|cx| ReviewPane::new(board, card, palette, start, window, cx)));
         }
         self.panes[at].pane.clone()
     }
