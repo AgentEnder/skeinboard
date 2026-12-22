@@ -72,6 +72,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 
 # macOS shows notifications only for an app whose bundle is signed.
+# The programs inside are signed first, because only the arm64 linker signs what it makes.
+codesign --force --sign - "$app/Contents/MacOS/skbd"
 codesign --force --sign - "$app"
 codesign --verify "$app"
 
