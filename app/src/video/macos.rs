@@ -1,4 +1,4 @@
-//! A video backdrop, handed to gpui frame by frame.
+//! Video backdrops on macOS.
 //!
 //! An MP4 is decoded by AVFoundation straight into CoreVideo pixel buffers,
 //! which gpui draws without a copy. AVFoundation does not read WebM, so a
@@ -23,7 +23,7 @@ use core_video::pixel_buffer::{
     CVPixelBuffer, CVPixelBufferRef, kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey,
     kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
 };
-use gpui::RenderImage;
+use gpui::{IntoElement as _, RenderImage, Styled as _};
 use objc::rc::autoreleasepool;
 use objc::runtime::{BOOL, NO, Object, YES};
 use objc::{class, msg_send, sel, sel_impl};
@@ -120,12 +120,19 @@ pub struct Frame {
     pub strong: CVPixelBuffer,
 }
 
+impl Frame {
+    /// The pictures gpui keeps a texture for until it is told to let go.
+    pub fn textures(&self) -> Vec<Arc<RenderImage>> {
+        vec![self.soft.clone()]
+    }
+}
+
 /// Where the frames come from.
 enum Source {
     /// AVFoundation, for MP4.
     Av { player: Id, output: Id },
     /// The software decoder, for WebM.
-    Soft(crate::webm::Player),
+    Soft(crate::webm::Player<crate::webm::Picture>),
 }
 
 pub struct Video {
@@ -159,7 +166,7 @@ impl Video {
 
     pub fn open(path: &Path, looping: bool) -> Option<Self> {
         if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("webm")) {
-            let source = Source::Soft(crate::webm::Player::open(path, looping)?);
+            let source = Source::Soft(crate::webm::Player::open(path, looping, |picture| picture)?);
             let context = autoreleasepool(|| unsafe {
                 let context: Id = msg_send![class!(CIContext), context];
                 let context: Id = msg_send![context, retain];
@@ -311,16 +318,21 @@ unsafe fn blurred(frame: &CVPixelBuffer, css_px: f64) -> Id {
     }
 }
 
-/// A buffer's size and the spread of its brightness, for checking that a
-/// frame holds a picture and that a blur really flattened it.
 /// A frame as gpui draws one. gpui holds its own count on the buffer.
-pub fn shown(buffer: &CVPixelBuffer) -> gpui::SurfaceSource {
+fn shown(buffer: &CVPixelBuffer) -> gpui::SurfaceSource {
     let raw = buffer.as_concrete_TypeRef().cast::<objc2_core_video::CVPixelBuffer>();
     let raw = std::ptr::NonNull::new(raw).expect("a pixel buffer is never null");
     // SAFETY: `raw` is a live CVPixelBuffer, which `buffer` keeps alive while it is retained.
     gpui::SurfaceSource::Surface(unsafe { objc2_core_foundation::CFRetained::retain(raw) })
 }
 
+/// A frame over the whole of what it is put in.
+pub fn cover(buffer: &CVPixelBuffer) -> gpui::AnyElement {
+    gpui::surface(shown(buffer)).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element()
+}
+
+/// A buffer's size and the spread of its brightness, for checking that a
+/// frame holds a picture and that a blur really flattened it.
 fn describe(buffer: &CVPixelBuffer) -> String {
     use core_video::pixel_buffer::kCVPixelBufferLock_ReadOnly;
     buffer.lock_base_address(kCVPixelBufferLock_ReadOnly);

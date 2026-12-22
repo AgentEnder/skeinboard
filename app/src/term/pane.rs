@@ -137,12 +137,12 @@ impl Pane {
         }
     }
 
-    /// The cmd-keys the surface passes on, and every key when it shows nothing.
+    /// The shortcuts the surface passes on, and every key when it shows nothing.
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // The pane has the keyboard, so nothing typed here is a board shortcut.
         cx.stop_propagation();
         let stroke = &event.keystroke;
-        if !stroke.modifiers.platform {
+        if !crate::keys::held(&stroke.modifiers) {
             if stroke.key == "escape" {
                 self.close(window, cx);
             }
@@ -205,7 +205,7 @@ impl Pane {
             }),
         ))
         .child(
-            tab_button("term-close", "hide  \u{2318}J")
+            tab_button("term-close", crate::keys::shown_in_terminal("hide  \u{2318}J"))
                 .text_color(p.ink_dim)
                 .on_click(cx.listener(|pane, _, window, cx| pane.close(window, cx))),
         )
@@ -218,8 +218,6 @@ impl Render for Pane {
             return div().into_any_element();
         }
         let p = self.palette;
-        let viewport = window.viewport_size();
-        let width = if self.wide { viewport.width - px(20.) } else { (viewport.width * 0.56).max(px(640.)) };
         let focused = self.surface.read(cx).focus.is_focused(window);
         let trouble = self.hub.read(cx).trouble();
         let empty = self.shown.is_none().then(|| {
@@ -245,7 +243,7 @@ impl Render for Pane {
             .top(px(54.))
             .right(px(10.))
             .bottom(px(36.))
-            .w(width)
+            .map(|pane| if self.wide { pane.left(px(10.)) } else { pane.w(gpui::relative(0.56)).min_w(px(640.)) })
             .flex()
             .flex_col()
             .bg(p.panel)

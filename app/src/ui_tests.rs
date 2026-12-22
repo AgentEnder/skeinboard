@@ -5,7 +5,7 @@
 //! The store is a throwaway directory, herdr is left out, and no sound device
 //! is opened.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use std::sync::{Mutex, MutexGuard};
 
@@ -15,6 +15,7 @@ use skbd_ops::view::{self, List};
 use skbd_ops::{Ops, Store};
 use skbd_worktrees::worktrees;
 
+use crate::keys::MAC;
 use crate::menubar::{self, Command, Run, Shown};
 use crate::state::{Facet, Sort};
 use crate::{BoardView, cli};
@@ -126,6 +127,24 @@ fn open(cx: &mut TestAppContext) -> (Entity<BoardView>, &mut VisualTestContext) 
 fn bounds(cx: &mut VisualTestContext, selector: &str) -> gpui::Bounds<gpui::Pixels> {
     let name: &'static str = Box::leak(selector.to_string().into_boxed_str());
     cx.debug_bounds(name).unwrap_or_else(|| panic!("nothing on screen is named {name}"))
+}
+
+/// Press keys written as a Mac names them. Elsewhere `cmd` is ctrl, and ctrl with shift inside a terminal.
+fn press(cx: &mut VisualTestContext, keys: &str) {
+    for key in keys.split(' ') {
+        let typing = |context: &gpui::KeyContext| context.contains(menubar::TERMINAL);
+        let in_terminal = cx.update(|window, _| window.context_stack().iter().any(typing));
+        let key = match key.split_once("cmd-") {
+            Some((_, last))
+                if !MAC && in_terminal && !last.contains("shift-") && !last.starts_with(char::is_numeric) =>
+            {
+                format!("ctrl-shift-{last}")
+            }
+            Some(_) if !MAC => key.replace("cmd-", "ctrl-"),
+            _ => key.to_string(),
+        };
+        cx.simulate_keystrokes(&key);
+    }
 }
 
 /// A point on a card's title. The middle of a card is usually one of its
@@ -495,7 +514,7 @@ fn the_draft_and_the_close_button_work(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("shift-left shift-left shift-left shift-left");
     view.read_with(cx, |v, cx| assert_eq!(v.composing.as_ref().unwrap().draft.selected(cx).as_deref(), Some("docs")));
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("not a link".into()));
-    cx.simulate_keystrokes("cmd-k");
+    press(cx, "cmd-k");
     view.read_with(cx, |v, _| assert_eq!(v.composing.as_ref().unwrap().linking.as_ref().map(|to| to.text()), Some("")));
     cx.simulate_input("https://example.com/d");
     cx.simulate_keystrokes("enter");
@@ -504,17 +523,17 @@ fn the_draft_and_the_close_button_work(cx: &mut TestAppContext) {
     // A link is one piece: a single backspace takes the whole of it, and undo brings it back.
     cx.simulate_keystrokes("backspace");
     assert!(draft(&view, cx).ends_with("the fix please\n"));
-    cx.simulate_keystrokes("cmd-z");
+    press(cx, "cmd-z");
     assert!(draft(&view, cx).ends_with("\n[docs](https://example.com/d)"));
 
     // Clicking a PR takes its line out, and copying remembers only the picked ones.
     click(cx, "pick-0");
     assert!(!draft(&view, cx).contains("/pull/9"));
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     view.read_with(cx, |v, _| assert_eq!(v.settings.get("asked:o/r#9"), None));
     click(cx, "pick-0");
     assert!(draft(&view, cx).ends_with("\n\u{2022} [#9](https://github.com/o/r/pull/9) the fix"));
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     view.read_with(cx, |v, _| assert!(v.settings.get("asked:o/r#9").is_some()));
 
     // Asked about a moment ago, it starts unpicked the next time.
@@ -527,8 +546,12 @@ fn the_draft_and_the_close_button_work(cx: &mut TestAppContext) {
 
     // Dragging the window by its header is not driven here: gpui's test
     // window has no window to move.
-    click(cx, "btn-close");
-    assert!(cx.windows().is_empty(), "the close button closes the window");
+    if MAC {
+        click(cx, "btn-close");
+        assert!(cx.windows().is_empty(), "the close button closes the window");
+    } else {
+        assert!(cx.debug_bounds("btn-close").is_none(), "the system's own button closes the window");
+    }
 }
 
 #[gpui::test]
@@ -737,19 +760,19 @@ fn menu_keys_reach_the_board_but_not_past_the_composer(cx: &mut TestAppContext) 
     let (view, cx) = open(cx);
     install_menus(&view, cx);
 
-    cx.simulate_keystrokes("cmd-f");
+    press(cx, "cmd-f");
     view.read_with(cx, |v, _| assert!(v.filtering));
     cx.simulate_keystrokes("g escape");
     view.read_with(cx, |v, _| assert!(!v.filtering && !v.scanning, "a letter typed into the filter is only a letter"));
 
-    cx.simulate_keystrokes("cmd-,");
+    press(cx, "cmd-,");
     view.read_with(cx, |v, _| assert!(v.configuring.is_some()));
     cx.simulate_keystrokes("escape");
     view.read_with(cx, |v, _| assert!(v.configuring.is_none()));
 
     cx.simulate_keystrokes("s");
     view.read_with(cx, |v, _| assert!(v.composing.is_some()));
-    cx.simulate_keystrokes("cmd-f cmd-,");
+    press(cx, "cmd-f cmd-,");
     view.read_with(cx, |v, _| assert!(v.composing.is_some() && !v.filtering && v.configuring.is_none()));
 }
 
@@ -780,13 +803,21 @@ fn menu_wording_follows_the_board(cx: &mut TestAppContext) {
 fn held_workflow_runs_are_approved_only_on_a_second_press(cx: &mut TestAppContext) {
     let store = Fixture::new("approve");
     // A `gh` that answers the one read and records every call.
-    let (gh, calls) = (store.dir.join("fake-gh"), store.dir.join("gh.log"));
+    let (gh, calls) = (store.dir.join(if cfg!(windows) { "gh.cmd" } else { "fake-gh" }), store.dir.join("gh.log"));
+    #[cfg(windows)]
+    let script = format!(
+        "@echo off\r\nif \"%2\"==\"-X\" (echo %1 %2 %3 %4>>\"{0}\"& exit /b 0)\r\necho read>>\"{0}\"\r\necho {1}\r\necho 11\r\n",
+        calls.display(),
+        "a".repeat(40)
+    );
+    #[cfg(unix)]
     let script = format!(
         "#!/bin/sh\necho \"$@\" >> \"{}\"\ncase \"$*\" in\n  *\"-X POST\"*) ;;\n  *graphql*) echo {}; echo 11 ;;\nesac\n",
         calls.display(),
         "a".repeat(40)
     );
     std::fs::write(&gh, script).unwrap();
+    #[cfg(unix)]
     std::fs::set_permissions(&gh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     // SAFETY: the fixture's lock means no other test is reading the environment.
     unsafe { std::env::set_var("SKBD_GH_BIN", &gh) };
@@ -798,7 +829,7 @@ fn held_workflow_runs_are_approved_only_on_a_second_press(cx: &mut TestAppContex
     let (view, cx) = open(cx);
     let lane = view.read_with(cx, |v, _| v.task("t-o-r-4").map(|t| t.lane.clone()));
     assert_eq!(lane.as_deref(), Some("mine"), "a held PR is yours to act on");
-    let made = |calls: &std::path::Path| std::fs::read_to_string(calls).unwrap_or_default();
+    let made = |calls: &std::path::Path| std::fs::read_to_string(calls).unwrap_or_default().replace("\r\n", "\n");
 
     // One press arms the button, and escape disarms it with nothing called.
     click(cx, "btn-approve");
@@ -929,13 +960,13 @@ fn a_new_task_is_started_from_what_is_typed(cx: &mut TestAppContext) {
     bounds(cx, "new-task-box");
 
     // Nothing typed starts nothing, and says why.
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     view.read_with(cx, |v, _| assert!(v.creating.as_ref().is_some_and(|new| new.error.is_some())));
 
     cx.simulate_input("Tidy the widget");
     cx.simulate_keystrokes("enter");
     cx.simulate_input("and its tests");
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     cx.run_until_parked();
     view.read_with(cx, |v, _| {
         assert!(v.creating.is_none(), "the dialog closes once the task is made");
@@ -983,7 +1014,7 @@ fn a_pasted_pr_link_becomes_a_task_to_review(cx: &mut TestAppContext) {
     // Cmd-enter queues the link and the task is made at once. The reload
     // that follows finds no herdr, so the review waits in the queue.
     click(cx, "btn-review-pr");
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     cx.run_until_parked();
     view.read_with(cx, |v, _| assert!(v.reviewing.is_none() && v.starting.is_empty()));
     let show = |store: &Fixture| store.show("t-o-r-77");
@@ -1067,7 +1098,7 @@ fn an_agent_is_launched_from_a_card_with_typed_instructions(cx: &mut TestAppCont
     // Cmd-enter hands it to `skbd spawn`, which cannot reach a multiplexer here.
     view.update(cx, |v, cx| v.open_launch("t-o-r-3", cx));
     cx.simulate_input("look");
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     cx.run_until_parked();
     view.read_with(cx, |v, _| assert!(v.launching.is_none() && v.starting.is_empty()));
 }
@@ -1148,7 +1179,7 @@ fn the_command_palette_runs_what_is_typed_for_the_task_at_hand(cx: &mut TestAppC
 
     // Over a task's details, it offers that task's actions.
     click(cx, "card-t-o-r-4");
-    cx.simulate_keystrokes("cmd-k");
+    press(cx, "cmd-k");
     bounds(cx, "spotlight-box");
     view.read_with(cx, |v, _| assert_eq!(v.spotlight.as_ref().unwrap().task.as_deref(), Some("t-o-r-4")));
     cx.simulate_input("copy id");
@@ -1158,17 +1189,17 @@ fn the_command_palette_runs_what_is_typed_for_the_task_at_hand(cx: &mut TestAppC
     view.read_with(cx, |v, _| assert!(v.spotlight.is_none()));
 
     // Escape and a second cmd-k both close it, and neither runs anything.
-    cx.simulate_keystrokes("cmd-k");
+    press(cx, "cmd-k");
     cx.simulate_input("reload");
     cx.simulate_keystrokes("escape");
     view.read_with(cx, |v, _| assert!(v.spotlight.is_none() && v.detail.is_some()));
-    cx.simulate_keystrokes("cmd-k cmd-k");
+    press(cx, "cmd-k cmd-k");
     view.read_with(cx, |v, _| assert!(v.spotlight.is_none()));
 
     // The menu bar's commands are in it under their own wording.
     cx.simulate_keystrokes("escape");
     view.read_with(cx, |v, _| assert!(v.detail.is_none(), "escape closed the details"));
-    cx.simulate_keystrokes("cmd-k");
+    press(cx, "cmd-k");
     view.read_with(cx, |v, _| assert!(v.spotlight.is_some(), "cmd-k opened it on the bare board"));
     cx.simulate_input("show inbox");
     view.read_with(cx, |v, _| {
@@ -1179,7 +1210,7 @@ fn the_command_palette_runs_what_is_typed_for_the_task_at_hand(cx: &mut TestAppC
     view.read_with(cx, |v, _| assert!(v.inbox && v.spotlight.is_none()));
 
     // A task is found by its name, and in the inbox it opens as a thread.
-    cx.simulate_keystrokes("cmd-k");
+    press(cx, "cmd-k");
     cx.simulate_input("reviewed iss");
     cx.simulate_keystrokes("down up enter");
     cx.run_until_parked();
@@ -1199,7 +1230,7 @@ fn a_link_in_the_command_palette_finds_its_task_or_makes_one(cx: &mut TestAppCon
     let (view, cx) = open(cx);
     let paste = |text: &str, cx: &mut VisualTestContext| {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
-        cx.simulate_keystrokes("cmd-k cmd-v");
+        press(cx, "cmd-k cmd-v");
     };
     let rows = |view: &Entity<BoardView>, cx: &mut VisualTestContext| {
         view.read_with(cx, |v, _| v.spotlight_entries().into_iter().map(|entry| entry.label).collect::<Vec<_>>())
@@ -1324,7 +1355,7 @@ fn text_in_the_details_is_selected_by_a_drag_and_copied(cx: &mut TestAppContext)
     view.read_with(cx, |v, _| assert!(v.renaming.is_none(), "a drag selects the title and does not edit it"));
 
     // Copying leaves the details open, and a press elsewhere drops the selection.
-    cx.simulate_keystrokes("cmd-c");
+    press(cx, "cmd-c");
     assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("second issue"));
     view.read_with(cx, |v, _| assert!(v.detail.is_some()));
     click(cx, "detail-box");
@@ -1489,7 +1520,7 @@ fn the_filter_is_edited_like_any_text_box(cx: &mut TestAppContext) {
         assert_eq!(shown, ["t-o-r-2"]);
     });
 
-    cx.simulate_keystrokes("cmd-a cmd-c");
+    press(cx, "cmd-a cmd-c");
     assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("second"));
     cx.simulate_input("first");
     view.read_with(cx, |v, _| assert_eq!(v.filters.text, "first", "typing replaces the selection"));
@@ -1501,7 +1532,7 @@ fn the_filter_is_edited_like_any_text_box(cx: &mut TestAppContext) {
     view.read_with(cx, |v, _| assert!(v.filtering));
 
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("one\ntwo".into()));
-    cx.simulate_keystrokes("cmd-a cmd-v enter");
+    press(cx, "cmd-a cmd-v enter");
     view.read_with(cx, |v, _| assert!(!v.filtering && v.filters.text == "one", "a paste keeps its first line"));
     cx.simulate_keystrokes("/ escape");
     view.read_with(cx, |v, _| assert!(!v.filtering && v.filters.text.is_empty()));
@@ -1612,7 +1643,7 @@ fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContex
 
     // A value of the wrong kind is refused, and says why where it was typed.
     click(cx, "config-row-github.limit");
-    cx.simulate_keystrokes("cmd-a");
+    press(cx, "cmd-a");
     cx.simulate_input("lots");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
@@ -1646,7 +1677,7 @@ fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContex
     cx.simulate_input("check the changelog");
     cx.simulate_keystrokes("enter");
     cx.simulate_input("and the docs");
-    cx.simulate_keystrokes("cmd-s");
+    press(cx, "cmd-s");
     cx.run_until_parked();
     let kept = store.dir.join("prompts/every-repo/review.md");
     let named = || stored("prompts").and_then(|all| all["*"]["review"]["file"].as_str().map(String::from));
@@ -1675,7 +1706,7 @@ fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContex
     assert!(typed(cx).starts_with("Task {{task}}: get these pull requests rebased"), "{}", typed(cx));
     assert_eq!(stored("prompts"), None, "opening it writes nothing");
     cx.simulate_input("Mind the stack. ");
-    cx.simulate_keystrokes("cmd-s");
+    press(cx, "cmd-s");
     cx.run_until_parked();
     let template = store.dir.join("prompts/every-repo/rebase.md");
     assert!(std::fs::read_to_string(&template).unwrap().starts_with("Mind the stack. Task {{task}}"));
@@ -1693,7 +1724,7 @@ fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContex
     bounds(cx, "prompt-sent");
     click(cx, "prompt-replace");
     cx.simulate_input("Rebase {{task}} by hand.");
-    cx.simulate_keystrokes("cmd-s");
+    press(cx, "cmd-s");
     cx.run_until_parked();
     let mode = || stored("prompts").map(|all| all["o/r"]["rebase"]["replace"].clone());
     assert_eq!(mode(), Some(true.into()), "the mode goes with the save");
@@ -1713,7 +1744,7 @@ fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContex
     // An entry whose file was deleted is marked, and clear takes it out from the list.
     click(cx, "prompt-brief-*-ci");
     cx.simulate_input("wait for green");
-    cx.simulate_keystrokes("cmd-s");
+    press(cx, "cmd-s");
     cx.run_until_parked();
     cx.simulate_keystrokes("escape");
     std::fs::remove_file(store.dir.join("prompts/every-repo/ci.md")).unwrap();
@@ -1924,11 +1955,11 @@ fn focusing_an_agent_opens_its_tab_and_typing_reaches_only_its_terminal(cx: &mut
 
     // Copy and paste are the terminal's own.
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("pasted".into()));
-    cx.simulate_keystrokes("cmd-v");
+    press(cx, "cmd-v");
     assert!(typed(&second).ends_with(b"pasted"));
 
     // An agent in another multiplexer is focused there, and opens nothing here.
-    cx.simulate_keystrokes("cmd-j");
+    press(cx, "cmd-j");
     view.update(cx, |v, cx| v.focus_agent("t-o-r-2", cx));
     cx.run_until_parked();
     view.read_with(cx, |v, _| assert!(v.detail.is_none() && v.detail_tab.is_none()));
@@ -1956,7 +1987,7 @@ fn a_draft_beside_a_terminal_tab_shares_the_keyboard_with_it(cx: &mut TestAppCon
     click(cx, "draft-note-0");
     cx.run_until_parked();
     cx.simulate_input("why?");
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     cx.run_until_parked();
     assert_eq!(typed(&lead), b"ls", "the note is not typed at the agent");
     view.read_with(cx, |v, _| {
@@ -2092,7 +2123,7 @@ fn a_task_is_renamed_from_its_menu_and_takes_its_issues_title_back_when_emptied(
     });
     ask(cx);
     view.update(cx, |v, _| v.renaming.as_mut().unwrap().1.set(""));
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     cx.run_until_parked();
     assert_eq!(title(cx), "from github");
 }
@@ -2137,28 +2168,28 @@ fn keys_move_between_the_tabs_of_the_details(cx: &mut TestAppContext) {
     };
 
     click(cx, "card-t-o-r-1");
-    cx.simulate_keystrokes("cmd-shift-]");
+    press(cx, "cmd-shift-]");
     assert_eq!(tab(&view, cx), (true, Some("term-lead".into())), "from the details to the first terminal");
     cx.simulate_input("a");
-    cx.simulate_keystrokes("cmd-shift-]");
+    press(cx, "cmd-shift-]");
     assert_eq!(tab(&view, cx), (true, Some("term-second".into())));
     cx.simulate_input("b");
-    cx.simulate_keystrokes("cmd-shift-]");
+    press(cx, "cmd-shift-]");
     assert_eq!(tab(&view, cx), (true, Some("agent-2".into())), "the agent in herdr has the last tab");
-    cx.simulate_keystrokes("cmd-shift-]");
+    press(cx, "cmd-shift-]");
     assert_eq!(tab(&view, cx), (true, None), "stepping wraps round to the details");
-    cx.simulate_keystrokes("cmd-shift-[ cmd-shift-[");
+    press(cx, "cmd-shift-[ cmd-shift-[");
     assert_eq!(tab(&view, cx), (true, Some("term-second".into())));
-    cx.simulate_keystrokes("cmd-2");
+    press(cx, "cmd-2");
     assert_eq!(tab(&view, cx), (true, Some("term-lead".into())));
-    cx.simulate_keystrokes("cmd-9");
+    press(cx, "cmd-9");
     assert_eq!(tab(&view, cx), (true, Some("term-lead".into())), "a number past the last tab does nothing");
-    cx.simulate_keystrokes("cmd-4 escape");
+    press(cx, "cmd-4 escape");
     assert_eq!(tab(&view, cx), (false, None), "escape closes the details from a tab with no terminal");
     click(cx, "card-t-o-r-1");
-    cx.simulate_keystrokes("cmd-3");
+    press(cx, "cmd-3");
     cx.simulate_input("c");
-    cx.simulate_keystrokes("cmd-1");
+    press(cx, "cmd-1");
     assert_eq!(tab(&view, cx), (true, None));
     assert_eq!((typed(&lead), typed(&second)), (b"a".to_vec(), b"bc".to_vec()), "each tab types into its own terminal");
 
@@ -2182,14 +2213,14 @@ fn escape_closes_a_terminal_tab_and_shift_escape_goes_to_its_program(cx: &mut Te
     };
 
     click(cx, "card-t-o-r-1");
-    cx.simulate_keystrokes("cmd-shift-]");
+    press(cx, "cmd-shift-]");
     assert_eq!(tab(&view, cx), (true, Some("term-lead".into())));
     cx.simulate_keystrokes("escape");
     assert_eq!(tab(&view, cx), (false, None), "escape closes the details from a terminal tab");
     assert!(typed(&lead).is_empty(), "the program did not hear the escape");
 
     click(cx, "card-t-o-r-1");
-    cx.simulate_keystrokes("cmd-shift-]");
+    press(cx, "cmd-shift-]");
     cx.simulate_keystrokes("shift-escape");
     assert_eq!(tab(&view, cx), (true, Some("term-lead".into())), "shift-escape leaves the details open");
     assert_eq!(typed(&lead), b"\x1b");
@@ -2209,12 +2240,12 @@ fn cmd_j_opens_the_agent_that_most_needs_a_look_and_closes_it_again(cx: &mut Tes
     };
 
     // An idle agent comes before a working one, and an asking one before both.
-    cx.simulate_keystrokes("cmd-j");
+    press(cx, "cmd-j");
     assert_eq!(shown(&view, cx), (Some("t-o-r-2".into()), Some("term-idler".into())));
-    cx.simulate_keystrokes("cmd-j");
+    press(cx, "cmd-j");
     assert_eq!(shown(&view, cx), (None, None), "a second press closes the details");
     let second = seed(&view, cx, "second", Some("blocked"));
-    cx.simulate_keystrokes("cmd-j");
+    press(cx, "cmd-j");
     assert_eq!(shown(&view, cx), (Some("t-o-r-1".into()), Some("term-second".into())));
     cx.simulate_input("y");
     assert_eq!(typed(&second), b"y");
@@ -2239,7 +2270,7 @@ fn a_press_outside_the_details_closes_them_on_a_terminal_tab(cx: &mut TestAppCon
     three_agents(&store);
     let (view, cx) = open(cx);
     let lead = seed(&view, cx, "lead", Some("working"));
-    cx.simulate_keystrokes("cmd-j");
+    press(cx, "cmd-j");
     cx.run_until_parked();
     view.read_with(cx, |v, _| assert_eq!(v.detail_tab.as_deref(), Some("term-lead")));
 
@@ -2261,7 +2292,7 @@ fn a_tab_whose_terminal_is_gone_gives_way_to_the_details(cx: &mut TestAppContext
     three_agents(&store);
     let (view, cx) = open(cx);
     seed(&view, cx, "lead", Some("working"));
-    cx.simulate_keystrokes("cmd-j");
+    press(cx, "cmd-j");
     cx.run_until_parked();
     view.update(cx, |v, cx| v.hub.update(cx, |hub, cx| hub.forget("term-lead", cx)));
     cx.run_until_parked();
@@ -2306,7 +2337,7 @@ fn the_terminal_pane_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContex
     assert!(cx.debug_bounds("terminals").is_none(), "the pane starts hidden");
 
     // No task has an agent in a built-in terminal, so cmd-j opens the pane.
-    cx.simulate_keystrokes("cmd-j");
+    press(cx, "cmd-j");
     cx.run_until_parked();
     let pane = bounds(cx, "terminals");
     assert!(f32::from(pane.size.width) > 600., "the pane is wide enough to read: {pane:?}");
@@ -2329,14 +2360,14 @@ fn the_terminal_pane_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(*session.typed.lock().unwrap(), b"ls /\r\x03\x1b[A\x1b");
     view.update(cx, |view, cx| assert!(!view.terminals.read(cx).open, "escape hides it"));
-    cx.simulate_keystrokes("cmd-j");
+    press(cx, "cmd-j");
     cx.run_until_parked();
 
     // The grid was fitted to the pane, and the program told.
     let frame_cols = session.frame_size().0;
     assert!(frame_cols > 60 && frame_cols != 80, "the grid follows the pane's width: {frame_cols}");
 
-    cx.simulate_keystrokes("cmd-j");
+    press(cx, "cmd-j");
     cx.run_until_parked();
     view.update(cx, |view, cx| assert!(!view.terminals.read(cx).open, "cmd-j hides it again"));
     cx.simulate_keystrokes("/");
@@ -2353,7 +2384,7 @@ fn the_settings_list_each_repos_checkouts_and_let_one_be_made_main(cx: &mut Test
         std::fs::create_dir_all(dir.join(".git")).unwrap();
         std::fs::write(dir.join(".git/config"), format!("[remote \"{remote}\"]\n\turl = git@github.com:o/r.git\n"))
             .unwrap();
-        dir.canonicalize().unwrap().to_string_lossy().into_owned()
+        skbd_config::paths::real(dir).to_string_lossy().into_owned()
     };
     let (_main, fork) = (checkout("r", "origin"), checkout("r-fork", "upstream"));
     store.run(|_| skbd_ops::view::set_setting("reposDir", &repos.to_string_lossy()));
@@ -2373,8 +2404,8 @@ fn the_settings_list_each_repos_checkouts_and_let_one_be_made_main(cx: &mut Test
     view.read_with(cx, |v, _| {
         let repo = v.configuring.as_ref().unwrap().checkouts.as_ref().unwrap()[0].clone();
         assert_eq!((repo.slug.as_str(), repo.from.as_str()), ("o/r", "reposDir"));
-        assert!(repo.path.as_ref().is_some_and(|path| path.ends_with("/repos/r")), "{:?}", repo.path);
-        assert!(repo.found.len() == 1 && repo.found[0].ends_with("/repos/r-fork"), "{:?}", repo.found);
+        assert!(repo.path.as_ref().is_some_and(|path| Path::new(path).ends_with("repos/r")), "{:?}", repo.path);
+        assert!(repo.found.len() == 1 && Path::new(&repo.found[0]).ends_with("repos/r-fork"), "{:?}", repo.found);
     });
 
     // The other one is made the main checkout with a press, and the first is then the one offered.
@@ -2383,7 +2414,7 @@ fn the_settings_list_each_repos_checkouts_and_let_one_be_made_main(cx: &mut Test
     assert_eq!(named()["path"], fork.as_str());
     view.read_with(cx, |v, _| {
         let found = v.configuring.as_ref().unwrap().checkouts.as_ref().unwrap()[0].found.clone();
-        assert!(found.len() == 1 && found[0].ends_with("/repos/r"), "{found:?}");
+        assert!(found.len() == 1 && Path::new(&found[0]).ends_with("repos/r"), "{found:?}");
     });
 
     // The ref its new work is cut from is typed where it is shown.
@@ -2556,7 +2587,7 @@ fn a_draft_of_the_task_that_is_open_shows_beside_it(cx: &mut TestAppContext) {
     click(cx, "draft-note-0");
     cx.run_until_parked();
     cx.simulate_input("why?");
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     view.read_with(cx, |v, _| {
         assert_eq!((v.inbox_say.text(), v.drafts[0].notes[0].text.as_str()), ("soon", "why?"));
     });
@@ -2595,7 +2626,7 @@ fn a_draft_put_up_for_a_read_is_noted_on_and_answered(cx: &mut TestAppContext) {
     cx.run_until_parked();
     bounds(cx, "draft-edit-input");
     cx.simulate_input(" of two");
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     // A drag over some words is what `c` notes on, in a box under their block.
     let words = bounds(cx, "draft-body-1");
     let (from, to) = (words.origin + point(px(12.), px(9.)), words.origin + point(px(50.), px(9.)));
@@ -2609,16 +2640,16 @@ fn a_draft_put_up_for_a_read_is_noted_on_and_answered(cx: &mut TestAppContext) {
         (bounds(cx, "draft-block-1"), bounds(cx, "draft-block-2"), bounds(cx, "draft-note-input"));
     assert!(writing.top() >= row.bottom() && writing.bottom() <= next.top(), "{row:?} {writing:?} {next:?}");
     cx.simulate_input("which one?");
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     // The mark beside a block notes on all of it.
     click(cx, "draft-note-2");
     cx.run_until_parked();
     cx.simulate_input("cut this");
     click(cx, "draft-keep");
     // Shift-cmd-k starts a note on the whole draft, and esc drops one being written.
-    cx.simulate_keystrokes("shift-cmd-k");
+    press(cx, "shift-cmd-k");
     cx.simulate_input("close");
-    cx.simulate_keystrokes("cmd-enter shift-cmd-k");
+    press(cx, "cmd-enter shift-cmd-k");
     cx.simulate_input("never mind");
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
@@ -2648,7 +2679,7 @@ fn a_draft_put_up_for_a_read_is_noted_on_and_answered(cx: &mut TestAppContext) {
 
     // With notes or edits on it, cmd-enter asks for changes, and whoever waits is told.
     view.update(cx, |v, _| v.toast = None);
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     view.read_with(cx, |v, _| assert!(v.reading.is_none() && v.drafts.is_empty()));
     view.read_with(cx, |v, _| assert!(v.toast.is_none(), "no toast repeats the verdict just given"));
     let told: Preview = preview::read(&store.dir, &asked.id).unwrap();
@@ -2702,7 +2733,7 @@ fn what_an_agent_asks_is_answered_in_its_tasks_details(cx: &mut TestAppContext) 
     click(cx, "ask-text-1");
     cx.simulate_input("the e2e suite");
     view.update(cx, |v, _| v.toast = None);
-    cx.simulate_keystrokes("cmd-enter");
+    press(cx, "cmd-enter");
     view.read_with(cx, |v, _| assert!(v.toast.is_none(), "no toast repeats the answer just sent"));
     let told = asks::read(&store.dir, &asked.id).unwrap().replies.unwrap();
     assert_eq!(told[0].picked, ["release"]);

@@ -1,6 +1,6 @@
 //! Running a program to its end and keeping what it printed.
 
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use skbd_config::paths;
 
@@ -86,9 +86,8 @@ fn exit_signal(_status: std::process::ExitStatus) -> String {
 
 /// Run a program to its end and keep what it printed.
 pub fn run(cmd: &str, args: &[String]) -> Result<Output, Failed> {
-    let out = Command::new(paths::program(cmd)).args(args).stdin(Stdio::null()).output().map_err(|err| Failed {
-        message: spawn_problem(cmd, &err),
-        output: Output { code: "unknown".into(), ..Output::default() },
+    let out = skbd_config::command(paths::program(cmd)).args(args).stdin(Stdio::null()).output().map_err(|err| {
+        Failed { message: spawn_problem(cmd, &err), output: Output { code: "unknown".into(), ..Output::default() } }
     })?;
     finish(cmd, args, out.status, text_of(&out.stdout), text_of(&out.stderr))
 }

@@ -204,7 +204,7 @@ pub fn key(event: &gpui::KeyDownEvent) -> Typed {
     let stroke = &event.keystroke;
     match stroke.key.as_str() {
         "escape" => Typed::Cancel,
-        "enter" if stroke.modifiers.platform => Typed::Submit,
+        "enter" if crate::keys::held(&stroke.modifiers) => Typed::Submit,
         _ => Typed::Edited,
     }
 }

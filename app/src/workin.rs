@@ -143,7 +143,7 @@ impl BoardView {
         let typed = |ask: &mut WorkIn, found: usize| ask.at = (found > 0 && !ask.text.trim().is_empty()).then_some(0);
         match stroke.key.as_str() {
             "escape" => self.working_in = None,
-            "enter" if mods.platform => return self.start_work_in(cx),
+            "enter" if crate::keys::held(&mods) => return self.start_work_in(cx),
             "enter" | "tab" => match ask.at.and_then(|at| found.get(at)).cloned() {
                 Some(repo) => return self.pick_work_in(&repo, cx),
                 None if stroke.key == "enter" && ask.text.trim().is_empty() => return self.start_work_in(cx),
@@ -162,7 +162,7 @@ impl BoardView {
                 }
             }
             "backspace" => {
-                if mods.platform || mods.alt {
+                if crate::keys::held(&mods) || mods.alt {
                     ask.text.clear();
                 } else {
                     ask.text.pop();
@@ -170,14 +170,14 @@ impl BoardView {
                 let found = ask.matches(&known).len();
                 typed(ask, found);
             }
-            "v" if mods.platform => {
+            "v" if crate::keys::held(&mods) => {
                 if let Some(pasted) = cx.read_from_clipboard().and_then(|c| c.text()) {
                     ask.text = pasted.trim().to_string();
                     let found = ask.matches(&known).len();
                     typed(ask, found);
                 }
             }
-            _ if !mods.platform && !mods.control => {
+            _ if crate::keys::types(&mods) => {
                 if let Some(key_char) = &stroke.key_char {
                     ask.text.push_str(key_char);
                     let found = ask.matches(&known).len();
@@ -364,7 +364,7 @@ impl BoardView {
                                 .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
                         )
                         .child(
-                            self.gold("work-in-go", "start  \u{2318}\u{21b5}")
+                            self.gold("work-in-go", crate::keys::shown("start  \u{2318}\u{21b5}"))
                                 .on_click(cx.listener(|view, _, _, cx| view.start_work_in(cx))),
                         ),
                 )

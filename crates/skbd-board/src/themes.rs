@@ -47,12 +47,11 @@ const BACKDROP: &[&str] = &[".svg", ".png", ".webp", ".gif", ".jpg", ".jpeg", ".
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]*$").expect("a valid pattern"));
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^--[a-z0-9-]+$").expect("a valid pattern"));
 
-/// The packs that ship with the board. An app bundle carries its own copy,
+/// The packs that ship with the board. An installed app carries its own copy,
 /// and a build run from a checkout reads the checkout's.
 pub fn builtin_dir() -> PathBuf {
-    let bundled = config::bundle_dir().map(|contents| contents.join("Resources").join("themes"));
-    bundled
-        .filter(|dir| dir.is_dir())
+    config::installed()
+        .map(|app| app.themes)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("themes"))
 }
 

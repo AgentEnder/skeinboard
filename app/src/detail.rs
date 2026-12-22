@@ -33,10 +33,10 @@ pub enum TabKey {
 }
 
 impl TabKey {
-    /// `cmd-1` to `cmd-9` pick a tab, and `cmd-shift-[` and `cmd-shift-]`
-    /// step through them. No terminal program is sent a cmd-key.
+    /// The shortcut key with `1` to `9` picks a tab, and with `shift-[` and
+    /// `shift-]` steps through them. No terminal program is sent any of these.
     pub fn of(stroke: &Keystroke) -> Option<Self> {
-        if !stroke.modifiers.platform {
+        if !crate::keys::held(&stroke.modifiers) {
             return None;
         }
         match stroke.key.as_str() {
@@ -895,12 +895,14 @@ impl BoardView {
                 })
                 .child(div().flex_1())
                 .when(!on_details, |strip| {
-                    strip.child(term::tab_button("detail-hide", "hide  \u{2318}J").text_color(p.ink_dim).on_click(
-                        cx.listener(|view, _, _, cx| {
-                            view.close_detail();
-                            cx.notify();
-                        }),
-                    ))
+                    strip.child(
+                        term::tab_button("detail-hide", crate::keys::shown_in_terminal("hide  \u{2318}J"))
+                            .text_color(p.ink_dim)
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.close_detail();
+                                cx.notify();
+                            })),
+                    )
                 })
         });
 

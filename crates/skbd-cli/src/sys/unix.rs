@@ -1,7 +1,21 @@
 //! The controlling terminal, through termios.
 
-/// Whether the board can be opened from here. It is a macOS app.
-pub const HAS_BOARD: bool = cfg!(target_os = "macos");
+use std::io;
+use std::os::unix::process::CommandExt as _;
+use std::process::{Child, Command};
+
+/// Start a program in a process group of its own, so closing this terminal does not close it.
+pub fn spawn_apart(command: &mut Command) -> io::Result<()> {
+    command.process_group(0).spawn().map(drop)
+}
+
+/// Holds a program to this one's life. Here the terminal does that, by sending ctrl-c to both.
+pub struct Tie;
+
+/// Start a program that ends when this one does.
+pub fn spawn_tied(command: &mut Command) -> io::Result<(Child, Tie)> {
+    Ok((command.spawn()?, Tie))
+}
 
 /// A terminal's settings from before it was put into raw mode.
 #[derive(Clone, Copy)]

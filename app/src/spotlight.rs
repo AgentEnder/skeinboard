@@ -285,7 +285,7 @@ impl BoardView {
         let last = found.len().saturating_sub(1);
         match stroke.key.as_str() {
             "escape" => self.spotlight = None,
-            "k" if mods.platform => self.spotlight = None,
+            "k" if crate::keys::held(&mods) => self.spotlight = None,
             "enter" => {
                 if let Some(entry) = found.get(open.at).cloned() {
                     return self.run_spotlight(entry.run, cx);
@@ -296,20 +296,20 @@ impl BoardView {
             "n" if mods.control => open.at = (open.at + 1).min(last),
             "p" if mods.control => open.at = open.at.saturating_sub(1),
             "backspace" => {
-                if mods.platform || mods.alt {
+                if crate::keys::held(&mods) || mods.alt {
                     open.text.clear();
                 } else {
                     open.text.pop();
                 }
                 open.at = 0;
             }
-            "v" if mods.platform => {
+            "v" if crate::keys::held(&mods) => {
                 if let Some(pasted) = cx.read_from_clipboard().and_then(|c| c.text()) {
                     open.text.push_str(pasted.lines().next().unwrap_or_default().trim());
                     open.at = 0;
                 }
             }
-            _ if !mods.platform && !mods.control => {
+            _ if crate::keys::types(&mods) => {
                 if let Some(key_char) = &stroke.key_char {
                     open.text.push_str(key_char);
                     open.at = 0;

@@ -34,13 +34,14 @@ pub struct Picker {
     pub error: Option<String>,
 }
 
-/// A path with the home folder written as `~`.
+/// A path with the home folder written as `~`, and `/` between its names on every system.
 pub(crate) fn tilde(path: &Path, home: &Path) -> String {
-    match path.strip_prefix(home) {
+    let written = match path.strip_prefix(home) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".to_string(),
         Ok(rest) => format!("~/{}", rest.display()),
         Err(_) => path.display().to_string(),
-    }
+    };
+    written.replace(std::path::MAIN_SEPARATOR, "/")
 }
 
 impl Picker {
@@ -87,10 +88,10 @@ impl Picker {
         self.edited();
     }
 
-    /// Drop the last name of the path, back to the `/` before it.
+    /// Drop the last name of the path, back to the separator before it.
     fn delete_name(&mut self) {
-        let kept = self.text.trim_end_matches('/');
-        self.text = kept.rfind('/').map(|slash| kept[..=slash].to_string()).unwrap_or_default();
+        let kept = self.text.trim_end_matches(std::path::is_separator);
+        self.text = kept.rfind(std::path::is_separator).map(|slash| kept[..=slash].to_string()).unwrap_or_default();
         self.edited();
     }
 
@@ -130,18 +131,18 @@ fn key(picker: &mut Picker, event: &gpui::KeyDownEvent, cx: &mut gpui::App) -> A
             }
             picker.step_into(&row.path);
         }
-        "backspace" if mods.platform || mods.alt => picker.delete_name(),
+        "backspace" if crate::keys::held(&mods) || mods.alt => picker.delete_name(),
         "backspace" => {
             picker.text.pop();
             picker.edited();
         }
-        "v" if mods.platform => {
+        "v" if crate::keys::held(&mods) => {
             if let Some(pasted) = cx.read_from_clipboard().and_then(|c| c.text()) {
                 picker.text = pasted.trim().to_string();
                 picker.edited();
             }
         }
-        _ if !mods.platform && !mods.control => {
+        _ if crate::keys::types(&mods) => {
             if let Some(typed) = &stroke.key_char {
                 picker.text.push_str(typed);
                 picker.edited();
@@ -265,8 +266,8 @@ impl BoardView {
         let hint = match picker.selected() {
             _ if picker.busy => "Saving\u{2026}".to_string(),
             None => "no matching folder".to_string(),
-            Some(row) if row.is_checkout() => "\u{21b5} use  \u{00b7}  \u{21e5} open".to_string(),
-            Some(_) => "\u{21b5} open  \u{00b7}  \u{2325}\u{232b} up a folder".to_string(),
+            Some(row) if row.is_checkout() => crate::keys::shown("\u{21b5} use  \u{00b7}  \u{21e5} open"),
+            Some(_) => crate::keys::shown("\u{21b5} open  \u{00b7}  \u{2325}\u{232b} up a folder"),
         };
         let close = |view: &mut Self, cx: &mut Context<Self>| {
             if !view.choosing.as_ref().is_some_and(|picker| picker.busy) {
@@ -355,7 +356,7 @@ mod tests {
     #[test]
     fn the_picker_opens_on_what_it_found_and_walks_folders_as_they_are_typed() {
         let home = tempfile::tempdir().unwrap();
-        let home = home.path().canonicalize().unwrap();
+        let home = skbd_config::paths::real(home.path());
         checkout(&home.join("code/acme/platform"), "git@github.com:acme/platform.git");
         checkout(&home.join("repos/nx"), "git@github.com:nrwl/nx.git");
         std::fs::create_dir_all(home.join("repos/plans")).unwrap();

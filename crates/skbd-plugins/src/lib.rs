@@ -57,6 +57,22 @@ fn refused(why: String) -> String {
     json!({ "refused": why }).to_string()
 }
 
+/// A program to run. Windows opens a console window for each one the board
+/// starts, because the board has no console to share, so there it is told not to.
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::{Console::GetConsoleCP, Threading::CREATE_NO_WINDOW};
+        // SAFETY: takes nothing, and answers zero to a process with no console.
+        if unsafe { GetConsoleCP() } == 0 {
+            std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+        }
+    }
+    command
+}
+
 fn exec(grant: &Grant, request: &str) -> String {
     let Ok(Exec { program: named, args, within, each }) = serde_json::from_str(request) else {
         return refused("exec takes {\"program\": \"name\", \"args\": [..]}".to_string());
@@ -68,7 +84,7 @@ fn exec(grant: &Grant, request: &str) -> String {
     if each {
         return json!({ "ok": true, "each": each_on_path(&named, &args) }).to_string();
     }
-    let mut command = Command::new(program);
+    let mut command = command(program);
     command.args(&args).stdin(Stdio::null());
     for name in &grant.withheld {
         command.env_remove(name);
@@ -104,7 +120,7 @@ fn each_on_path(name: &str, args: &[String]) -> Vec<serde_json::Value> {
         if !path.is_file() || found.contains(&real) {
             continue;
         }
-        let Ok(out) = Command::new(&path).args(args).stdin(Stdio::null()).output() else { continue };
+        let Ok(out) = command(&path).args(args).stdin(Stdio::null()).output() else { continue };
         found.push(real);
         let stdout = String::from_utf8_lossy(&out.stdout);
         ran.push(json!({ "path": grant::shown(&path), "ok": out.status.success(), "stdout": stdout }));

@@ -351,7 +351,7 @@ impl BoardView {
             }
             return cx.notify();
         }
-        if stroke.key == "k" && stroke.modifiers.platform {
+        if stroke.key == "k" && crate::keys::held(&stroke.modifiers) {
             self.start_link(cx);
             return cx.notify();
         }
@@ -494,7 +494,7 @@ impl BoardView {
                                 })),
                         )
                         .child(
-                            self.button("draft-link", "link  \u{2318}K")
+                            self.button("draft-link", crate::keys::shown("link  \u{2318}K"))
                                 .tooltip(tip("link the selected text"))
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.start_link(cx);
@@ -507,7 +507,7 @@ impl BoardView {
                             cx.notify();
                         })))
                         .child(
-                            self.gold("draft-copy", "copy  \u{2318}\u{21b5}")
+                            self.gold("draft-copy", crate::keys::shown("copy  \u{2318}\u{21b5}"))
                                 .on_click(cx.listener(|view, _, _, cx| view.copy_draft(cx))),
                         ),
                 )
@@ -678,7 +678,7 @@ impl BoardView {
                         .gap(px(14.))
                         .child(
                             div().flex().flex_none().w(px(84.)).child(
-                                gpui::component::kbd::Kbd::label(*key)
+                                gpui::component::kbd::Kbd::label(crate::keys::shown(key))
                                     .font_family(MONO)
                                     .text_size(px(11.))
                                     .text_color(p.accent),

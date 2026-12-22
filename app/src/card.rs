@@ -10,7 +10,7 @@ use crate::model::{Herdr, Ref, Task};
 use crate::overlay::tip;
 use crate::theme::{BLACK, CLEAR, Palette, WHITE, alpha, mix};
 
-pub const MONO: &str = "Menlo";
+pub use crate::fonts::MONO;
 
 /// Go to another task's card. Stack chips use it.
 pub type Jump = std::rc::Rc<dyn Fn(&str, &mut gpui::App)>;

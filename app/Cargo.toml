@@ -3,7 +3,7 @@ name = "skeinboard"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Skeinboard as a native macOS app."
+description = "Skeinboard as a native app for macOS, Linux and Windows."
 
 [lib]
 doctest = false
@@ -20,19 +20,13 @@ required-features = ["pictures"]
 chrono.workspace = true
 alacritty_terminal = "0.26.0"
 anyhow.workspace = true
-block = "0.1"
-core-foundation = "0.10"
-core-video = "0.4.3"
 futures = "0.3"
 gpui = { package = "gpui-kit", version = "0.13.0" }
 image = "0.25"
 markdown = "1.0.0"
 matroska-demuxer = "0.8"
 notify = "8"
-objc = "0.2"
 similar = "2.7"
-objc2-core-foundation = "0.3.2"
-objc2-core-video = { version = "0.3.2", features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
 regex.workspace = true
 rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "vorbis", "wav"] }
 serde.workspace = true
@@ -44,6 +38,28 @@ skbd-ops.workspace = true
 skbd-worktrees.workspace = true
 vp8-decoder = "0.1"
 vp9-mt = "0.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block = "0.1"
+core-foundation = "0.10"
+core-video = "0.4.3"
+objc = "0.2"
+objc2-core-foundation = "0.3.2"
+objc2-core-video = { version = "0.3.2", features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+mp4 = "0.14"
+openh264 = "0.9"
+
+[target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
+notify-rust = "4.19"
+
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.8.1"
+windows-registry = "0.101"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 # `objc`'s macros name a feature only its own crate has.
 [lints.rust]

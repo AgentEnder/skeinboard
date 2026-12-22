@@ -1,10 +1,16 @@
-//! The macOS menu bar: every command the board has, under the system's menus.
+//! The menus: every command the board has. macOS shows them in its own menu
+//! bar, and elsewhere the window draws them along its top edge.
 //!
 //! Each item carries a [`Command`], and the board's keys run the same ones.
 
-use gpui::{Action, AnyWindowHandle, App, ClipboardItem, Context, Entity, KeyBinding, Menu, MenuItem, SystemMenuType};
+use gpui::base::GlobalState;
+use gpui::component::menu::AppMenuBar;
+use gpui::{
+    Action, AnyWindowHandle, App, ClipboardItem, Context, Entity, KeyBinding, Menu, MenuItem, NoAction, SystemMenuType,
+};
 
 use crate::BoardView;
+use crate::keys::MAC;
 use crate::state::Sort;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,6 +107,18 @@ fn item(name: impl Into<gpui::SharedString>, command: Command) -> MenuItem {
     MenuItem::action(name, Run(command))
 }
 
+/// What macOS expects of every app's first menu.
+fn system_items() -> [MenuItem; 6] {
+    [
+        MenuItem::os_submenu("Services", SystemMenuType::Services),
+        MenuItem::separator(),
+        item("Hide Skeinboard", Command::Hide),
+        item("Hide Others", Command::HideOthers),
+        item("Show All", Command::ShowAll),
+        MenuItem::separator(),
+    ]
+}
+
 pub fn menus(shown: &Shown) -> Vec<Menu> {
     let either = |on: bool, when_on: &'static str, when_off: &'static str| if on { when_on } else { when_off };
     let mut themes = vec![item("Choose at Random Each Launch", Command::Theme(None)), MenuItem::separator()];
@@ -118,14 +136,11 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
                 item("Settings\u{2026}", Command::Settings),
                 item("Themes\u{2026}", Command::Themes),
                 MenuItem::separator(),
-                MenuItem::os_submenu("Services", SystemMenuType::Services),
-                MenuItem::separator(),
-                item("Hide Skeinboard", Command::Hide),
-                item("Hide Others", Command::HideOthers),
-                item("Show All", Command::ShowAll),
-                MenuItem::separator(),
-                item("Quit Skeinboard", Command::Quit),
-            ],
+            ]
+            .into_iter()
+            .chain(MAC.then(system_items).into_iter().flatten())
+            .chain([item("Quit Skeinboard", Command::Quit)])
+            .collect(),
         },
         Menu {
             disabled: false,
@@ -252,21 +267,57 @@ pub fn commands(menus: &[Menu]) -> Vec<(String, Command)> {
     out
 }
 
+/// The key context of a terminal, where ctrl belongs to the program running in it.
+pub const TERMINAL: &str = "Terminal";
+
+/// The menus' keys.
+fn bindings() -> Vec<KeyBinding> {
+    let key = |keys: &'static str, command: Command| KeyBinding::new(keys, Run(command), None);
+    if MAC {
+        return vec![
+            key("cmd-q", Command::Quit),
+            key("cmd-h", Command::Hide),
+            key("alt-cmd-h", Command::HideOthers),
+            key("cmd-w", Command::Close),
+            key("cmd-m", Command::Minimize),
+            key("cmd-,", Command::Settings),
+            key("cmd-n", Command::NewTask),
+            key("cmd-f", Command::Find),
+            key("cmd-r", Command::Reload),
+            key("shift-cmd-r", Command::Scan),
+        ];
+    }
+    let mut keys = vec![key("ctrl-shift-r", Command::Scan)];
+    for (plain, shifted, command) in [
+        ("ctrl-q", "ctrl-shift-q", Command::Quit),
+        ("ctrl-w", "ctrl-shift-w", Command::Close),
+        ("ctrl-,", "ctrl-shift-,", Command::Settings),
+        ("ctrl-n", "ctrl-shift-n", Command::NewTask),
+        ("ctrl-f", "ctrl-shift-f", Command::Find),
+        ("ctrl-r", "ctrl-shift-r", Command::Reload),
+    ] {
+        keys.push(key(plain, command.clone()));
+        // Later bindings and deeper contexts win, so a terminal keeps ctrl and takes these with shift.
+        keys.push(KeyBinding::new(plain, NoAction {}, Some(TERMINAL)));
+        keys.push(KeyBinding::new(shifted, Run(command), Some(TERMINAL)));
+    }
+    keys
+}
+
+/// Hand the menus to whatever shows them.
+fn show(shown: &Shown, view: &Entity<BoardView>, cx: &mut App) {
+    if MAC {
+        return cx.set_menus(menus(shown));
+    }
+    let owned = menus(shown).into_iter().map(Menu::owned).collect();
+    GlobalState::global_mut(cx).set_app_menus(owned);
+    let bar = view.update(cx, |view, cx| view.menu_strip.get_or_insert_with(|| AppMenuBar::new(cx)).clone());
+    bar.update(cx, |bar, cx| bar.reload(cx));
+}
+
 /// Put the menus up, bind their keys and keep their wording in step with the board.
 pub fn install(cx: &mut App, view: &Entity<BoardView>, window: AnyWindowHandle) {
-    let key = |keys: &'static str, command: Command| KeyBinding::new(keys, Run(command), None);
-    cx.bind_keys([
-        key("cmd-q", Command::Quit),
-        key("cmd-h", Command::Hide),
-        key("alt-cmd-h", Command::HideOthers),
-        key("cmd-w", Command::Close),
-        key("cmd-m", Command::Minimize),
-        key("cmd-,", Command::Settings),
-        key("cmd-n", Command::NewTask),
-        key("cmd-f", Command::Find),
-        key("cmd-r", Command::Reload),
-        key("shift-cmd-r", Command::Scan),
-    ]);
+    cx.bind_keys(bindings());
 
     let board = view.downgrade();
     cx.on_action(move |Run(command): &Run, cx| match command {
@@ -281,11 +332,11 @@ pub fn install(cx: &mut App, view: &Entity<BoardView>, window: AnyWindowHandle) 
     });
 
     let mut shown = Shown::of(view.read(cx));
-    cx.set_menus(menus(&shown));
+    show(&shown, view, cx);
     cx.observe(view, move |view, cx| {
         let now = Shown::of(view.read(cx));
         if now != shown {
-            cx.set_menus(menus(&now));
+            show(&now, &view, cx);
             shown = now;
         }
     })

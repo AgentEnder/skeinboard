@@ -390,7 +390,12 @@ mod tests {
         let reason = decision["permissionDecisionReason"].as_str().unwrap();
         // The questions are kept, so the command the agent runs asks the same thing.
         let saved = std::fs::read_dir(tmp.path()).unwrap().flatten().next().unwrap().path();
-        assert!(reason.contains(&format!("/bin/skbd ask-user --json {}", saved.display())), "{reason}");
+        assert!(
+            reason.contains(
+                &format!("/bin/skbd ask-user --json {}", saved.display()).replace(std::path::MAIN_SEPARATOR, "/")
+            ),
+            "{reason}"
+        );
         assert_eq!(parse(&std::fs::read_to_string(saved).unwrap()).unwrap()[0].question, "Which base?");
     }
 }

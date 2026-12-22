@@ -430,7 +430,11 @@ impl BoardView {
                         .child(
                             self.gold(
                                 "ask-send",
-                                if self.answering.is_some() { "send  \u{2318}\u{21b5}" } else { "send" },
+                                if self.answering.is_some() {
+                                    crate::keys::shown("send  \u{2318}\u{21b5}")
+                                } else {
+                                    "send".to_string()
+                                },
                             )
                             .debug_selector(|| "ask-send".to_string())
                             .on_click(cx.listener(move |view, _, _, cx| {

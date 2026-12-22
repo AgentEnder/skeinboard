@@ -222,17 +222,30 @@ pub fn group_of(key: &str) -> &'static str {
     "agents"
 }
 
-/// The home directory: `HOME` when it is set, else what the system says,
-/// else the current directory.
-/// The `Contents` directory of the app bundle this program runs from, when it
-/// runs from one. An installed copy finds the board and its packs there.
-pub fn bundle_dir() -> Option<PathBuf> {
-    let me = std::env::current_exe().ok()?.canonicalize().ok()?;
-    let contents = me.parent()?.parent()?;
-    let bundled = me.parent()?.ends_with("MacOS") && contents.ends_with("Contents");
-    bundled.then(|| contents.to_path_buf())
+/// The board's program, by its file name.
+pub const BOARD: &str = if cfg!(windows) { "skeinboard.exe" } else { "skeinboard" };
+
+/// What the board exits with to ask the `skbd ui` that started it for a fresh one.
+pub const RELAUNCH: i32 = 75;
+
+/// A built copy of the app.
+pub struct Installed {
+    pub board: PathBuf,
+    pub themes: PathBuf,
 }
 
+/// The copy of the app this program runs from, when it runs from one. A Mac
+/// has a bundle. Elsewhere the programs and the packs share a folder.
+pub fn installed() -> Option<Installed> {
+    let me = crate::paths::canonical(&std::env::current_exe().ok()?).ok()?;
+    let programs = me.parent()?;
+    let packs = if cfg!(target_os = "macos") { programs.parent()?.join("Resources") } else { programs.to_path_buf() };
+    let copy = Installed { board: programs.join(BOARD), themes: packs.join("themes") };
+    (copy.board.is_file() && copy.themes.is_dir()).then_some(copy)
+}
+
+/// The home directory: `HOME` when it is set, else what the system says,
+/// else the current directory.
 pub fn home_dir() -> PathBuf {
     let named = std::env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
     named.or_else(std::env::home_dir).unwrap_or_else(|| PathBuf::from("."))

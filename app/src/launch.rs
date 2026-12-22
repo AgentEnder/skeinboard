@@ -61,12 +61,12 @@ impl BoardView {
                 let last = adding.kinds.len().saturating_sub(1);
                 match stroke.key.as_str() {
                     "escape" => self.launching = None,
-                    "enter" if stroke.modifiers.platform => return self.start_launch(cx),
+                    "enter" if crate::keys::held(&stroke.modifiers) => return self.start_launch(cx),
                     "enter" => adding.naming = false,
                     "left" => adding.kind = adding.kind.saturating_sub(1),
                     "right" => adding.kind = (adding.kind + 1).min(last),
                     "backspace" => drop(adding.role.pop()),
-                    _ if !stroke.modifiers.platform && !stroke.modifiers.control => {
+                    _ if crate::keys::types(&stroke.modifiers) => {
                         let typed = stroke.key_char.as_deref().unwrap_or("");
                         let fits = |c: &char| c.is_ascii_alphanumeric() || *c == '-';
                         adding.role.extend(typed.chars().filter(fits).map(|c| c.to_ascii_lowercase()));
@@ -251,7 +251,11 @@ impl BoardView {
                         .child(
                             self.gold(
                                 "launch-go",
-                                if live || gone { "send  \u{2318}\u{21b5}" } else { "launch  \u{2318}\u{21b5}" },
+                                if live || gone {
+                                    crate::keys::shown("send  \u{2318}\u{21b5}")
+                                } else {
+                                    crate::keys::shown("launch  \u{2318}\u{21b5}")
+                                },
                             )
                             .tooltip(crate::overlay::tip(about))
                             .on_click(cx.listener(|view, _, _, cx| view.start_launch(cx))),

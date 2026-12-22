@@ -1,4 +1,4 @@
-//! Skeinboard as a native macOS app.
+//! Skeinboard as a native app for macOS, Linux and Windows.
 
 mod asking;
 mod audio;
@@ -13,8 +13,10 @@ mod derive;
 mod detail;
 mod field;
 mod filtermenu;
+mod fonts;
 mod icons;
 mod inbox;
+mod keys;
 mod kit;
 mod launch;
 mod linked;
@@ -22,6 +24,8 @@ mod menu;
 mod menubar;
 mod mixer;
 mod model;
+#[cfg(not(target_os = "macos"))]
+mod mp4;
 mod newtask;
 mod notice;
 mod overlay;
@@ -42,6 +46,8 @@ mod theme;
 mod throb;
 #[cfg(test)]
 mod ui_tests;
+#[cfg_attr(target_os = "macos", path = "video/macos.rs")]
+#[cfg_attr(not(target_os = "macos"), path = "video/software.rs")]
 mod video;
 mod webm;
 mod workin;
@@ -53,12 +59,12 @@ use gpui::component::scroll::ScrollableElement;
 use gpui::{
     App, Bounds, ClipboardItem, Context, FocusHandle, FontWeight, KeyDownEvent, ListAlignment, ListState, SharedString,
     Window, WindowBounds, WindowOptions, div, img, linear_color_stop, linear_gradient, list, prelude::*, px, size,
-    surface,
 };
 use skbd_ops::agents::{self, Spawn};
 use skbd_ops::{edit, github, view};
 
 use card::MONO;
+use keys::MAC;
 use menubar::Command;
 use model::{Board, COLUMNS, Task};
 use settings::Settings;
@@ -304,11 +310,20 @@ struct BoardView {
     /// Whether herdr answered, which decides if "work it" opens a tab or queues.
     can_spawn: bool,
     error: Option<SharedString>,
+    /// The menus drawn along the top of the window, on a system with no menu bar of its own.
+    menu_strip: Option<gpui::Entity<gpui::component::menu::AppMenuBar>>,
+    /// Where the board is in its window, below any menu strip and inside any frame.
+    area: Bounds<gpui::Pixels>,
 }
+
+/// The program's file. It is found once, at the start, because Linux stops
+/// giving its path once a rebuild has replaced it.
+static PROGRAM: std::sync::LazyLock<Option<std::path::PathBuf>> =
+    std::sync::LazyLock::new(|| std::env::current_exe().ok());
 
 /// When the running program's file was last written.
 fn built_at() -> Option<std::time::SystemTime> {
-    std::fs::metadata(std::env::current_exe().ok()?).ok()?.modified().ok()
+    std::fs::metadata(PROGRAM.as_ref()?).ok()?.modified().ok()
 }
 
 impl BoardView {
@@ -488,6 +503,8 @@ impl BoardView {
             scan_linear: None,
             linear_token,
             can_spawn: false,
+            menu_strip: None,
+            area: Bounds::default(),
             error: None,
         };
         if let Some(pack) = pack {
@@ -727,13 +744,13 @@ impl BoardView {
 
     /// The layer behind everything: the pack's picture under a dim, or the
     /// theme's colour wash.
-    fn behind(&mut self, viewport: gpui::Size<gpui::Pixels>) -> Option<gpui::AnyElement> {
+    fn behind(&mut self) -> Option<gpui::AnyElement> {
         let p = self.palette;
         let layer = || div().absolute().top_0().left_0().size_full();
         if let Some(frame) = self.playing().filter(|_| self.backdrop_on) {
             return Some(
                 layer()
-                    .child(surface(video::shown(&frame.sharp)).size_full().object_fit(gpui::ObjectFit::Cover))
+                    .child(video::cover(&frame.sharp))
                     .child(layer().bg(mix(p.bg, CLEAR, self.scene_dim)))
                     .into_any_element(),
             );
@@ -748,7 +765,7 @@ impl BoardView {
             );
         }
         let wash = self.wash?;
-        let (w, h) = (f32::from(viewport.width), f32::from(viewport.height));
+        let (w, h) = (f32::from(self.area.size.width), f32::from(self.area.size.height));
         let key = (w as u32, h as u32);
         if self.wash_image.as_ref().is_none_or(|(size, _)| *size != key) {
             self.wash_image = Some((key, wash.render(w, h)));
@@ -800,15 +817,15 @@ impl BoardView {
         if !self.backdrop_on {
             return;
         }
-        let shown = video.frame().map(|frame| frame.soft.clone());
+        let shown = video.frame().map(video::Frame::textures).unwrap_or_default();
         let changed = video.tick();
         if video.ended {
             self.video = None;
             cx.notify();
         } else if changed {
             // Each frame is a new picture, so the one it replaces gives its texture back.
-            if let Some(shown) = shown {
-                cx.drop_image(shown, None);
+            for picture in shown {
+                cx.drop_image(picture, None);
             }
             self.ticker.update(cx, |_, cx| cx.notify());
         }
@@ -817,21 +834,15 @@ impl BoardView {
     /// The layers behind a piece of chrome that sits over the picture: its own
     /// slice of the blurred copy, the dim, then the tint. `strong` is the
     /// header's blur, and a playing video has it only without rounded corners.
-    fn glass(
-        &self,
-        tint: gpui::Rgba,
-        strong: bool,
-        radius: f32,
-        viewport: gpui::Size<gpui::Pixels>,
-    ) -> Vec<gpui::AnyElement> {
+    fn glass(&self, tint: gpui::Rgba, strong: bool, radius: f32) -> Vec<gpui::AnyElement> {
         let p = &self.palette;
         let layer = || div().absolute().top_0().left_0().size_full();
+        let area = self.area;
         let slice = |picture: &std::sync::Arc<gpui::RenderImage>| {
             let picture = picture.clone();
             let paint = move |bounds, _, window: &mut Window, _: &mut gpui::App| {
-                // The whole picture covers the window, and only the part in `bounds` shows.
-                let window_bounds = gpui::Bounds::new(gpui::Point::default(), viewport);
-                let whole = gpui::ObjectFit::Cover.get_bounds(window_bounds, picture.size(0));
+                // The whole picture covers the board, and only the part in `bounds` shows.
+                let whole = gpui::ObjectFit::Cover.get_bounds(area, picture.size(0));
                 let _ = window.paint_image(bounds, whole, gpui::Corners::all(px(radius)), picture, 0, false);
             };
             layer().child(gpui::canvas(|_, _, _| (), paint).size_full()).into_any_element()
@@ -839,8 +850,13 @@ impl BoardView {
         let mut layers = Vec::new();
         if let Some(frame) = self.playing() {
             layers.push(if strong {
-                let whole = surface(video::shown(&frame.strong)).size_full().object_fit(gpui::ObjectFit::Cover);
-                let held = div().absolute().top_0().left_0().w(viewport.width).h(viewport.height).child(whole);
+                let held = div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w(area.size.width)
+                    .h(area.size.height)
+                    .child(video::cover(&frame.strong));
                 layer().overflow_hidden().child(held).into_any_element()
             } else {
                 slice(&frame.soft)
@@ -1639,6 +1655,14 @@ impl BoardView {
                 if view.update(cx, |view, cx| view.open_noticed(&opens, cx)).is_err() {
                     return;
                 }
+                // macOS brings the app forward for a click. Elsewhere the board does it.
+                if !MAC {
+                    cx.update(|cx| {
+                        for window in cx.windows() {
+                            window.update(cx, |_, window, _| window.activate_window()).ok();
+                        }
+                    });
+                }
             }
         })
         .detach();
@@ -1799,9 +1823,9 @@ impl BoardView {
             return;
         }
         if self.detail_tab.is_some() && !self.draft_has_keys() {
-            if event.keystroke.modifiers.platform && event.keystroke.key == "k" {
+            if crate::keys::held(&event.keystroke.modifiers) && event.keystroke.key == "k" {
                 self.open_spotlight(cx);
-            } else if event.keystroke.modifiers.platform && event.keystroke.key == "j" {
+            } else if crate::keys::held(&event.keystroke.modifiers) && event.keystroke.key == "j" {
                 self.close_detail();
                 cx.notify();
             } else if let Some(to) = detail::TabKey::of(&event.keystroke) {
@@ -1813,7 +1837,7 @@ impl BoardView {
             }
             return;
         }
-        if event.keystroke.modifiers.platform && event.keystroke.key == "j" {
+        if crate::keys::held(&event.keystroke.modifiers) && event.keystroke.key == "j" {
             return self.toggle_terminals(window, cx);
         }
         // The composer is an editor, so it gets every key, cmd-keys included.
@@ -1849,10 +1873,10 @@ impl BoardView {
         }
         let stroke = &event.keystroke;
         let mods = stroke.modifiers;
-        if mods.platform && stroke.key == "k" {
+        if crate::keys::held(&mods) && stroke.key == "k" {
             return self.open_spotlight(cx);
         }
-        if mods.platform && stroke.key == "c" && self.copy_selection(window, cx) {
+        if crate::keys::held(&mods) && stroke.key == "c" && self.copy_selection(window, cx) {
             return;
         }
         if self.detail.is_some()
@@ -2041,7 +2065,7 @@ impl BoardView {
         )
     }
 
-    fn header(&self, viewport: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) -> impl IntoElement {
+    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &self.palette;
         let showing = self.showing();
         // While typed in, the filter is a text box with a cursor. Otherwise it is its text.
@@ -2060,7 +2084,7 @@ impl BoardView {
             .when(!showing, |h| {
                 h.bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
             })
-            .when(showing, |h| h.children(self.glass(mix(p.panel, CLEAR, 0.72), true, 0., viewport)))
+            .when(showing, |h| h.children(self.glass(mix(p.panel, CLEAR, 0.72), true, 0.)))
             .border_b_1()
             .border_color(BLACK)
             .child(
@@ -2140,11 +2164,22 @@ impl BoardView {
                 view.help = !view.help;
                 cx.notify();
             })))
-            .child(
-                self.key("close", "\u{2715}", p.bad)
-                    .tooltip(overlay::tip("close"))
-                    .on_click(|_, window, _| window.remove_window()),
-            )
+            // Elsewhere the window has the system's own close button.
+            .when(MAC, |header| {
+                header.child(
+                    self.key("close", "\u{2715}", p.bad)
+                        .tooltip(overlay::tip("close"))
+                        .on_click(|_, window, _| window.remove_window()),
+                )
+            })
+    }
+
+    /// The menus and the window's buttons, for a system that puts them in the window.
+    fn title_strip(&self) -> Option<gpui::component::TitleBar> {
+        let p = &self.palette;
+        let menus = self.menu_strip.clone()?;
+        let bar = gpui::component::TitleBar::new().bg(p.panel).border_color(BLACK).text_color(p.ink_dim);
+        Some(bar.child(div().h_full().flex_1().child(menus)))
     }
 
     /// Pin a theme, or let chance choose again when `id` is `None`.
@@ -2164,17 +2199,19 @@ impl BoardView {
         cx.notify();
     }
 
-    /// Shown when notifications are on in the board and macOS refuses to show them.
+    /// Shown when notifications are on in the board and the system refuses to show them.
     fn notices_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let p = self.palette;
         (self.notices && notice::refused()).then(|| {
             self.button("notices-off", "notifications are off")
                 .debug_selector(|| "notices-off".to_string())
                 .text_color(p.mine)
-                .tooltip(overlay::tip("macOS is blocking them; open its Notifications settings"))
+                .tooltip(overlay::tip(notice::blocked_tip()))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.audio.play("press");
-                    cx.open_url(notice::SETTINGS);
+                    if let Some(page) = notice::SETTINGS {
+                        cx.open_url(page);
+                    }
                     notice::forget_refusal();
                     cx.notify();
                 }))
@@ -2196,12 +2233,10 @@ impl BoardView {
         })
     }
 
-    /// Replace this process with the build now on disk. The process keeps its
-    /// id, environment and Linear token, so a `skbd ui` following it stays attached.
+    /// Run the build now on disk in place of this one.
     fn relaunch(&mut self, cx: &mut Context<Self>) {
-        use std::os::unix::process::CommandExt;
-        let failed = match std::env::current_exe() {
-            Ok(exe) => {
+        let failed = match PROGRAM.as_ref() {
+            Some(exe) => {
                 cli::log("action", "relaunching into the newer build");
                 let mut command = std::process::Command::new(exe);
                 command.args(std::env::args_os().skip(1));
@@ -2210,9 +2245,12 @@ impl BoardView {
                 if let Some(token) = &self.linear_token {
                     command.env("LINEAR_TOKEN", token);
                 }
-                command.exec().to_string()
+                match replace(&mut command) {
+                    Ok(()) => return cx.quit(),
+                    Err(err) => err.to_string(),
+                }
             }
-            Err(err) => err.to_string(),
+            None => "the program's file is not known".to_string(),
         };
         cli::log("action", &format!("FAILED: relaunch: {failed}"));
         self.say(format!("could not relaunch: {failed}"), cx);
@@ -2415,7 +2453,7 @@ impl BoardView {
                 div()
                     .id("terminals-chip")
                     .debug_selector(|| "terminals-chip".to_string())
-                    .tooltip(overlay::tip("go to the agent that most needs you (\u{2318}J)"))
+                    .tooltip(overlay::tip(crate::keys::shown("go to the agent that most needs you (\u{2318}J)")))
                     .px(px(8.))
                     .py(px(3.))
                     .rounded(px(6.))
@@ -2674,7 +2712,7 @@ impl BoardView {
         (out, shows_start.get())
     }
 
-    fn column(&self, lane: &'static str, viewport: gpui::Size<gpui::Pixels>) -> impl IntoElement {
+    fn column(&self, lane: &'static str) -> impl IntoElement {
         let showing = self.showing();
         let p = &self.palette;
         let count = self.visible.get(lane).map_or(0, Vec::len);
@@ -2705,7 +2743,7 @@ impl BoardView {
                 blur_radius: px(10.),
                 spread_radius: px(0.),
             }])
-            .when(showing, |col| col.children(self.glass(mix(p.panel, CLEAR, 0.46), false, p.radius + 1., viewport)))
+            .when(showing, |col| col.children(self.glass(mix(p.panel, CLEAR, 0.46), false, p.radius + 1.)))
             .border_1()
             .border_color(if lane == "ready" {
                 p.good
@@ -2907,6 +2945,23 @@ fn moving(icon: gpui::Img, motion: Option<&str>, elapsed: Duration) -> gpui::Any
     div().flex_none().size(px(34.)).flex().items_center().justify_center().child(icon).into_any_element()
 }
 
+/// Become another program. The process keeps its id, environment and Linear
+/// token, so a `skbd ui` following it stays attached.
+#[cfg(unix)]
+fn replace(command: &mut std::process::Command) -> std::io::Result<()> {
+    Err(std::os::unix::process::CommandExt::exec(command))
+}
+
+/// Start another program for this one to give way to, because a Windows
+/// process cannot become it. A `skbd ui` that is following starts it itself.
+#[cfg(windows)]
+fn replace(command: &mut std::process::Command) -> std::io::Result<()> {
+    if std::env::var_os("SKBD_FOLLOWED").is_some() {
+        std::process::exit(skbd_config::config::RELAUNCH);
+    }
+    command.spawn().map(drop)
+}
+
 /// Why a scan left Linear out, as its notes say it.
 fn linear_note(out: &str) -> Option<String> {
     out.lines()
@@ -3004,34 +3059,25 @@ impl Render for BoardView {
             window.focus(&to, cx);
         }
         let p = self.palette;
-        let viewport = window.viewport_size();
+        let strip = self.title_strip();
+        self.area = board_area(window, strip.is_some());
         let lanes = state::columns(&self.board);
-        let columns: Vec<_> = lanes.into_iter().map(|lane| self.column(lane, viewport).into_any_element()).collect();
+        let columns: Vec<_> = lanes.into_iter().map(|lane| self.column(lane).into_any_element()).collect();
         let main = if self.inbox {
             self.inbox_view(cx)
         } else {
             div().flex().flex_1().min_h(px(0.)).gap(px(10.)).p(px(10.)).children(columns).into_any_element()
         };
-        let behind = self.behind(viewport);
-        let header = self.header(viewport, cx).into_any_element();
+        let behind = self.behind();
+        let header = self.header(cx).into_any_element();
         let perf = std::env::var_os("SKBD_PERF").is_some();
         let built = started.elapsed();
-        self.keyed(div(), cx)
-            .track_focus(&self.focus)
-            // A press anywhere ends typing in the filter. A click on the box starts it again.
-            .capture_any_mouse_down(cx.listener(|view, _, _, cx| {
-                if view.filtering {
-                    view.filtering = false;
-                    cx.notify();
-                }
-            }))
+        let board = div()
             .relative()
             .flex()
             .flex_col()
-            .size_full()
-            .bg(p.bg)
-            .text_color(p.ink)
-            .text_size(px(13.))
+            .flex_1()
+            .min_h(px(0.))
             .children(behind)
             .child(header)
             .children(self.broken_banner())
@@ -3040,7 +3086,7 @@ impl Render for BoardView {
             .children(self.detail_layer(None, cx))
             .children(self.prose_layer(None, cx))
             .children(self.popup_layer())
-            .children(self.filter_menu_layer(viewport, cx))
+            .children(self.filter_menu_layer(cx))
             .children(self.offer_layer(cx))
             .child(self.ticker.clone())
             .child(self.terminals.clone())
@@ -3053,8 +3099,51 @@ impl Render for BoardView {
                     },
                 ))
             })
-            .child(self.status_stack(cx))
+            .child(self.status_stack(cx));
+        self.keyed(div(), cx)
+            .track_focus(&self.focus)
+            // A press anywhere ends typing in the filter. A click on the box starts it again.
+            .capture_any_mouse_down(cx.listener(|view, _, _, cx| {
+                if view.filtering {
+                    view.filtering = false;
+                    cx.notify();
+                }
+            }))
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(p.bg)
+            .text_color(p.ink)
+            .text_size(px(13.))
+            .children(strip)
+            .child(board)
             .into_any_element()
+    }
+}
+
+/// How far the kit's frame reaches past the board's edges, for its shadow, where the desktop draws no frame.
+const FRAME: gpui::Pixels = px(20.);
+
+/// The part of the window the board has to itself.
+fn board_area(window: &Window, strip: bool) -> Bounds<gpui::Pixels> {
+    let frame = match window.window_decorations() {
+        gpui::Decorations::Server => gpui::Edges::default(),
+        // A side against the edge of the screen has no frame. The rest have the frame and a line of one pixel.
+        gpui::Decorations::Client { tiling } => {
+            let side = |tiled: bool| if tiled { px(0.) } else { FRAME + px(1.) };
+            gpui::Edges {
+                top: side(tiling.top),
+                right: side(tiling.right),
+                bottom: side(tiling.bottom),
+                left: side(tiling.left),
+            }
+        }
+    };
+    let strip = if strip { gpui::component::TITLE_BAR_HEIGHT } else { px(0.) };
+    let whole = window.viewport_size();
+    Bounds {
+        origin: gpui::point(frame.left, frame.top + strip),
+        size: size(whole.width - frame.left - frame.right, whole.height - frame.top - frame.bottom - strip),
     }
 }
 
@@ -3065,6 +3154,13 @@ gpui::actions!(board, [TabKey]);
 /// Tab reaches the board as a key of its own, ahead of the kit's root.
 pub fn bind_tab(cx: &mut App) {
     cx.bind_keys([gpui::KeyBinding::new("tab", TabKey, Some(BOARD))]);
+}
+
+/// The icon an X11 desktop shows for the window. Every other system finds the icon by the app.
+#[cfg(target_os = "linux")]
+fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {
+    let drawn = image::load_from_memory(include_bytes!("../icon/icon.png")).ok()?;
+    Some(std::sync::Arc::new(drawn.thumbnail(128, 128).into_rgba8()))
 }
 
 /// Runs the board. This is the whole of the `skeinboard` program.
@@ -3078,6 +3174,7 @@ pub fn run() {
     }
     gpui::application().with_assets(gpui::assets::Assets).run(|cx: &mut App| {
         gpui::init(cx);
+        fonts::load(cx);
         kit::init(cx);
         bind_tab(cx);
         // `SKBD_FLOAT` keeps the window above the others without taking
@@ -3089,11 +3186,16 @@ pub fn run() {
         let opened = gpui::open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                // No system title bar: the header is the title bar. The traffic
+                app_id: Some("dev.skeinboard.app".into()),
+                #[cfg(target_os = "linux")]
+                icon: window_icon(),
+                // Linux draws the frame. Without a title bar of the system's, resizing and snapping are the board's to do.
+                window_decorations: Some(gpui::WindowDecorations::Server),
+                // No system title bar: on a Mac the header is the title bar. The traffic
                 // lights are parked out of sight, and the header has its own
                 // close button and is what the window is dragged by.
                 titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("skbd board".into()),
+                    title: Some("Skeinboard".into()),
                     appears_transparent: true,
                     traffic_light_position: Some(gpui::point(px(-200.), px(-200.))),
                 }),

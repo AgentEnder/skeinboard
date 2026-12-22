@@ -63,6 +63,9 @@ impl Sandbox {
             .env("SKBD_NO_DAEMON", "1")
             .env("SKBD_CLAUDE_PROJECTS", self.path("claude"))
             .env("SKBD_CODEX_SESSIONS", self.path("codex"));
+        // Without one, Windows puts temporary files in its own folder.
+        #[cfg(windows)]
+        cmd.env("TEMP", std::env::temp_dir());
         for (key, value) in env {
             cmd.env(key, value);
         }
@@ -967,6 +970,7 @@ fn checkout_with_a_pr(s: &Sandbox) -> (PathBuf, String) {
 }
 
 /// A checkout of a second repo, `ai-agents-config`, beside the first.
+#[cfg(unix)]
 fn second_checkout(s: &Sandbox) {
     let other = s.path("repos").join("ai-agents-config");
     std::fs::create_dir_all(&other).unwrap();
@@ -2347,7 +2351,7 @@ fn a_plugin_is_added_listed_with_what_it_may_reach_and_removed() {
     assert!(!built_in.contains("installed"), "{built_in}");
     let added = s.work(&["plugin", "add", &from]);
     assert_eq!(added.err, "");
-    let installed = s.store().join("plugins/tracker");
+    let installed = s.store().join("plugins").join("tracker");
     assert_eq!(
         added.out,
         format!(

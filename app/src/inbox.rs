@@ -989,7 +989,7 @@ impl BoardView {
                             .children(lines),
                     )
                     .child(
-                        self.gold("thread-send", "send  \u{2318}\u{21b5}")
+                        self.gold("thread-send", crate::keys::shown("send  \u{2318}\u{21b5}"))
                             .debug_selector(|| "thread-send".to_string())
                             .on_click(cx.listener(|view, _, _, cx| view.send_thread(cx))),
                     ),

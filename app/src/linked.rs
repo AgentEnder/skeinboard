@@ -191,7 +191,7 @@ impl Linked {
             Some((state, _)) => {
                 // Cmd-click opens a link. A plain click selects it, as it does any text.
                 let open = |event: &InlineTokenClickEvent, _: &mut Window, cx: &mut gpui::App| {
-                    if event.click().modifiers().platform {
+                    if crate::keys::held(&event.click().modifiers()) {
                         cx.open_url(event.token().id());
                     }
                 };

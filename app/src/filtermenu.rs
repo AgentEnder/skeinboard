@@ -6,8 +6,8 @@ use gpui::component::Sizable as _;
 use gpui::component::checkbox::Checkbox;
 use gpui::component::scroll::ScrollableElement as _;
 use gpui::{
-    AnyElement, Context, KeyDownEvent, MouseButton, Pixels, SharedString, div, linear_color_stop, linear_gradient,
-    prelude::*, px,
+    AnyElement, Context, KeyDownEvent, MouseButton, SharedString, div, linear_color_stop, linear_gradient, prelude::*,
+    px,
 };
 
 use crate::BoardView;
@@ -420,7 +420,7 @@ impl BoardView {
                 let name = facet.name(value);
                 let shown = if under.is_some() { name.split_once('/').map_or(name, |(_, repo)| repo) } else { name };
                 line(format!("facet-{}-{name}", facet.key()))
-                    .tooltip(crate::overlay::tip("\u{2325} click for only this"))
+                    .tooltip(crate::overlay::tip(crate::keys::shown("\u{2325} click for only this")))
                     .when(under.is_some(), |row| row.pl(px(28.)))
                     .when(*under == Some(true), |row| row.opacity(0.4))
                     .child(check(on))
@@ -441,16 +441,16 @@ impl BoardView {
         }
     }
 
-    pub fn filter_menu_layer(&self, viewport: gpui::Size<Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub fn filter_menu_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.filter_menu {
             return None;
         }
         let p = self.palette;
         // The menu hangs under its button. It moves left when the button is near
         // the edge, and its rows scroll when the window is shorter than it.
-        let anchor = self.filter_anchor.get();
-        let left = f32::from(anchor.left()).min(f32::from(viewport.width) - WIDTH - 8.).max(8.);
-        let top = (f32::from(anchor.bottom()) + 6.).min(f32::from(viewport.height) - 160.).max(8.);
+        let anchor = self.filter_anchor.get() - self.area.origin;
+        let left = f32::from(anchor.left()).min(f32::from(self.area.size.width) - WIDTH - 8.).max(8.);
+        let top = (f32::from(anchor.bottom()) + 6.).min(f32::from(self.area.size.height) - 160.).max(8.);
         let rows = self.filter_rows();
         let bare = rows.len() == 1;
         let rows: Vec<AnyElement> = rows.iter().enumerate().map(|(at, row)| self.filter_row(at, row, cx)).collect();
@@ -479,7 +479,7 @@ impl BoardView {
             .left(px(left))
             .top(px(top))
             .w(px(WIDTH))
-            .max_h(px(f32::from(viewport.height) - top - 8.))
+            .max_h(px(f32::from(self.area.size.height) - top - 8.))
             .flex()
             .flex_col()
             .p(px(5.))

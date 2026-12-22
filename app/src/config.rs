@@ -462,7 +462,7 @@ impl BoardView {
             let stroke = &event.keystroke;
             match stroke.key.as_str() {
                 "escape" => self.leave_brief(cx),
-                "s" | "enter" if stroke.modifiers.platform => self.save_config(cx),
+                "s" | "enter" if crate::keys::held(&stroke.modifiers) => self.save_config(cx),
                 _ => {}
             }
             return cx.notify();
@@ -1580,7 +1580,7 @@ impl BoardView {
         };
         let unsaved = config.unsaved();
         let faint = |text: String| div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(text));
-        let small = |id: &'static str, label: &'static str| self.button(id, label).px(px(8.)).py(px(3.));
+        let small = |id: &'static str, label: String| self.button(id, label).px(px(8.)).py(px(3.));
         let head = div()
             .flex()
             .flex_col()
@@ -1697,21 +1697,23 @@ impl BoardView {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(small("prompt-save", "save  \u{2318}S").when(!unsaved, |b| b.opacity(0.5)).on_click(cx.listener(
-                |view, _, _, cx| {
-                    cx.stop_propagation();
-                    view.save_config(cx);
-                },
-            )))
+            .child(
+                small("prompt-save", crate::keys::shown("save  \u{2318}S"))
+                    .when(!unsaved, |b| b.opacity(0.5))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.save_config(cx);
+                    })),
+            )
             .children(unsaved.then(|| {
-                small("prompt-revert", "revert").on_click(cx.listener(|view, _, _, cx| {
+                small("prompt-revert", "revert".into()).on_click(cx.listener(|view, _, _, cx| {
                     cx.stop_propagation();
                     view.revert_prompt(cx);
                 }))
             }))
             .children(file.is_some().then(|| {
                 let clear = brief.key.clone();
-                small("prompt-clear", if every && !brief.template.is_empty() { "reset" } else { "clear" })
+                small("prompt-clear", if every && !brief.template.is_empty() { "reset".into() } else { "clear".into() })
                     .tooltip(crate::overlay::tip("remove this entry from the settings"))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();

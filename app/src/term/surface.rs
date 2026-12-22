@@ -31,7 +31,7 @@ struct Metrics {
 type Drawn = Arc<Mutex<Option<(Bounds<Pixels>, Metrics)>>>;
 
 /// The view of one terminal. Whoever hosts it says which session it shows,
-/// and hears the cmd-keys it does not use itself.
+/// and hears the shortcuts it does not use itself.
 pub struct Surface {
     pub focus: FocusHandle,
     session: Option<Arc<Session>>,
@@ -91,8 +91,12 @@ impl Surface {
     fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.session.clone() else { return };
         let stroke = &event.keystroke;
-        if stroke.modifiers.platform {
-            // Paste, copy and the line-editing keys are the terminal's. Every other cmd-key is its host's.
+        // Ctrl with a digit sends a program nothing, so it changes tabs as it does on the rest of the board.
+        if !crate::keys::MAC && crate::detail::TabKey::of(stroke).is_some() {
+            return;
+        }
+        if crate::keys::held_in_terminal(&stroke.modifiers) {
+            // Paste, copy and the line-editing keys are the terminal's. Every other shortcut is its host's.
             match stroke.key.as_str() {
                 "v" => {
                     cx.stop_propagation();
@@ -106,13 +110,14 @@ impl Surface {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
                     }
                 }
-                _ => {
+                key if crate::keys::MAC || key.chars().count() > 1 && key != "enter" => {
                     if let Some(bytes) = keys::bytes_for(stroke, session.mode()) {
                         cx.stop_propagation();
                         session.type_bytes(&bytes);
                         cx.notify();
                     }
                 }
+                _ => {}
             }
             return;
         }
@@ -328,6 +333,7 @@ impl Render for Surface {
         div()
             .id("terminal")
             .debug_selector(|| "terminal".to_string())
+            .key_context(crate::menubar::TERMINAL)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .on_scroll(cx.listener(Self::on_wheel))

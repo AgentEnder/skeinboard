@@ -1,30 +1,51 @@
 #!/bin/sh
-# Build the board and wrap it as "Skeinboard.app", so it has its own name and
-# Dock icon. `skbd ui` opens the bundle when it exists.
+# Build the board and put it together with all it needs, so it runs away from
+# this checkout. `skbd ui` opens this copy when it exists. bundle.ps1 is the
+# same for Windows.
 set -eu
 cd "$(dirname "$0")"
 
 cargo build --release -p skeinboard -p skbd-cli
+release="${CARGO_TARGET_DIR:-target}/release"
 
-# It is put together beside the last one, which stays until this one is signed.
+if [ "$(uname)" != Darwin ]; then
+  built="$PWD/target/Skeinboard"
+  rm -rf "$built"
+  mkdir -p "$built"
+  cp "$release/skeinboard" "$release/skbd" icon/icon.svg "$built/"
+  cp -R ../themes "$built/themes"
+  # Copied into ~/.local/share/applications, this puts the board in the desktop's menu.
+  cat > "$built/dev.skeinboard.app.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Skeinboard
+Comment=One card for each job, across issues, pull requests and agents
+Exec="$built/skeinboard"
+Icon=$built/icon.svg
+Categories=Development;
+StartupWMClass=dev.skeinboard.app
+DESKTOP
+  echo "built $built"
+  exit
+fi
+
+# A Mac gets an app with its own name and Dock icon. It is put together beside the last one, which stays until this one is signed.
 built="target/Skeinboard.app"
 app="target/bundle-stage/Skeinboard.app"
 rm -rf target/bundle-stage
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/skeinboard "$app/Contents/MacOS/skeinboard"
+cp "$release/skeinboard" "$app/Contents/MacOS/skeinboard"
 # The command line and daemon ride along, so the board finds them beside itself.
-cp target/release/skbd "$app/Contents/MacOS/skbd"
+cp "$release/skbd" "$app/Contents/MacOS/skbd"
 # So do the built-in theme packs, so the bundle works away from this checkout.
 cp -R ../themes "$app/Contents/Resources/themes"
 
-# The icon is drawn, not shipped: three columns of cards on a dark tile.
 icons="target/icon.iconset"
 rm -rf "$icons" && mkdir -p "$icons"
-swift icon.swift "target/icon-1024.png"
 for size in 16 32 128 256 512; do
-  sips -z "$size" "$size" target/icon-1024.png --out "$icons/icon_${size}x${size}.png" >/dev/null
+  sips -z "$size" "$size" icon/icon.png --out "$icons/icon_${size}x${size}.png" >/dev/null
   double=$((size * 2))
-  sips -z "$double" "$double" target/icon-1024.png --out "$icons/icon_${size}x${size}@2x.png" >/dev/null
+  sips -z "$double" "$double" icon/icon.png --out "$icons/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/icon.icns"
 

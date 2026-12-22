@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use anyhow::anyhow;
 use chrono::DateTime;
@@ -183,7 +183,7 @@ pub fn checkout_for_in(repos: &Repos, slug: Option<&str>) -> Checkout {
 
 /// Run git and return its trimmed output, or what it said went wrong.
 fn try_git(cwd: &Path, args: &[&str]) -> std::result::Result<String, String> {
-    let ran = Command::new("git").args(args).current_dir(cwd).stdin(Stdio::null()).output();
+    let ran = skbd_config::command("git").args(args).current_dir(cwd).stdin(Stdio::null()).output();
     match ran {
         Ok(out) if out.status.success() => Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()),
         Ok(out) => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
@@ -1016,7 +1016,7 @@ mod tests {
 
     /// Run git in a throwaway repo, with nothing read from the machine's settings.
     fn sh(cwd: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
+        let out = std::process::Command::new("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
             .args(args)
             .current_dir(cwd)

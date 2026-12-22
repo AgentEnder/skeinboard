@@ -1,7 +1,6 @@
-//! WebM backdrops, decoded in software.
+//! WebM backdrops, decoded in software, and the player every software decoder feeds.
 //!
-//! macOS's own player reads MP4 and nothing else, so a WebM file is taken
-//! apart here: the container by `matroska-demuxer`, VP8 and VP9 by decoders
+//! No system's player hands gpui a WebM, so the file is taken apart here: the container by `matroska-demuxer`, VP8 and VP9 by decoders
 //! written in Rust. A thread decodes a little ahead of the clock and hands
 //! over finished frames; the board shows the one that is due.
 
@@ -44,7 +43,7 @@ fn full_chroma(v: u8) -> u8 {
 /// Pack three planes, each `stride` samples to a row, into a `Picture`.
 /// `sample` reads one sample, so 8-bit and 16-bit sources share this.
 #[allow(clippy::too_many_arguments)]
-fn pack<T: Copy>(
+pub fn pack<T: Copy>(
     width: usize,
     height: usize,
     (y, y_stride): (&[T], usize),
@@ -132,15 +131,16 @@ impl Codec {
     }
 }
 
-enum Message {
-    Picture(Picture),
+enum Message<T> {
+    /// A picture as it will be shown, and when.
+    Picture(Duration, T),
     /// A file that plays once has reached its end.
     End,
 }
 
-/// Decode `path` from the start, once, sending each picture as it is made.
-/// Returns how long the file ran, or `None` if nothing could be shown.
-fn play_through(path: &Path, offset: Duration, out: &SyncSender<Message>) -> Option<Duration> {
+/// Decode `path` from the start, once, giving each picture to `show`, which
+/// answers `None` to stop. Returns how long the file ran, or `None` if nothing could be shown.
+fn play_through(path: &Path, offset: Duration, show: &mut dyn FnMut(Picture) -> Option<()>) -> Option<Duration> {
     let mut file = MatroskaFile::open(BufReader::new(File::open(path).ok()?)).ok()?;
     let scale = file.info().timestamp_scale().get();
     let track = file.tracks().iter().find(|t| t.track_type() == TrackType::Video)?;
@@ -159,36 +159,56 @@ fn play_through(path: &Path, offset: Duration, out: &SyncSender<Message>) -> Opt
         codec.decode(&frame.data, offset + at, &mut pictures);
         for picture in pictures.drain(..) {
             last = Some(at);
-            // The receiver going away is the signal to stop.
-            out.send(Message::Picture(picture)).ok()?;
+            show(picture)?;
         }
     }
     last.map(|at| at + step)
 }
 
-pub struct Player {
-    pictures: Receiver<Message>,
+/// Whether the file holds VP8 or VP9 video.
+fn playable(path: &Path) -> bool {
+    let file = File::open(path).ok().and_then(|file| MatroskaFile::open(BufReader::new(file)).ok());
+    file.is_some_and(|file| {
+        let track = file.tracks().iter().find(|t| t.track_type() == TrackType::Video);
+        track.is_some_and(|track| Codec::for_id(track.codec_id()).is_some())
+    })
+}
+
+/// The decoder that reads a file, by the file's name.
+type Play = fn(&Path, Duration, &mut dyn FnMut(Picture) -> Option<()>) -> Option<Duration>;
+
+fn decoder_of(path: &Path) -> Option<Play> {
+    #[cfg(not(target_os = "macos"))]
+    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mp4")) {
+        return crate::mp4::playable(path).then_some(crate::mp4::play_through as Play);
+    }
+    playable(path).then_some(play_through as Play)
+}
+
+/// Plays a file by the clock. `T` is what each picture is made into, on the decoder's thread.
+pub struct Player<T> {
+    pictures: Receiver<Message<T>>,
     started: Instant,
     /// Decoded, and waiting for its time.
-    waiting: Option<Picture>,
+    waiting: Option<(Duration, T)>,
     pub ended: bool,
 }
 
-impl Player {
-    /// Start decoding. `None` when the file is not a WebM with VP8 or VP9 video.
-    pub fn open(path: &Path, looping: bool) -> Option<Self> {
-        let probe = MatroskaFile::open(BufReader::new(File::open(path).ok()?)).ok()?;
-        let track = probe.tracks().iter().find(|t| t.track_type() == TrackType::Video)?;
-        Codec::for_id(track.codec_id())?;
+impl<T: Send + 'static> Player<T> {
+    /// Start decoding. `None` when the file holds no video that can be decoded here.
+    pub fn open(path: &Path, looping: bool, make: fn(Picture) -> T) -> Option<Self> {
+        let play = decoder_of(path)?;
 
         // A few frames of slack: enough to ride out a slow one, and little
         // enough that the decoder idles instead of running ahead.
-        let (tx, rx) = sync_channel(4);
+        let (tx, rx): (SyncSender<Message<T>>, _) = sync_channel(4);
         let path: PathBuf = path.to_path_buf();
         std::thread::spawn(move || {
             let mut offset = Duration::ZERO;
+            // The receiver going away is the signal to stop.
+            let mut show = |picture: Picture| tx.send(Message::Picture(picture.at, make(picture))).ok();
             loop {
-                let Some(length) = play_through(&path, offset, &tx) else { return };
+                let Some(length) = play(&path, offset, &mut show) else { return };
                 if !looping {
                     let _ = tx.send(Message::End);
                     return;
@@ -201,16 +221,16 @@ impl Player {
 
     /// The picture that is due now, if a new one is. Frames whose time has
     /// already passed are dropped in favour of the latest.
-    pub fn due(&mut self) -> Option<Picture> {
+    pub fn due(&mut self) -> Option<T> {
         self.due_at(self.started.elapsed())
     }
 
-    fn due_at(&mut self, now: Duration) -> Option<Picture> {
+    fn due_at(&mut self, now: Duration) -> Option<T> {
         let mut shown = None;
         loop {
             if self.waiting.is_none() {
                 match self.pictures.try_recv() {
-                    Ok(Message::Picture(p)) => self.waiting = Some(p),
+                    Ok(Message::Picture(at, p)) => self.waiting = Some((at, p)),
                     Ok(Message::End) => {
                         self.ended = true;
                         break;
@@ -218,8 +238,8 @@ impl Player {
                     Err(_) => break,
                 }
             }
-            if self.waiting.as_ref().is_some_and(|p| p.at <= now) {
-                shown = self.waiting.take();
+            if self.waiting.as_ref().is_some_and(|(at, _)| *at <= now) {
+                shown = self.waiting.take().map(|(_, p)| p);
             } else {
                 break;
             }
@@ -256,11 +276,11 @@ mod tests {
 
     /// Every picture a file decodes to, in order, whatever the clock says.
     fn decode_all(name: &str, looping: bool, take: usize) -> Vec<Picture> {
-        let player = Player::open(&Path::new(FIXTURES).join(name), looping).expect("the fixture opens");
+        let player = Player::open(&Path::new(FIXTURES).join(name), looping, |p| p).expect("the fixture opens");
         let mut out = Vec::new();
         while out.len() < take {
             match player.pictures.recv_timeout(Duration::from_secs(20)) {
-                Ok(Message::Picture(p)) => out.push(p),
+                Ok(Message::Picture(_, p)) => out.push(p),
                 _ => break,
             }
         }
@@ -294,6 +314,17 @@ mod tests {
         assert!(pictures.windows(2).all(|w| w[0].at < w[1].at));
     }
 
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn an_mp4_decodes_to_pictures_in_time_order() {
+        let pictures = decode_all("bars-h264.mp4", false, usize::MAX);
+        assert_eq!(pictures.len(), 10, "every stored frame is shown, reordered ones included");
+        assert_eq!((pictures[0].width, pictures[0].height), (160, 120));
+        assert!(pictures.iter().all(looks_like_bars));
+        let times: Vec<u128> = pictures.iter().map(|p| p.at.as_millis()).collect();
+        assert_eq!(times, [0, 100, 200, 300, 400, 500, 600, 700, 800, 900]);
+    }
+
     #[test]
     fn a_looping_file_starts_again_where_it_left_off() {
         let pictures = decode_all("bars-vp8.webm", true, 13);
@@ -305,10 +336,10 @@ mod tests {
 
     #[test]
     fn a_picture_waits_for_its_time_and_a_late_one_is_skipped() {
-        let mut player = Player::open(&Path::new(FIXTURES).join("bars-vp8.webm"), false).unwrap();
+        let mut player = Player::open(&Path::new(FIXTURES).join("bars-vp8.webm"), false, |p| p).unwrap();
         // Ask what is due at `now`, once the decoder has got far enough ahead
         // to say: the next picture is in hand and its time has not come.
-        let wait = |player: &mut Player, now: Duration| {
+        let wait = |player: &mut Player<Picture>, now: Duration| {
             let deadline = Instant::now() + Duration::from_secs(10);
             let mut shown = None;
             loop {
@@ -330,6 +361,6 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_webm_video_is_refused() {
-        assert!(Player::open(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")), true).is_none());
+        assert!(Player::open(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")), true, |p| p).is_none());
     }
 }

@@ -13,7 +13,8 @@
         "crates"
       ],
       "outputs": [
-        "{projectRoot}/target/Skeinboard.app"
+        "{projectRoot}/target/Skeinboard.app",
+        "{projectRoot}/target/Skeinboard"
       ],
       "cache": false
     },

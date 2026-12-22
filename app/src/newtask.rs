@@ -203,7 +203,11 @@ impl BoardView {
                         .child({
                             let go = self.gold(
                                 "new-task-go",
-                                if self.can_spawn { "start  \u{2318}\u{21b5}" } else { "create  \u{2318}\u{21b5}" },
+                                if self.can_spawn {
+                                    crate::keys::shown("start  \u{2318}\u{21b5}")
+                                } else {
+                                    crate::keys::shown("create  \u{2318}\u{21b5}")
+                                },
                             );
                             let go = if new.busy { crate::throb::busy(go, p.accent_lt) } else { go };
                             go.on_click(cx.listener(|view, _, _, cx| view.start_new_task(cx)))

@@ -599,11 +599,11 @@ impl BoardView {
             }
             return cx.notify();
         }
-        if mods.platform && stroke.key == "c" {
+        if crate::keys::held(&mods) && stroke.key == "c" {
             self.copy_selection(window, cx);
             return;
         }
-        if mods.platform && stroke.key == "k" {
+        if crate::keys::held(&mods) && stroke.key == "k" {
             return self.note_draft(mods.shift, cx);
         }
         match typed {
@@ -649,7 +649,11 @@ impl BoardView {
         };
         // The verdict the keys would send carries their label.
         let keyed = |label: &str, answers: &str| {
-            if keys && verdict == answers { format!("{label}  \u{2318}\u{21b5}") } else { label.to_string() }
+            if keys && verdict == answers {
+                crate::keys::shown(&format!("{label}  \u{2318}\u{21b5}"))
+            } else {
+                label.to_string()
+            }
         };
         let over_details = self.detail.is_some();
         let draft = div()
@@ -717,12 +721,13 @@ impl BoardView {
                                 cx.stop_propagation();
                                 view.discard_draft(cx);
                             })))
-                            .child(self.button("draft-add-note", "note on all  \u{21e7}\u{2318}K").on_click(
-                                cx.listener(|view, _, _, cx| {
-                                    cx.stop_propagation();
-                                    view.note_draft(true, cx);
-                                }),
-                            )),
+                            .child(
+                                self.button("draft-add-note", crate::keys::shown("note on all  \u{21e7}\u{2318}K"))
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        cx.stop_propagation();
+                                        view.note_draft(true, cx);
+                                    })),
+                            ),
                     )
                     .child(
                         self.button("draft-later", "later  esc")
@@ -758,10 +763,11 @@ impl BoardView {
                 .capture_any_mouse_down(cx.listener(|view, _, _, cx| view.press_draft(true, cx)))
                 .on_click(cx.listener(move |view, _, _, cx| close(view, cx)))
                 // The kit's handle on the seam drags the split between the task and its draft.
-                .on_drag_move(cx.listener(|view, moved: &gpui::DragMoveEvent<Seam>, window, cx| {
+                .on_drag_move(cx.listener(|view, moved: &gpui::DragMoveEvent<Seam>, _, cx| {
                     // The task keeps room for its fields, and the draft for its row of buttons.
-                    let wide = window.viewport_size().width;
-                    let at = moved.event.position.x.clamp(px(420.), (wide - px(640.)).max(px(420.)));
+                    let wide = view.area.size.width;
+                    let at =
+                        (moved.event.position.x - view.area.left()).clamp(px(420.), (wide - px(640.)).max(px(420.)));
                     view.split = at / wide;
                     cx.notify();
                 }))
@@ -971,7 +977,7 @@ impl BoardView {
     }
 
     /// The frame of a box open inside the draft, with what ends it.
-    fn draft_box(&self, inside: gpui::Div, keep: &'static str, cx: &Context<Self>) -> gpui::Div {
+    fn draft_box(&self, inside: gpui::Div, keep: String, cx: &Context<Self>) -> gpui::Div {
         let p = self.palette;
         inside.child(
             div()
@@ -1009,8 +1015,12 @@ impl BoardView {
             .font_family(MONO)
             .text_color(p.ink)
             .children(editing.draft.lines("draft-edit-input"));
-        self.draft_box(div().flex().flex_col().gap(px(6.)).child(text), "save edit  \u{2318}\u{21b5}", cx)
-            .into_any_element()
+        self.draft_box(
+            div().flex().flex_col().gap(px(6.)).child(text),
+            crate::keys::shown("save edit  \u{2318}\u{21b5}"),
+            cx,
+        )
+        .into_any_element()
     }
 
     fn note_box(&self, writing: &Writing, cx: &Context<Self>) -> AnyElement {
@@ -1025,7 +1035,7 @@ impl BoardView {
             .child(note_head(&p, writing.lines))
             .children(writing.quote.as_deref().map(|words| quoted(&p, words)))
             .child(text);
-        self.draft_box(inside, "save note  \u{2318}\u{21b5}", cx).into_any_element()
+        self.draft_box(inside, crate::keys::shown("save note  \u{2318}\u{21b5}"), cx).into_any_element()
     }
 
     fn note_card(&self, at: usize, note: &Note, cx: &Context<Self>) -> AnyElement {

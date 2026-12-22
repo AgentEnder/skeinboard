@@ -42,7 +42,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -182,7 +182,7 @@ pub(crate) fn exec<S: AsRef<OsStr>>(
     input: Option<&str>,
     timeout: Duration,
 ) -> Ran {
-    let mut command = Command::new(program);
+    let mut command = skbd_config::command(program);
     command.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     command.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
     let mut child = match command.spawn() {

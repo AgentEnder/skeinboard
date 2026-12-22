@@ -4,3 +4,5 @@ pub mod config;
 pub mod logfmt;
 pub mod paths;
 mod sys;
+
+pub use skbd_plugins::command;

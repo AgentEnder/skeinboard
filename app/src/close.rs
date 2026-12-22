@@ -123,7 +123,7 @@ impl BoardView {
                             cx.notify();
                         })))
                         .child(
-                            self.gold("close-go", "comment and close  \u{2318}\u{21b5}")
+                            self.gold("close-go", crate::keys::shown("comment and close  \u{2318}\u{21b5}"))
                                 .on_click(cx.listener(|view, _, _, cx| view.close_issue(cx))),
                         ),
                 )

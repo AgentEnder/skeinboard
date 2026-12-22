@@ -480,7 +480,7 @@ impl BoardView {
                             cx.notify();
                         })))
                         .child(
-                            self.gold("review-go", "review  \u{2318}\u{21b5}")
+                            self.gold("review-go", crate::keys::shown("review  \u{2318}\u{21b5}"))
                                 .on_click(cx.listener(|view, _, _, cx| view.start_review(cx))),
                         ),
                 )

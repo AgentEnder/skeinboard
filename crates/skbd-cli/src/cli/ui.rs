@@ -18,24 +18,17 @@ fn app_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("app")
 }
 
-/// The built app. A `skbd` inside a bundle opens that bundle's board, which is
-/// the only one an installed copy has. From a checkout the bundle comes first,
-/// so the board has its own name and Dock icon. The bare builds are what a
-/// plain `cargo build` leaves behind.
+/// What builds the app from a checkout, and what it leaves in `target`.
+const BUNDLE: &str = if cfg!(windows) { "bundle.ps1" } else { "bundle" };
+const BUNDLED: &str = if cfg!(target_os = "macos") { "Skeinboard.app/Contents/MacOS" } else { "Skeinboard" };
+
+/// The built app. A `skbd` inside an installed copy opens that copy's board.
+/// From a checkout the bundle comes first, so the board has its own name and
+/// icon. The bare builds are what a plain `cargo build` leaves behind.
 fn built_app() -> Option<PathBuf> {
-    let beside = config::bundle_dir().map(|contents| contents.join("MacOS").join("skeinboard"));
-    if let Some(board) = beside.filter(|bin| bin.exists()) {
-        return Some(board);
-    }
-    let target = app_dir().join("target");
-    [
-        Path::new("Skeinboard.app").join("Contents").join("MacOS").join("skeinboard"),
-        Path::new("release").join("skeinboard"),
-        Path::new("debug").join("skeinboard"),
-    ]
-    .into_iter()
-    .map(|rel| target.join(rel))
-    .find(|bin| bin.exists())
+    let beside = config::installed().map(|app| app.board);
+    let built = [BUNDLED, "release", "debug"].map(|dir| app_dir().join("target").join(dir).join(config::BOARD));
+    beside.into_iter().chain(built).find(|bin| bin.exists())
 }
 
 const HELP: &str = "skbd ui opens the board.
@@ -97,19 +90,17 @@ impl Follow {
 
 /// Open the board.
 ///
-/// It inherits this environment, so a Linear token set here reaches it. Attached, it follows the board's log until the board closes
-/// and ends with the board's exit status.
+/// It inherits this environment, so a Linear token set here reaches it.
+/// Attached, it follows the board's log until the board closes and ends with
+/// the board's exit status.
 pub(super) fn ui(ctx: &Ops, argv: &[String]) -> Result<i32> {
     let f = Flags::parse(argv);
     if f.on("help") || f.on("h") {
         println!("{HELP}");
         return Ok(0);
     }
-    if !sys::HAS_BOARD {
-        bail!("the board is a macOS app. `skbd board` prints its columns here, and `skbd help` lists the rest.");
-    }
     let Some(built) = built_app() else {
-        bail!("the app is not built yet. Run: {}", app_dir().join("bundle").display());
+        bail!("the app is not built yet. Run: {}", app_dir().join(BUNDLE).display());
     };
     let mut app = Command::new(&built);
     if let Some(theme) = f.text("theme") {
@@ -148,8 +139,7 @@ pub(super) fn ui(ctx: &Ops, argv: &[String]) -> Result<i32> {
     }
     if f.on("detach") {
         app.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        detach(&mut app);
-        app.spawn()?;
+        sys::spawn_apart(&mut app)?;
         println!("opened the board ({})", built.strip_prefix(app_dir()).unwrap_or(&built).display());
         return Ok(0);
     }
@@ -159,7 +149,8 @@ pub(super) fn ui(ctx: &Ops, argv: &[String]) -> Result<i32> {
     let columns = std::env::var("COLUMNS").ok().and_then(|c| c.parse().ok()).unwrap_or(logfmt::COLUMNS);
     let mut follow = Follow { at: 0, log, partial: String::new(), columns, color: tty };
     follow.at = follow.size().unwrap_or(0);
-    let mut child = app.stdin(Stdio::null()).spawn()?;
+    app.stdin(Stdio::null()).env("SKBD_FOLLOWED", "1");
+    let mut running = sys::spawn_tied(&mut app)?;
 
     let dim = |text: &str| if tty { format!("\x1b[2m{text}\x1b[0m") } else { text.to_string() };
     let home = config::home_dir().to_string_lossy().into_owned();
@@ -194,21 +185,15 @@ pub(super) fn ui(ctx: &Ops, argv: &[String]) -> Result<i32> {
     println!("{}", dim("\n  ctrl-c closes the board. Scans and board actions are logged below.\n"));
 
     loop {
-        if let Some(exit) = child.try_wait()? {
+        if let Some(exit) = running.0.try_wait()? {
             follow.look();
+            if exit.code() == Some(config::RELAUNCH) {
+                running = sys::spawn_tied(&mut app)?;
+                continue;
+            }
             return Ok(exit.code().unwrap_or(0));
         }
         follow.look();
         std::thread::sleep(Duration::from_millis(300));
     }
 }
-
-/// Start the app in a process group of its own, so closing this terminal does not close it.
-#[cfg(unix)]
-fn detach(app: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    app.process_group(0);
-}
-
-#[cfg(not(unix))]
-fn detach(_app: &mut Command) {}

@@ -1,6 +1,8 @@
 //! The console this process is on.
 
 use std::io::{self, Write};
+use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+use std::process::{Child, Command};
 
 use windows_sys::Win32::Storage::FileSystem::WriteFile;
 use windows_sys::Win32::System::Console::{
@@ -8,9 +10,45 @@ use windows_sys::Win32::System::Console::{
     ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetConsoleOutputCP,
     GetConsoleScreenBufferInfo, GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleMode, SetConsoleOutputCP,
 };
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+};
 
-/// Whether the board can be opened from here. It is a macOS app.
-pub const HAS_BOARD: bool = false;
+/// Start a program that has no part in this console, so closing it does not close the program.
+pub fn spawn_apart(command: &mut Command) -> io::Result<()> {
+    skbd_daemon_client::sys::spawn_detached(command).map(drop)
+}
+
+/// A job that ends the programs in it when this handle closes, which Windows
+/// does however this process ends. A window hears no ctrl-c of its own.
+pub struct Tie(OwnedHandle);
+
+/// Start a program that ends when this one does.
+pub fn spawn_tied(command: &mut Command) -> io::Result<(Child, Tie)> {
+    // SAFETY: no name and no security attributes, and the handle is owned from here on.
+    let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+    if job.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `job` is a handle this process was just given.
+    let tie = Tie(unsafe { OwnedHandle::from_raw_handle(job) });
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    // The daemon the board starts asks to leave the job, and outlives it.
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    let size = size_of_val(&limits) as u32;
+    // SAFETY: `limits` is the structure this class names, and is `size` bytes long.
+    if unsafe { SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size) } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let child = command.spawn()?;
+    // SAFETY: both handles are open.
+    if unsafe { AssignProcessToJobObject(tie.0.as_raw_handle(), child.as_raw_handle()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((child, tie))
+}
 
 const UTF8: u32 = 65001;
 
