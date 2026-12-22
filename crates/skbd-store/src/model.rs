@@ -217,6 +217,15 @@ pub struct CiFix {
     pub at: Option<String>,
 }
 
+/// Auto review, on while a task has one: a push that follows a request for
+/// changes is reviewed again.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AutoReview {
+    /// Each PR's last commit when a review of it was last sent.
+    #[serde(default, deserialize_with = "or_empty", skip_serializing_if = "BTreeMap::is_empty")]
+    pub sent: BTreeMap<String, String>,
+}
+
 /// The commits an agent was sent to address feedback on.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Addressing {
@@ -266,6 +275,8 @@ pub struct Front {
     pub agents: Vec<Agent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub r#loop: Option<Loop>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_review: Option<AutoReview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<Request>,
     /// Review verdicts by PR ref.

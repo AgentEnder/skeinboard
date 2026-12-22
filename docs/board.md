@@ -225,33 +225,34 @@ Right-click a card for its menu. An item appears only when it applies.
 
 ![The menu of a card in to start](../docs-site/public/pictures/card-menu.jpg)
 
-| Item                                          | Does                                                                            |
-| --------------------------------------------- | ------------------------------------------------------------------------------- |
-| open PR, open issue, open ticket              | opens it in the browser                                                         |
-| mark `#N` ready for review                    | marks your draft ready, after a second press on the card                        |
-| close `#N`…                                   | closes an issue that could not be reproduced, after you edit the comment        |
-| merge `#N`                                    | squash-merges a PR that is ready                                                |
-| approve CI on `#N`                            | approves the held runs, after a second press on the card                        |
-| details                                       | opens the details                                                               |
-| refetch                                       | brings this one task up to date                                                 |
-| focus agent                                   | goes to the agent that needs you                                                |
-| resume agent                                  | reopens a gone agent in its session                                             |
-| work it, fix CI, address feedback, look at PR | gives the job to the task's agent, or starts one                                |
-| launch agent…, message agent…                 | asks what to say, then starts an agent or tells the one there                   |
-| replace agent…                                | starts a new agent on what you type, and leaves the old one running             |
-| add agent…                                    | starts another agent beside the live one                                        |
-| detach agent                                  | takes the agent off the task and leaves it running                              |
-| rebase                                        | sends a rebase to an agent                                                      |
-| review PR, review PR again                    | starts a review, of your own PR too                                             |
-| review and fix until it passes                | starts a [review loop](./reviews.md)                                            |
-| review again                                  | restarts a loop whose reviewer gave no verdict                                  |
-| stop review loop                              | stops the loop                                                                  |
-| dismiss feedback                              | sets the waiting comments aside                                                 |
-| hand to the community                         | moves the card to **with others** until somebody pushes to its PR               |
-| take back                                     | ends that hold                                                                  |
-| rename…                                       | changes the task's name. Leave it empty to go back to the issue's or PR's title |
-| copy task id, copy link                       | copies to the clipboard                                                         |
-| mark done, mark dismissed, mark triaged       | sets the status                                                                 |
+| Item                                          | Does                                                                                                |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| open PR, open issue, open ticket              | opens it in the browser                                                                             |
+| mark `#N` ready for review                    | marks your draft ready, after a second press on the card                                            |
+| close `#N`…                                   | closes an issue that could not be reproduced, after you edit the comment                            |
+| merge `#N`                                    | squash-merges a PR that is ready                                                                    |
+| approve CI on `#N`                            | approves the held runs, after a second press on the card                                            |
+| details                                       | opens the details                                                                                   |
+| refetch                                       | brings this one task up to date                                                                     |
+| focus agent                                   | goes to the agent that needs you                                                                    |
+| resume agent                                  | reopens a gone agent in its session                                                                 |
+| work it, fix CI, address feedback, look at PR | gives the job to the task's agent, or starts one                                                    |
+| launch agent…, message agent…                 | asks what to say, then starts an agent or tells the one there                                       |
+| replace agent…                                | starts a new agent on what you type, and leaves the old one running                                 |
+| add agent…                                    | starts another agent beside the live one                                                            |
+| detach agent                                  | takes the agent off the task and leaves it running                                                  |
+| rebase                                        | sends a rebase to an agent                                                                          |
+| review PR, review PR again                    | starts a review, of your own PR too                                                                 |
+| review and fix until it passes                | starts a [review loop](./reviews.md)                                                                |
+| review again                                  | restarts a loop whose reviewer gave no verdict                                                      |
+| turn on auto review                           | [reviews the PR again](./reviews.md#auto-review) when it is pushed after a review requested changes |
+| stop review loop                              | stops the loop                                                                                      |
+| dismiss feedback                              | sets the waiting comments aside                                                                     |
+| hand to the community                         | moves the card to **with others** until somebody pushes to its PR                                   |
+| take back                                     | ends that hold                                                                                      |
+| rename…                                       | changes the task's name. Leave it empty to go back to the issue's or PR's title                     |
+| copy task id, copy link                       | copies to the clipboard                                                                             |
+| mark done, mark dismissed, mark triaged       | sets the status                                                                                     |
 
 A finished task that you mark **triaged** stays in **your move** until you finish it again.
 

@@ -946,7 +946,8 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
     let url: Option<String> = filled(&args.url)
         .map(str::to_string)
         .or_else(|| task.front.request.as_ref().and_then(|q| q.url.clone()))
-        .or_else(|| task.front.r#loop.as_ref().and_then(|_| jobs::loop_pr(&task.front)).and_then(|pr| pr.url.clone()));
+        .or_else(|| task.front.r#loop.as_ref().and_then(|_| jobs::loop_pr(&task.front)).and_then(|pr| pr.url.clone()))
+        .or_else(|| store::auto_review_owed(&task.front).filter(|_| action == "review").and_then(|pr| pr.url.clone()));
     let url = url.as_deref();
     let job_of = |front: &Front| if action == "work" { Some(jobs::job_for(front)) } else { None };
     let issue = if job_of(&task.front) == Some("issue") { Some(issue_of(&task)?) } else { None };
@@ -1045,6 +1046,13 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
         prompt = told(&task.front, &brief_of(&task.front)?, action, url)?.brief;
     }
     follow_loop(&mut task.front, action);
+    if action == "review" {
+        let named = |r: &&Ref| url.is_none_or(|url| r.url.as_deref() == Some(url));
+        let sent = task.front.open_prs().find(named).cloned();
+        if let Some(pr) = sent {
+            store::note_review_sent(&mut task.front, &pr);
+        }
+    }
     if action == "address" {
         store::note_addressing(&mut task.front, &store::now());
     }

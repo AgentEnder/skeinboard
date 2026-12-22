@@ -59,6 +59,21 @@ A verdict on somebody else's PR is yours to deliver, so the card says to post it
 
 Lanes and their rules are described in [The board](./board.md).
 
+## Auto review
+
+A task with auto review on gets a new review each time its PR is pushed after a review requested changes. The request can be a `changes-needed` verdict from the board, or your own **Request changes** on GitHub. A request from another person does not count.
+
+Right-click the card and pick **turn on auto review**, or use the **auto review** row in the details. The card shows an `↻ auto review` chip while it is on. It works on anybody's PR, and you can [turn it on for several cards at once](./board.md#act-on-several-cards).
+
+- A sweep finds the push, so the review starts after the next [sweep](./scan.md), while the board is open.
+- Each push is reviewed once. A rebase or a merge from the base branch counts as a push.
+- The review waits its turn with the others, [three at a time](#three-at-a-time).
+- The reviewer is told that nobody is watching, as it is in the review loop. The draft is still yours to post.
+- After a `passed` verdict the next push starts nothing, unless your own request for changes still stands on GitHub.
+- Auto review waits while the task has a review loop, an agent at work, or the status `needs-input` or `failed`.
+
+A review that cannot start or ends without a verdict puts the card in **your move**, and the next push is tried again. Auto review stays on until you turn it off.
+
 ## Green drafts
 
 Your own draft PR with passing CI is your move, because nobody reviews a draft. Press **mark ready** on the card, then **confirm?** within six seconds. The card menu has **mark `#N` ready for review** for each draft of yours, and the details have **mark ready** beside the PR.
@@ -168,6 +183,7 @@ A task that was `running` becomes `pr-open` when the verdict is recorded. A revi
 ```bash
 skbd loop <id> on
 skbd loop <id> off
+skbd auto-review <id> on
 skbd ready <id> --pr owner/repo#123
 skbd merge <id> --pr owner/repo#123 --dry-run
 skbd config set work.secondReviewer codex

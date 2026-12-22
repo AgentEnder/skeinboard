@@ -1151,6 +1151,49 @@ fn a_review_loop_keeps_its_task_in_motion_between_steps() {
 }
 
 #[test]
+fn auto_review_owes_one_review_for_each_push_after_changes_were_requested() {
+    let (reviewed, pushed) = ("2026-12-01T01:00:00Z", "2026-12-01T05:00:00Z");
+    let theirs =
+        |last: &str, over: Value| pr("github:o/r#5", with(json!({ "theirs": true, "lastCommitAt": last }), over));
+    let verdict =
+        |found: &str| json!({ "github:o/r#5": { "verdict": found, "at": "2026-12-01T02:00:00Z", "commit": reviewed } });
+    let auto = |pr: Value, over: Value| front(with(json!({ "refs": [pr], "autoReview": {} }), over));
+    let owed = |f: &Front| auto_review_owed(f).is_some();
+    let needed = || json!({ "reviews": verdict("changes-needed") });
+
+    let again = auto(theirs(pushed, json!({})), needed());
+    assert!(owed(&again), "pushed after the board's review asked for changes");
+    assert_eq!(lane(&again), "active", "the board is about to review it, so it is not your move");
+    assert!(!owed(&auto(theirs(reviewed, json!({})), needed())), "nothing was pushed");
+    assert!(!owed(&auto(theirs(pushed, json!({})), json!({ "reviews": verdict("passed") }))), "it had passed");
+    assert!(!owed(&auto(theirs(pushed, json!({ "reviewDecision": "APPROVED" })), needed())), "it was approved since");
+    for busy in [json!({ "status": "running" }), json!({ "loop": { "round": 1, "max": 5, "last": "review" } })] {
+        assert!(!owed(&auto(theirs(pushed, json!({})), with(needed(), busy))));
+    }
+    let mut off = again.clone();
+    off.auto_review = None;
+    assert!(!owed(&off), "the task has no auto review");
+
+    // Your own request for changes on GitHub counts, and somebody else's does not.
+    let on_github = |mine: bool| {
+        let asked =
+            json!({ "reviewDecision": "CHANGES_REQUESTED", "pushedSinceReview": true, "changesRequestedByMe": mine });
+        auto(theirs(pushed, asked), json!({}))
+    };
+    assert!(owed(&on_github(true)) && !owed(&on_github(false)));
+
+    // A push is sent once. With no verdict on it the task is yours, and the next push is sent again.
+    let mut sent = again;
+    let pr = sent.refs[0].clone();
+    note_review_sent(&mut sent, &pr);
+    assert!(!owed(&sent));
+    assert_eq!(lane(&sent), "mine");
+    assert!(reasons_of(Some(&sent), &Stack::default(), true).iter().any(|why| why.contains("gave no verdict")));
+    sent.refs[0].last_commit_at = Some("2026-12-01T09:00:00Z".into());
+    assert!(owed(&sent));
+}
+
+#[test]
 fn a_failure_does_not_hold_a_task_whose_work_has_landed() {
     let merged = || pr("github:o/r#5", json!({ "state": "merged" }));
     let open = || pr("github:o/r#5", json!({}));

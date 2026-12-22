@@ -94,11 +94,12 @@ pub fn wait_of(at: Option<usize>, waiting: usize, working: usize, can_spawn: boo
     Some((format!("review queued {}/{waiting}", at + 1), why))
 }
 
-/// Whether the task's review loop is owed this step now. An agent still
-/// finishing its turn is left to finish it.
+/// Whether the board owes the task this step now. An agent still finishing its
+/// turn is left to finish it, and one with a question up is left until it has
+/// its answer.
 pub fn owed(t: &Task, step: &str) -> bool {
-    let working = t.herdr().is_some_and(|h| h.status.as_deref() == Some("working"));
-    t.next.as_deref() == Some(step) && !working
+    let busy = t.herdr().is_some_and(|h| matches!(h.status.as_deref(), Some("working" | "blocked")));
+    t.next.as_deref() == Some(step) && !busy
 }
 
 /// What to do about a task that is to be told to restack.
@@ -321,6 +322,7 @@ impl BoardView {
                     if opened.is_err() {
                         let _ = cli::run(|ops| edit::clear_request(ops, &target));
                         let _ = cli::run(|ops| edit::review_loop(ops, &target, false));
+                        let _ = cli::run(|ops| edit::skip_auto_review(ops, &target));
                     }
                     opened
                 })
@@ -557,6 +559,7 @@ mod tests {
             ..agent("t-loop", "work", Some(status), "2026-11-23T09:00:00Z")
         };
         assert_eq!(next_queued([looping("working")].iter(), 0, now), None, "its agent is still finishing");
+        assert_eq!(next_queued([looping("blocked")].iter(), 0, now), None, "its agent has a question up");
         assert_eq!(next_queued([looping("idle")].iter(), 0, now).as_deref(), Some("t-loop"));
         assert_eq!(
             next_queued([looping("idle")].iter(), AT_ONCE, now),

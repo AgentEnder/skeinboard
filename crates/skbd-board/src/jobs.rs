@@ -1126,7 +1126,8 @@ pub fn brief_for_in(places: &Places, action: &str, ask: &Ask) -> Result<Filled> 
         let target = target.ok_or_else(|| anyhow!("{id} has no open pull request to review"))?;
         let theirs = front.refs.iter().find(|r| r.url.as_deref() == Some(target)).is_none_or(|r| r.theirs);
         let here = filled(&front.worktree).is_some();
-        return Ok(review_brief(places, id, target, theirs, front.r#loop.is_some(), here));
+        let unattended = front.r#loop.is_some() || store::auto_review_owed(front).is_some();
+        return Ok(review_brief(places, id, target, theirs, unattended, here));
     }
     match action {
         "address" => return address_brief(id, front, comments_of, ask.waiting),

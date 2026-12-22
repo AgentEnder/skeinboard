@@ -279,6 +279,10 @@ impl BoardView {
             Action::StopLoop => {
                 self.act("review loop stopped", cx, move || cli::run(|ops| edit::review_loop(ops, &owned, false)))
             }
+            Action::AutoReview(on) => {
+                let said = if on { "auto review on" } else { "auto review off" };
+                self.act(said, cx, move || cli::run(|ops| edit::auto_review(ops, &owned, on)))
+            }
             Action::DismissFeedback => self
                 .act("dismissed the feedback", cx, move || cli::run(|ops| view::dismiss_feedback(ops, Some(&owned)))),
             Action::Hold(true) => {

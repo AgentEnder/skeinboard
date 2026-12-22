@@ -791,6 +791,45 @@ pub fn review_lost(front: &Front) -> bool {
     sent != 0 && !front.open_prs().any(answered)
 }
 
+/// An open PR that changes were requested on and that was pushed since, on a
+/// task with auto review where nothing else is going on. The request is a
+/// review's verdict or your own on GitHub. `sent` picks the PRs whose last
+/// commit was, or was not, already sent to a reviewer.
+fn auto_review_of(front: &Front, sent: bool) -> Option<&Ref> {
+    let auto = front.auto_review.as_ref()?;
+    let idle = ["pr-open", "triaged"].contains(&front.status.as_str());
+    if !idle || front.request.is_some() || front.r#loop.is_some() {
+        return None;
+    }
+    front.open_prs().find(|r| {
+        let Some(last) = r.last_commit_at.as_ref() else { return false };
+        let verdict = front.reviews.get(&r.r#ref);
+        let commit = verdict.and_then(|v| v.commit.as_ref());
+        let refused = verdict.is_some_and(|v| v.verdict == "changes-needed") && commit.is_some();
+        (auto.sent.get(&r.r#ref) == Some(last)) == sent
+            && commit != Some(last)
+            && r.review_decision.as_deref() != Some("APPROVED")
+            && (refused || rereview_pr(r))
+    })
+}
+
+/// The PR that auto review owes a review: pushed after changes were requested.
+pub fn auto_review_owed(front: &Front) -> Option<&Ref> {
+    auto_review_of(front, false)
+}
+
+/// The PR whose auto review ended with no verdict. Your own review of the push answers it.
+fn auto_review_lost(front: &Front) -> Option<&Ref> {
+    auto_review_of(front, true).filter(|r| time(r.my_review_at.as_deref()) <= time(r.last_commit_at.as_deref()))
+}
+
+/// Record that the last commit of `pr` was sent to a reviewer, so auto review sends it once.
+pub fn note_review_sent(front: &mut Front, pr: &Ref) {
+    if let (Some(auto), Some(last)) = (front.auto_review.as_mut(), &pr.last_commit_at) {
+        auto.sent.insert(pr.r#ref.clone(), last.clone());
+    }
+}
+
 /// Which column a task belongs in.
 ///
 /// `mine` is the only lane that is a to-do list. The split matters because a PR
@@ -822,12 +861,12 @@ pub fn lane_of(front: Option<&Front>, stack: &Stack) -> &'static str {
     if ["running", "queued", "reproduced"].contains(&front.status.as_str()) {
         return "active";
     }
-    // A loop about to send its agent a review or a fix is work in motion too,
-    // before that agent has started.
-    if loop_owes(front) {
+    // A review or a fix the board is about to send is work in motion too,
+    // before its agent has started.
+    if loop_owes(front) || auto_review_owed(front).is_some() {
         return "active";
     }
-    if review_lost(front) {
+    if review_lost(front) || auto_review_lost(front).is_some() {
         return "mine";
     }
     if !verdicts_owed(front).is_empty() {
@@ -1139,6 +1178,12 @@ pub fn reasons_of(front: Option<&Front>, stack: &Stack, beyond_rows: bool) -> Ve
     }
     if review_lost(front) {
         out.push("its review stopped without a verdict: review it again or stop the loop".to_string());
+    }
+    if let Some(r) = auto_review_lost(front) {
+        out.push(format!(
+            "{} was pushed, and its auto review gave no verdict: review it again",
+            strip_github(&r.r#ref)
+        ));
     }
     if front.reopened.is_some() && !is_terminal(&front.status) && (settled(front) || passed_on(front, stack)) {
         out.push("put back on the board with nothing left open: mark it done when you are finished".to_string());

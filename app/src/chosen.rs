@@ -16,7 +16,13 @@ fn shared(tasks: &[&Task], can_spawn: bool) -> Vec<Item> {
     let several = |item: &Item| {
         matches!(
             item.action,
-            Action::Rebase | Action::Address | Action::Review | Action::Refetch | Action::Hold(_) | Action::Mark(_)
+            Action::Rebase
+                | Action::Address
+                | Action::Review
+                | Action::AutoReview(_)
+                | Action::Refetch
+                | Action::Hold(_)
+                | Action::Mark(_)
         )
     };
     let mut each = tasks.iter().map(|t| menu::items(t, can_spawn).concat());

@@ -8,7 +8,7 @@ use skbd_agents::agents;
 use skbd_agents::mux::Swept;
 use skbd_board::jobs;
 use skbd_config::config;
-use skbd_store::model::{Front, Loop, Request, Review};
+use skbd_store::model::{AutoReview, Front, Loop, Request, Review};
 use skbd_store::reconcile::{FOLD_NOTE, merge_refs};
 use skbd_store::refs;
 use skbd_store::store;
@@ -233,10 +233,13 @@ pub fn verdict(ops: &Ops, args: &Verdict) -> Result<VerdictGiven> {
             None => bail!("{} has no pull request to give a verdict on", task.id),
         }
     };
+    // A push that lands while the reviewer reads is not what the verdict is about.
+    let sent = task.front.auto_review.as_ref().and_then(|auto| auto.sent.get(&pr.r#ref)).cloned();
+    let commit = sent.filter(|_| task.front.status == "running").or_else(|| pr.last_commit_at.clone());
     let review = Review {
         verdict: verdict.to_string(),
         at: Some(store::now()),
-        commit: pr.last_commit_at.clone(),
+        commit,
         note: args.note.as_deref().map(|note| clip(note, 500)),
         draft: args.draft.as_deref().map(|draft| clip(draft, 500)),
         ..Review::default()
@@ -730,6 +733,32 @@ pub fn review_loop(ops: &Ops, id: &str, on: bool) -> Result<LoopSet> {
     }
     ops.save(&mut task)?;
     Ok(LoopSet::Stopped { id: task.id })
+}
+
+/// Turn a task's auto review on or off. While it is on, the board reviews a PR
+/// again when it is pushed after a review requested changes. False when it was
+/// that way already.
+pub fn auto_review(ops: &Ops, id: &str, on: bool) -> Result<bool> {
+    let mut task = ops.must_read(Some(id))?;
+    if task.front.auto_review.is_some() == on {
+        return Ok(false);
+    }
+    if on && task.front.open_prs().next().is_none() {
+        bail!("{} has no open pull request to review", task.id);
+    }
+    task.front.auto_review = on.then(AutoReview::default);
+    ops.save(&mut task)?;
+    Ok(true)
+}
+
+/// Pass over the push an auto review could not start for. The next push is tried again.
+pub fn skip_auto_review(ops: &Ops, id: &str) -> Result<()> {
+    let mut task = ops.must_read(Some(id))?;
+    if let Some(pr) = store::auto_review_owed(&task.front).cloned() {
+        store::note_review_sent(&mut task.front, &pr);
+        ops.save(&mut task)?;
+    }
+    Ok(())
 }
 
 /// Where a file a `prompts` entry names is. `~` is home, and a bare path

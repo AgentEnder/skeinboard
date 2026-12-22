@@ -478,6 +478,7 @@ fn foot(
         || confidence.is_some()
         || t.branch.is_some()
         || t.review.is_some()
+        || t.auto_review
         || t.request.is_some()
         || wait.is_some()
         || t.herdr().is_some()
@@ -533,6 +534,13 @@ fn foot(
                     .border_color(mix(color, CLEAR, 0.45))
                     .when(!l.waits(), |chip| chip.bg(mix(color, CLEAR, 0.14)))
                     .child(text(l.label()))
+            }))
+            .children(t.auto_review.then(|| {
+                chip(p)
+                    .id("auto-review")
+                    .debug_selector(|| "auto-review".to_string())
+                    .tooltip(tip("A push after changes were requested is reviewed again."))
+                    .child("\u{21bb} auto review")
             }))
             .children(t.branch.as_ref().map(|b| {
                 chip(p).max_w(px(150.)).max_h(px(25.)).overflow_hidden().line_clamp(1).text_ellipsis().child(text(b))

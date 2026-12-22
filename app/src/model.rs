@@ -128,10 +128,12 @@ pub struct Task {
     pub feedback: Vec<Feedback>,
     /// What a review of its PR found.
     pub review: Option<Review>,
+    /// Its PR is reviewed again when it is pushed after changes were requested.
+    pub auto_review: bool,
     /// The review loop "work it" started on the task.
     #[serde(rename = "loop")]
     pub review_loop: Option<Loop>,
-    /// The step the board owes the task: a loop's `review` or `fix`, or `ci`
+    /// The step the board owes the task: a loop's `review` or `fix`, an auto `review`, or `ci`
     /// for failing checks on a PR of yours.
     pub next: Option<String>,
     pub lane: String,

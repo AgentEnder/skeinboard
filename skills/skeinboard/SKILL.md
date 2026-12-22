@@ -32,7 +32,7 @@ or when the brief you were started with tells you to.
 | Action | Why it needs the user |
 | --- | --- |
 | `skbd merge`, `skbd ready`, `skbd approve-ci`, `skbd close-issue` | each one writes to GitHub as the user |
-| `skbd spawn`, `skbd launch`, `skbd review`, `skbd loop <id> on` | each one starts an agent, which costs money and can push commits |
+| `skbd spawn`, `skbd launch`, `skbd review`, `skbd loop <id> on`, `skbd auto-review <id> on` | each one starts an agent, which costs money and can push commits |
 | a force-push, or a comment on GitHub or Linear | other people see it |
 | `skbd set <id> done` or `dismissed` on a task that is not yours | it closes the task's agent tabs |
 | `skbd rm`, `skbd term close`, `skbd daemon stop`, `skbd daemon restart` | records or running terminals are lost |
@@ -273,6 +273,9 @@ skbd verdict <id> changes-needed --note "the main blocking finding" --draft <pat
 
 A verdict on somebody else's PR puts the task in `mine`, because the user still has to post the
 review. Do not post it for them unless they ask.
+
+`skbd auto-review <id> on` makes the board review the PR again each time it is pushed after a review
+requested changes. `off` ends it.
 
 ### Review loops
 

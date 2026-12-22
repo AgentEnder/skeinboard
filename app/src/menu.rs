@@ -27,6 +27,8 @@ pub enum Action {
     StopLoop,
     /// Put an open PR you can push to through the review loop.
     StartLoop,
+    /// Turn auto review on or off.
+    AutoReview(bool),
     /// Set the waiting comments aside as not being review feedback.
     DismissFeedback,
     /// Ask what to tell an agent, then start one or tell the live one.
@@ -188,6 +190,11 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
     {
         work.push(item("review and fix until it passes".into(), None, Action::StartLoop));
     }
+    if t.auto_review {
+        work.push(item("turn off auto review".into(), None, Action::AutoReview(false)));
+    } else if t.prs.iter().any(Ref::is_open) {
+        work.push(item("turn on auto review".into(), None, Action::AutoReview(true)));
+    }
     if !t.feedback.is_empty() {
         // With changes requested, the job above is this one.
         if !(job && t.job == "review") {
@@ -281,6 +288,16 @@ mod tests {
         assert!(labels(&with("open", true), true).contains(&"review PR".to_string()));
         assert!(!labels(&with("merged", false), true).iter().any(|l| l.starts_with("review PR")));
         assert!(!labels(&Task::default(), true).iter().any(|l| l.starts_with("review PR")));
+    }
+
+    #[test]
+    fn auto_review_is_turned_on_for_an_open_pr() {
+        let offered = |t: &Task, label: &str| labels(t, true).contains(&label.to_string());
+        let mut t = Task { prs: vec![pr("open", true)], ..Task::default() };
+        assert!(offered(&t, "turn on auto review") && !offered(&t, "turn off auto review"));
+        t.auto_review = true;
+        assert!(offered(&t, "turn off auto review") && !offered(&t, "turn on auto review"));
+        assert!(!offered(&Task::default(), "turn on auto review"), "there is no PR to review");
     }
 
     #[test]

@@ -411,13 +411,15 @@ pub fn task_view(
     put("job", json!(jobs::job_for(&front)));
     put("feedback", json!(store.feedback_of(&front)));
     put("review", json!(jobs::verdict_of(&front)));
+    put("autoReview", json!(front.auto_review.is_some()));
     // The review loop "work it" started, and the step the board owes it.
     put(
         "loop",
         front.r#loop.as_ref().map_or(Value::Null, |l| json!({ "round": l.round, "max": l.max, "second": l.second, "last": l.last, "lost": store::review_lost(&front) })),
     );
     let second = || marks.stranded.then(|| jobs::stranded_step(&front)).flatten();
-    put("next", json!(jobs::loop_step(&front).or_else(second).or_else(|| jobs::ci_step(&front))));
+    let again = || store::auto_review_owed(&front).map(|_| "review");
+    put("next", json!(jobs::loop_step(&front).or_else(second).or_else(again).or_else(|| jobs::ci_step(&front))));
     put("agents", agents_view(&front, &statuses));
     put("startedAt", json!(front.started_at));
     put("created", json!(front.created));

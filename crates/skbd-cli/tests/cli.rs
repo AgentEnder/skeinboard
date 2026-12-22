@@ -795,6 +795,42 @@ fn a_task_is_launched_with_no_issue_behind_it() {
 }
 
 #[test]
+fn auto_review_reviews_a_push_after_changes_were_requested() {
+    let s = Sandbox::new();
+    let id = "t-nrwl-nx-40050";
+    s.work(&["new", "https://github.com/nrwl/nx/issues/40050", "--title", "auto"]);
+    assert_eq!(s.work(&["auto-review", id, "on"]).code, 1, "there is no pr to review");
+    s.work(&["attach", id, "https://github.com/nrwl/nx/pull/40051"]);
+    s.work(&["set", id, "pr-open"]);
+    let push = |at: &str| {
+        s.edit(id, |text| {
+            let text = sub(&text, r"\n +lastCommitAt: .*", "");
+            sub(&text, r"kind: pr", &format!("kind: pr\n  lastCommitAt: {at}"))
+        });
+    };
+    push("2026-12-01T01:00:00Z");
+    assert_eq!(s.work(&["auto-review", id, "on"]).out, format!("{id} auto review is on"));
+    assert_eq!(s.work(&["auto-review", id, "on"]).out, format!("{id} auto review was already on"));
+    s.work(&["verdict", id, "changes-needed", "--note", "no test"]);
+    assert_eq!((&s.card(id)["next"], &s.card(id)["autoReview"]), (&Value::Null, &json!(true)));
+    push("2026-12-01T05:00:00Z");
+    assert_eq!(s.card(id)["next"], "review");
+
+    // The review of that push ends after another one landed, which is owed a review of its own.
+    s.edit(id, |text| {
+        let text =
+            text.replacen("autoReview: {}", "autoReview:\n  sent:\n    github:nrwl/nx#40051: 2026-12-01T05:00:00Z", 1);
+        sub(&text, r"status: [\w-]+", "status: running")
+    });
+    push("2026-12-01T06:00:00Z");
+    s.work(&["verdict", id, "changes-needed", "--note", "still no test"]);
+    assert_eq!(s.show(id)["reviews"]["github:nrwl/nx#40051"]["commit"], "2026-12-01T05:00:00Z");
+    assert_eq!(s.card(id)["next"], "review");
+    assert_eq!(s.work(&["auto-review", id, "off"]).out, format!("{id} auto review is off"));
+    assert_eq!(s.card(id)["next"], Value::Null);
+}
+
+#[test]
 fn a_review_loop_follows_each_verdict() {
     let s = Sandbox::new();
     let id = "t-nrwl-nx-40020";
@@ -2147,6 +2183,7 @@ fn the_board_is_the_view_the_app_reads() {
             "job",
             "feedback",
             "review",
+            "autoReview",
             "loop",
             "next",
             "agents",

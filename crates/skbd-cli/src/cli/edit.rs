@@ -171,6 +171,16 @@ pub(super) fn review_loop(ops: &Ops, argv: &[String]) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn auto_review(ops: &Ops, argv: &[String]) -> Result<()> {
+    let f = Flags::parse(argv);
+    let (Some(id), Some(word)) = (f.word(0), f.word(1).filter(|w| ["on", "off"].contains(w))) else {
+        bail!("auto-review needs <id> on or off");
+    };
+    let changed = edit::auto_review(ops, id, word == "on")?;
+    println!("{id} auto review {} {word}", if changed { "is" } else { "was already" });
+    Ok(())
+}
+
 /// Show or change your own instructions for a repo's briefs.
 ///
 ///     skbd prompt                                  list them

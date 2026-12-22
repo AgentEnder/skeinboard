@@ -289,6 +289,14 @@ skbd loop <id> on|off
 
 Put an open PR you can push to through the review loop, or stop it.
 
+### `skbd auto-review`
+
+```text
+skbd auto-review <id> on|off
+```
+
+Review its PR again each time it is pushed after changes were requested.
+
 ### `skbd ready`
 
 ```text

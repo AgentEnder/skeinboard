@@ -36,7 +36,7 @@ use serde::Serialize;
 use skbd_agents::mux::{self, Registry};
 use skbd_board::jobs;
 use skbd_config::config;
-use skbd_store::model::{Agent, Front, Loop, MuxBlock, Ref, Request, Review};
+use skbd_store::model::{Agent, AutoReview, Front, Loop, MuxBlock, Ref, Request, Review};
 use skbd_store::refs;
 pub use skbd_store::store::Store;
 use skbd_store::store::{self, Record, Stack, Written};
@@ -177,6 +177,7 @@ pub struct Summary {
     pub note: Option<String>,
     pub request: Option<Request>,
     pub r#loop: Option<Loop>,
+    pub auto_review: Option<AutoReview>,
     pub reviews: BTreeMap<String, Review>,
     pub started_at: Option<String>,
     pub created: Option<String>,
@@ -383,6 +384,7 @@ impl Ops {
             note: front.note,
             request: front.request,
             r#loop: front.r#loop,
+            auto_review: front.auto_review,
             reviews: front.reviews,
             started_at: front.started_at,
             created: front.created,

@@ -138,6 +138,7 @@ fn usage(store: &Store) -> String {
                                         your own instructions added to a repo's briefs; alone, lists them;
                                         --replace sends them in place of the brief, and --extend undoes that
   loop <id> on|off                      put an open PR you can push to through the review loop, or stop it
+  auto-review <id> on|off               review its PR again each time it is pushed after changes were requested
   verdict <id> <passed|changes-needed> [--pr owner/repo#N] [--note "..."] [--draft <path>]
                                         what a review of its PR found, shown on the card
   ready  <id> [--pr owner/repo#N]       mark your draft PR ready for review on GitHub
@@ -418,6 +419,7 @@ fn dispatch(ctx: &Ops, cmd: &str, rest: &[String]) -> Option<Result<i32>> {
         "take" => done(edit::take(ctx, rest)),
         "verdict" => done(edit::verdict(ctx, rest)),
         "loop" => done(edit::review_loop(ctx, rest)),
+        "auto-review" => done(edit::auto_review(ctx, rest)),
         "prompt" => done(edit::prompt(rest)),
         "hold" => done(edit::hold(ctx, rest)),
         "release" => done(edit::release(ctx, rest)),

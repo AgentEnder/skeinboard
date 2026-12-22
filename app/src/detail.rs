@@ -84,7 +84,7 @@ fn fact(name: &'static str, value: impl IntoElement, actions: Vec<AnyElement>, p
         .py(px(3.))
         .font_family(MONO)
         .text_size(px(11.))
-        .child(div().flex_none().w(px(70.)).text_color(p.ink_faint).child(name))
+        .child(div().flex_none().w(px(92.)).text_color(p.ink_faint).child(name))
         .child(div().flex_1().min_w(px(0.)).text_color(p.ink_dim).child(value))
         .children(actions)
 }
@@ -599,6 +599,11 @@ impl BoardView {
             let held = matches!(item.action, Action::Hold(false));
             let (value, label) = if held { ("the community", "take back") } else { ("you", "hand to the community") };
             facts.push(fact("waiting on", value, act(label, Some(item), cx).into_iter().collect(), &p));
+        }
+
+        if let Some(item) = find(|a| matches!(a, Action::AutoReview(_))) {
+            let (value, label) = if t.auto_review { ("on", "turn off") } else { ("off", "turn on") };
+            facts.push(fact("auto review", value, act(label, Some(item), cx).into_iter().collect(), &p));
         }
 
         let mut add = |name: &'static str, value: Option<String>, cx: &Context<Self>| {
