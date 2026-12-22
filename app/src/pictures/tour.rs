@@ -269,7 +269,7 @@ pub fn steps() -> Vec<(&'static str, Step)> {
                 v.open_new_task(cx);
                 if let Some(new) = v.creating.as_mut() {
                     new.draft = Field::area("Upgrade the TLS library in the API, and drop the workaround in the CLI.");
-                    new.repos = vec!["acme/api".into(), "acme/cli".into()];
+                    new.repos.picked = vec!["acme/api".into(), "acme/cli".into()];
                 }
             }),
         ),

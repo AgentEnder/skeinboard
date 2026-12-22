@@ -268,9 +268,16 @@ pub fn draw(args: &[String]) {
             }),
         ),
         (
-            "filter",
+            "reviews",
             Box::new(|v, cx| {
                 v.toggle_inbox(cx);
+                v.toggle_reads(cx);
+            }),
+        ),
+        (
+            "filter",
+            Box::new(|v, cx| {
+                v.toggle_reads(cx);
                 v.filter_menu = true;
             }),
         ),
