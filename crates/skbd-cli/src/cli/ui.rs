@@ -106,7 +106,7 @@ pub(super) fn ui(ctx: &Ops, argv: &[String]) -> Result<i32> {
         return Ok(0);
     }
     if !sys::HAS_BOARD {
-        bail!("the board is a macOS app. `skbd help` lists the commands that work here.");
+        bail!("the board is a macOS app. `skbd board` prints its columns here, and `skbd help` lists the rest.");
     }
     let Some(built) = built_app() else {
         bail!("the app is not built yet. Run: {}", app_dir().join("bundle").display());

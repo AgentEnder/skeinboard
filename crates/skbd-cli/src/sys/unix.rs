@@ -1,7 +1,7 @@
 //! The controlling terminal, through termios.
 
-/// Whether the board can be opened from here.
-pub const HAS_BOARD: bool = true;
+/// Whether the board can be opened from here. It is a macOS app.
+pub const HAS_BOARD: bool = cfg!(target_os = "macos");
 
 /// A terminal's settings from before it was put into raw mode.
 #[derive(Clone, Copy)]
