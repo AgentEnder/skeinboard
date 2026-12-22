@@ -109,16 +109,15 @@ export default function LandingPage() {
       <section className="pt-20 pb-20">
         <h2 className="t-heading mb-3">Install</h2>
         <p className="leading-relaxed mb-4 max-w-[62ch]">
-          On a Mac you need macOS 12 or later, Xcode, and the GitHub CLI signed in. Homebrew builds
-          the app on your machine in about five minutes. On{' '}
+          On a Mac you need macOS 12 or later and the GitHub CLI signed in. There are builds for{' '}
           <Link href="/docs/install#on-linux" className={LINK}>
             Linux
           </Link>{' '}
           and{' '}
           <Link href="/docs/install#on-windows" className={LINK}>
             Windows
-          </Link>
-          , you build it from a clone.
+          </Link>{' '}
+          too.
         </p>
         <pre className="start-code max-w-3xl">
           <code>{START}</code>

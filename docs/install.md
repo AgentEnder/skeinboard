@@ -2,53 +2,50 @@
 
 Skeinboard is a desktop app and a command, `skbd`. Both run on macOS 12 or later, on Linux, and on Windows 10 version 1809 or later. You also need the GitHub CLI, signed in with `gh auth login`.
 
-There are no releases yet, so every install builds from source. On a Mac, Homebrew does that for you. On [Linux](#on-linux) and [Windows](#on-windows) you build from a clone.
-
 ## On a Mac
-
-Homebrew needs Xcode to build the app.
 
 ```bash
 brew tap AgentEnder/skeinboard https://github.com/AgentEnder/skeinboard
 brew install AgentEnder/skeinboard/skbd
 ```
 
-The build takes about five minutes. It downloads the Rust toolchain it needs into its own build directory, so a Rust you already have is left alone.
+`brew upgrade skbd` moves to a new release.
 
-The formula follows the `main` branch, so `brew upgrade` does not see new commits. Run `brew reinstall skbd` to build the latest.
+Without Homebrew, this puts Skeinboard in your Applications folder and links `skbd` into `~/.local/bin`, which must be on your `PATH`.
+
+```bash
+curl -fsSL https://github.com/AgentEnder/skeinboard/releases/latest/download/install.sh | sh
+```
+
+Apple has not notarized the app, so macOS blocks a copy you download in a browser. Use one of the commands above.
 
 ## On Linux
 
-With [mise](https://mise.jdx.dev) installed, build the board from a clone.
-
 ```bash
-git clone https://github.com/AgentEnder/skeinboard.git
-cd skeinboard
-mise trust
-mise run linux-deps
-mise run setup
+curl -fsSL https://github.com/AgentEnder/skeinboard/releases/latest/download/install.sh | sh
 ```
 
-`linux-deps` installs the libraries the board is built against, on Debian and Ubuntu. On another distribution, install the ones `mise.toml` lists under the names it gives them.
+This puts Skeinboard in `~/.local/share/Skeinboard`, adds it to your desktop's menu and links `skbd` into `~/.local/bin`, which must be on your `PATH`. It names any library the board needs that your system does not have.
 
-`setup` fetches Rust and builds `app/target/Skeinboard`, a folder that holds the board, `skbd` and the built-in themes. It links `skbd` into `~/.local/bin`, which must be on your `PATH`, and adds the board to your desktop's menu.
-
-The board runs under Wayland and X11, and draws with Vulkan. If the window does not open, check that `vulkaninfo` finds a driver.
+The builds are for x86_64 and arm64, and need glibc 2.35 or later. Ubuntu 22.04, Debian 12 and Fedora 36 all have it. The board runs under Wayland and X11, and draws with Vulkan. If the window does not open, check that `vulkaninfo` finds a driver.
 
 ## On Windows
 
-You need [mise](https://mise.jdx.dev), CMake, and the Visual Studio Build Tools with the C++ workload. Build the board from a clone, in PowerShell.
+Run this in PowerShell.
 
 ```powershell
-git clone https://github.com/AgentEnder/skeinboard.git
-cd skeinboard
-mise trust
-mise run build
+irm https://github.com/AgentEnder/skeinboard/releases/latest/download/install.ps1 | iex
 ```
 
-This fetches Rust and writes `app\target\Skeinboard`, a folder that holds `skeinboard.exe`, `skbd.exe` and the built-in themes. Move the folder where you keep programs, and add it to your `PATH`. Pin `skeinboard.exe` to the taskbar to open the board from there.
+This puts Skeinboard in `%LOCALAPPDATA%\Programs\Skeinboard`, and adds it to the Start menu and your `PATH`. Open a new terminal to use `skbd`.
 
 [Terminals](./terminals.md#on-windows) lists what differs on Windows.
+
+## Update
+
+`brew upgrade skbd` updates a Homebrew install. Otherwise, run the install command again. Restart the board to open the new version.
+
+Each [release](https://github.com/AgentEnder/skeinboard/releases) also has the archives and their checksums, and the install scripts check them. Set `SKBD_VERSION` to install an older release.
 
 ## Check it
 
@@ -84,9 +81,13 @@ The board's settings window (`cmd-,`, or `ctrl-,` off the Mac) edits the same va
 
 If your team plans in Linear, [connect it](./linear.md) as well. Otherwise go on to [Getting started](./getting-started.md).
 
-## From a checkout
+## Build from source
 
-Use a checkout to work on Skeinboard itself. On Linux and Windows the steps above already gave you one. On a Mac you need Xcode and [mise](https://mise.jdx.dev).
+Build it yourself to work on Skeinboard, or to run a change that is not released yet. You need [mise](https://mise.jdx.dev), which fetches the right Rust, and what your system builds with:
+
+- **macOS** needs Xcode.
+- **Linux** needs the libraries that `mise run linux-deps` installs on Debian and Ubuntu. On another distribution, install the ones `mise.toml` lists under the names it gives them.
+- **Windows** needs CMake, and the Visual Studio Build Tools with the C++ workload.
 
 ```bash
 git clone https://github.com/AgentEnder/skeinboard.git
@@ -95,6 +96,6 @@ mise trust
 mise run setup
 ```
 
-This writes `app/target/Skeinboard.app`, which holds the board, `skbd` and the built-in themes, and links `skbd` into `~/.local/bin`. That folder must be on your `PATH`. `skbd --version` prints the version when the link works, and `skbd help` lists the commands.
+This builds the app into `app/target` and links `skbd` into `~/.local/bin`. On Linux it also adds the board to your desktop's menu. On Windows, add `app\target\Skeinboard` to your `PATH` yourself.
 
 Run `mise run build` after you pull changes. A board that is open during the rebuild shows **↻ relaunch** in its header, and a click restarts it in the new build.
