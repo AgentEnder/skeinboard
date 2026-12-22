@@ -1,3 +1,4 @@
+import { SITE_NAME, SITE_URL } from '../site';
 import { applyBaseUrl } from '../utils/base-url';
 import './tailwind.css';
 
@@ -24,6 +25,11 @@ export function Head() {
   return (
     <>
       <link rel="icon" type="image/svg+xml" href={applyBaseUrl('/favicon.svg')} />
+      <meta property="og:type" content="website" />
+      <meta property="og:site_name" content={SITE_NAME} />
+      <meta property="og:image" content={`${SITE_URL}/pictures/board.jpg`} />
+      <meta property="og:image:alt" content="The board, with sample tasks in six columns" />
+      <meta name="twitter:card" content="summary_large_image" />
       <meta name="color-scheme" content="dark light" />
       <link rel="preconnect" href="https://fonts.googleapis.com" />
       <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />

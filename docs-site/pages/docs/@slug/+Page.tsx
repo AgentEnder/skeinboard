@@ -12,19 +12,7 @@ export default function DocDetailPage() {
 
   const activeHeading = useScrollSpy(doc?.headings.map((h) => h.id) ?? []);
 
-  if (!doc) {
-    return (
-      <div className="py-24 text-center">
-        <h1 className="t-title mb-3">No such page</h1>
-        <p className="text-sm text-text-3 mb-6">
-          That documentation page does not exist. It may have been renamed.
-        </p>
-        <Link href="/docs" className="btn btn-quiet no-underline">
-          Browse the docs
-        </Link>
-      </div>
-    );
-  }
+  if (!doc) return null;
 
   return (
     <div className="flex gap-12">
