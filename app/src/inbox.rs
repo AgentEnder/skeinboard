@@ -946,19 +946,20 @@ impl BoardView {
                 }
                 let setting_aside = self.doing.get(&t.id).map(String::as_str) == Some(SET_ASIDE);
                 let address_button = self
-                    .gold("thread-address", "address feedback")
+                    .gold_as(crate::throb::Face::busy_if(starting), "thread-address", "address feedback")
                     .debug_selector(|| "thread-address".to_string())
                     .on_click(cx.listener(move |view, _, _, cx| view.spawn_agent(&address, "address", cx)));
-                let dismiss_button =
-                    self.button("thread-dismiss", "dismiss feedback").on_click(cx.listener(move |view, _, _, cx| {
+                let dismiss_button = self
+                    .button_as(crate::throb::Face::busy_if(setting_aside), "thread-dismiss", "dismiss feedback")
+                    .on_click(cx.listener(move |view, _, _, cx| {
                         let id = dismiss.clone();
                         view.act_on(&dismiss, SET_ASIDE, "dismissed the feedback", cx, move || {
                             cli::run(|ops| skbd_ops::view::dismiss_feedback(ops, Some(&id)))
                         })
                     }));
                 row.child(div().text_size(px(11.)).text_color(p.review).child(SharedString::from(waiting)))
-                    .child(if starting { crate::throb::busy(address_button, p.accent_lt) } else { address_button })
-                    .child(if setting_aside { crate::throb::busy(dismiss_button, p.accent_lt) } else { dismiss_button })
+                    .child(address_button)
+                    .child(dismiss_button)
             }))
             .children(asked)
             .children(draft)

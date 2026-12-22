@@ -70,6 +70,7 @@ use model::{Board, COLUMNS, Task};
 use settings::Settings;
 use state::{Filters, Sort};
 use theme::{BLACK, CLEAR, Pack, Palette, WHITE, alpha, mix};
+use throb::Face;
 
 struct BoardView {
     board: Board,
@@ -1990,6 +1991,12 @@ impl BoardView {
     /// The board's button: a small key that lifts under the pointer
     /// and sinks when pressed. `lit` is the text colour it takes on hover.
     fn key(&self, id: impl Into<SharedString>, label: impl Into<SharedString>, lit: gpui::Rgba) -> gpui::base::Button {
+        // An element takes one hover style, so every button's is set here.
+        self.plate(id, label).hover(|b| b.text_color(lit).top(px(-1.)))
+    }
+
+    /// A key that does not answer to the pointer.
+    fn plate(&self, id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
         let p = &self.palette;
         let id = id.into();
         let name = format!("btn-{id}");
@@ -2009,8 +2016,6 @@ impl BoardView {
             .text_size(px(11.))
             .text_color(p.ink_dim)
             .cursor_pointer()
-            // An element takes one hover style, so every button's is set here.
-            .hover(|b| b.text_color(lit).top(px(-1.)))
             .active(|b| b.top(px(1.)))
             .on_hover(self.hover_sound())
             .on_mouse_down(gpui::MouseButton::Left, {
@@ -2023,7 +2028,14 @@ impl BoardView {
     }
 
     fn button(&self, id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
-        self.key(id, label, self.palette.ink)
+        self.button_as(Face::Words, id, label)
+    }
+
+    /// A button that shows its words, a spinner or a tick.
+    fn button_as(&self, face: Face, id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
+        let ink = self.palette.ink;
+        let button = if face == Face::Words { self.key(id, label, ink) } else { self.plate(id, label) };
+        face.on(button, ink)
     }
 
     /// The pointer has arrived in a column, which plays that column's own
@@ -2058,14 +2070,19 @@ impl BoardView {
 
     /// The accent-coloured button, for the one thing a place is there to do.
     fn gold(&self, id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
+        self.gold_as(Face::Words, id, label)
+    }
+
+    /// The accent-coloured button, showing its words, a spinner or a tick.
+    fn gold_as(&self, face: Face, id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
         let p = &self.palette;
-        self.key(id, label, p.accent_lt).text_color(p.accent_lt).border_color(mix(p.accent, BLACK, 0.3)).bg(
-            linear_gradient(
-                180.,
-                linear_color_stop(mix(p.accent, p.card, 0.26), 0.),
-                linear_color_stop(mix(p.accent, p.bg, 0.12), 1.),
-            ),
-        )
+        let button = if face == Face::Words { self.key(id, label, p.accent_lt) } else { self.plate(id, label) };
+        let button = button.text_color(p.accent_lt).border_color(mix(p.accent, BLACK, 0.3)).bg(linear_gradient(
+            180.,
+            linear_color_stop(mix(p.accent, p.card, 0.26), 0.),
+            linear_color_stop(mix(p.accent, p.bg, 0.12), 1.),
+        ));
+        face.on(button, p.accent_lt)
     }
 
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2152,7 +2169,7 @@ impl BoardView {
             ))
             .children(self.scan_trouble())
             .child(
-                self.gold("scan", "scan")
+                self.gold_as(Face::busy_if(self.scanning), "scan", "scan")
                     .debug_selector(|| "scan".to_string())
                     .tooltip(overlay::tip(format!("{} (g)", self.last_scan())))
                     .flex()
@@ -2160,8 +2177,7 @@ impl BoardView {
                     .gap(px(5.))
                     // The icon keeps its room while the dots are up, so the button holds its size.
                     .children(self.icon("scan", 14.).map(|icon| icon.opacity(if self.scanning { 0. } else { 1. })))
-                    .on_click(cx.listener(|view, _, _, cx| view.run_scan(false, cx)))
-                    .map(|button| if self.scanning { throb::busy(button, p.accent_lt) } else { button }),
+                    .on_click(cx.listener(|view, _, _, cx| view.run_scan(false, cx))),
             )
             .child(self.button("help", "?").on_click(cx.listener(|view, _, _, cx| {
                 view.help = !view.help;
@@ -2547,17 +2563,18 @@ impl BoardView {
         let small = |id: &'static str, label: &'static str| {
             let gold = matches!(id, "focus" | "resume" | "merge" | "close");
             let label = if self.asked(&t.id, id).is_some() { "confirm?" } else { label };
-            let button = if gold { self.gold(id, label) } else { self.button(id, label) }.px(px(7.)).py(px(3.));
-            let color = if gold { p.accent_lt } else { p.ink };
             let busy = starting.is_some_and(|under_way| menu::same_job(t, under_way, id));
             shows_start.set(shows_start.get() || busy);
-            if busy || doing == Some(id) {
-                throb::busy(button, color)
+            let face = if busy || doing == Some(id) {
+                Face::Busy
             } else if finished == Some(id) {
-                throb::done(button, color)
+                Face::Done
             } else {
-                button.when(starting.is_some() || doing.is_some(), |b| b.opacity(0.6))
-            }
+                Face::Words
+            };
+            let button = if gold { self.gold_as(face, id, label) } else { self.button_as(face, id, label) };
+            let waits = face == Face::Words && (starting.is_some() || doing.is_some());
+            button.px(px(7.)).py(px(3.)).when(waits, |b| b.opacity(0.6))
         };
         let live = t.herdr().is_some_and(|h| h.status.is_some());
         let queued = t.request.as_ref().map(|r| r.action.as_str());

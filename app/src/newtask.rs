@@ -201,7 +201,8 @@ impl BoardView {
                                 .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
                         )
                         .child({
-                            let go = self.gold(
+                            let go = self.gold_as(
+                                crate::throb::Face::busy_if(new.busy),
                                 "new-task-go",
                                 if self.can_spawn {
                                     crate::keys::shown("start  \u{2318}\u{21b5}")
@@ -209,7 +210,6 @@ impl BoardView {
                                     crate::keys::shown("create  \u{2318}\u{21b5}")
                                 },
                             );
-                            let go = if new.busy { crate::throb::busy(go, p.accent_lt) } else { go };
                             go.on_click(cx.listener(|view, _, _, cx| view.start_new_task(cx)))
                         }),
                 )

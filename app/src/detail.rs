@@ -23,7 +23,7 @@ use crate::menu::{self, Action, Item};
 use crate::model::{COLUMNS, Herdr, Ref, Task};
 use crate::term;
 use crate::theme::{CLEAR, Palette, WHITE, mix};
-use crate::throb;
+use crate::throb::Face;
 
 /// A key that changes the tab of the details.
 pub enum TabKey {
@@ -350,6 +350,7 @@ impl BoardView {
         let p = self.palette;
         let busy = self.under_way(id, &item.action);
         let done = item.action.doing().is_some_and(|doing| self.finished.get(id) == Some(&doing));
+        let face = if done && !busy { Face::Done } else { Face::busy_if(busy) };
         let armed = self.confirming.as_ref().is_some_and(|(task, asked)| task == id && *asked == item.action);
         let label = if armed { "confirm?" } else { label };
         let (id, action, name) = (id.to_string(), item.action.clone(), item.label.clone());
@@ -366,13 +367,9 @@ impl BoardView {
             .text_size(px(10.))
             .text_color(p.accent_lt)
             .cursor_pointer()
-            .hover(|b| b.bg(mix(p.accent, CLEAR, 0.18)))
+            .when(face == Face::Words, |b| b.hover(|b| b.bg(mix(p.accent, CLEAR, 0.18))))
             .child(SharedString::from(label.to_string()))
-            .map(|button| match (busy, done) {
-                (true, _) => throb::busy(button, p.accent_lt),
-                (false, true) => throb::done(button, p.accent_lt),
-                _ => button,
-            })
+            .map(|button| face.on(button, p.accent_lt))
             .on_click(cx.listener(move |view, _, _, cx| {
                 cx.stop_propagation();
                 // The status row stays open while a mark runs, so its button can show it.
@@ -665,24 +662,25 @@ impl BoardView {
                 view.run_menu(&id, action.clone(), cx);
             })
         };
-        let foot = |button: gpui::base::Button, item: &Item, color: gpui::Rgba| {
-            let busy = self.under_way(id, &item.action);
-            button.map(|b| if busy { throb::busy(b, color) } else { b }).on_click(run(item))
+        let foot = |name: String, label: SharedString, item: &Item, gold: bool| {
+            let face = Face::busy_if(self.under_way(id, &item.action));
+            let button = if gold { self.gold_as(face, name, label) } else { self.button_as(face, name, label) };
+            button.on_click(run(item))
         };
         let refetch = find(|a| matches!(a, Action::Refetch)).map(|item| {
-            foot(self.button("detail-refetch", "refetch").debug_selector(|| "detail-refetch".to_string()), item, p.ink)
+            foot("detail-refetch".into(), "refetch".into(), item, false).debug_selector(|| "detail-refetch".to_string())
         });
-        let rebase =
-            find(|a| matches!(a, Action::Rebase)).map(|item| foot(self.button("detail-rebase", "rebase"), item, p.ink));
+        let rebase = find(|a| matches!(a, Action::Rebase))
+            .map(|item| foot("detail-rebase".into(), "rebase".into(), item, false));
         let review = find(|a| matches!(a, Action::Review)).map(|item| {
             let label = if t.review.is_some() { "review again" } else { "review PR" };
-            foot(self.button("detail-review", label).debug_selector(|| "detail-review".to_string()), item, p.ink)
+            foot("detail-review".into(), label.into(), item, false).debug_selector(|| "detail-review".to_string())
         });
         // With changes requested the job is the feedback, and its button says so.
         let answers = t.job == "review" && !t.feedback.is_empty();
         let dismiss = find(|a| matches!(a, Action::DismissFeedback)).map(|item| {
-            let button = self.button("detail-dismiss", "dismiss feedback");
-            foot(button.debug_selector(|| "detail-dismiss".to_string()), item, p.ink)
+            foot("detail-dismiss".into(), "dismiss feedback".into(), item, false)
+                .debug_selector(|| "detail-dismiss".to_string())
         });
         // What moves the task on is at the foot, as on its card, wherever else it also shows.
         let moves: Vec<gpui::base::Button> = {
@@ -707,11 +705,7 @@ impl BoardView {
                     (false, true) => (format!("detail-foot-{key}-{which}"), format!("{label} {which}")),
                     (false, false) => (format!("detail-foot-{key}"), label.to_string()),
                 };
-                if *gold {
-                    foot(self.gold(name, text), item, p.accent_lt)
-                } else {
-                    foot(self.button(name, text), item, p.ink)
-                }
+                foot(name, text.into(), item, *gold)
             };
             found.iter().map(button).collect()
         };
@@ -805,7 +799,7 @@ impl BoardView {
         });
         let work = find(|a| matches!(a, Action::Work))
             .filter(|_| !answers)
-            .map(|item| foot(self.gold("detail-work", item.label.clone()), item, p.accent_lt));
+            .map(|item| foot("detail-work".into(), item.label.clone().into(), item, true));
 
         let on_details = on_term.is_none();
         let tabbed = !tabs.is_empty();

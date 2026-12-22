@@ -908,6 +908,21 @@ fn a_job_that_is_starting_is_said_by_its_button_and_by_a_chip_only_without_one(c
 }
 
 #[gpui::test]
+fn a_busy_or_finished_button_does_not_light_its_words_under_the_pointer(cx: &mut TestAppContext) {
+    use crate::throb::Face;
+    use gpui::InteractiveElement as _;
+    let _store = Fixture::new("busy-hover");
+    let (view, cx) = open(cx);
+    view.read_with(cx, |v, _| {
+        for face in [Face::Busy, Face::Done] {
+            // gpui refuses a second hover style, so taking one here means there was none.
+            let _ = v.button_as(face, "a", "words").hover(|b| b);
+            let _ = v.gold_as(face, "b", "words").hover(|b| b);
+        }
+    });
+}
+
+#[gpui::test]
 fn a_community_pr_can_be_reviewed_and_shows_its_verdict(cx: &mut TestAppContext) {
     let store = Fixture::new("verdict");
     let record = store.dir.join("tasks").join("t-o-r-4.md");

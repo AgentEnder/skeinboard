@@ -7,28 +7,37 @@ use gpui::{InteractiveElement, ParentElement, Rgba, Styled, div};
 
 use crate::theme::CLEAR;
 
+/// What a button shows. It is chosen as the button is built, because a hover
+/// colour would show the words again under the spinner or the tick, and gpui
+/// cannot take a hover style back.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Face {
+    Words,
+    Busy,
+    Done,
+}
+
+impl Face {
+    pub fn busy_if(busy: bool) -> Self {
+        if busy { Face::Busy } else { Face::Words }
+    }
+
+    /// Put this face on a button. One that shows no words must have no hover style.
+    pub fn on<B: Styled + ParentElement>(self, button: B, color: Rgba) -> B {
+        match self {
+            Face::Words => button,
+            Face::Busy => cover(button, spinner(color)),
+            Face::Done => cover(button, div().text_color(color).child("\u{2713}")),
+        }
+    }
+}
+
 /// The kit's spinner, in one colour.
 pub fn spinner(color: Rgba) -> gpui::Div {
     div().flex().items_center().child(Spinner::new().color(color.into()).xsmall())
 }
 
-/// Put a button into its busy state. The words stay in the layout, unseen, so
-/// the button does not change size, and the spinner sits over them.
-pub fn busy<B>(button: B, color: Rgba) -> B
-where
-    B: Styled + ParentElement,
-{
-    cover(button, spinner(color))
-}
-
-/// Show a tick on a button whose action has just gone right.
-pub fn done<B>(button: B, color: Rgba) -> B
-where
-    B: Styled + ParentElement,
-{
-    cover(button, div().text_color(color).child("\u{2713}"))
-}
-
+/// The words stay in the layout, unseen, so the button does not change size.
 fn cover<B>(button: B, over: gpui::Div) -> B
 where
     B: Styled + ParentElement,
