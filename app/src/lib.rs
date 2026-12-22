@@ -2289,14 +2289,22 @@ impl BoardView {
             .unwrap_or_else(|| model::heading(lane).to_string())
     }
 
-    /// When the last sweep ended and what it read, for the scan button's tooltip.
+    /// When the last sweep ended, for the scan button's tooltip.
     fn last_scan(&self) -> String {
         let Some(at) = self.scan_at else { return "not scanned yet".into() };
         let ago = derive::rel_secs(derive::now() - at);
-        match &self.scan_linear {
+        match self.linear_trouble() {
             Some(note) => format!("scanned {ago}, {note}"),
-            None => format!("scanned {ago}, GitHub and Linear"),
+            None => format!("scanned {ago}"),
         }
+    }
+
+    /// Why the last sweep left Linear out. Having no token is only a fault on
+    /// a board that already holds tickets, since most people have no Linear.
+    fn linear_trouble(&self) -> Option<SharedString> {
+        let note = self.scan_linear.clone()?;
+        let tickets = || self.board.groups.values().flatten().any(|t| t.issues.iter().any(|r| r.provider == "linear"));
+        (!note.contains("LINEAR_TOKEN not set") || tickets()).then_some(note)
     }
 
     /// What the last sweep could not read, beside the scan button.
@@ -2306,7 +2314,7 @@ impl BoardView {
             return None;
         }
         let line = div().id("scanstate").flex_none().font_family(MONO).text_size(px(11.));
-        let note = self.scan_linear.clone()?;
+        let note = self.linear_trouble()?;
         Some(
             line.tooltip(overlay::tip(note))
                 .font_weight(FontWeight::SEMIBOLD)

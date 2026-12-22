@@ -2848,3 +2848,23 @@ fn a_text_box_that_takes_the_keyboard_starts_its_caret(cx: &mut TestAppContext) 
     cx.run_until_parked();
     view.read_with(cx, |v, _| assert_eq!(v.caret_starts, 2, "the box of a form in a dialog"));
 }
+
+#[gpui::test]
+fn a_board_with_no_tickets_does_not_ask_for_linear(cx: &mut TestAppContext) {
+    let fixture = Fixture::new("no-linear");
+    let (view, cx) = open(cx);
+    let mark = |cx: &mut VisualTestContext, note: &str| {
+        view.update(cx, |v, _| {
+            v.scan_linear = Some(note.to_string().into());
+            v.scan_trouble().is_some()
+        })
+    };
+    let unset = "linear skipped: LINEAR_TOKEN not set, so tickets are missing";
+    assert!(!mark(cx, unset), "GitHub alone is a whole setup");
+    assert!(mark(cx, "linear skipped: linear HTTP 401"), "a token Linear refused is worth a mark");
+
+    fixture.new_task("https://linear.app/acme/issue/ENG-9/a-ticket", "a ticket");
+    view.update(cx, |v, cx| v.reload(cx));
+    cx.run_until_parked();
+    assert!(mark(cx, unset), "tickets on the board have stopped updating");
+}
