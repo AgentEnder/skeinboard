@@ -198,7 +198,7 @@ fn the_filter_menu_turns_values_off_one_at_a_time(cx: &mut TestAppContext) {
 
     // A row goes off with a click, its cards go, and the menu stays open.
     click(cx, "facet-org-acme");
-    assert_eq!(bounds(cx, "filter-menu"), menu, "the button's wording changed, and the menu stayed where it was");
+    assert_eq!(bounds(cx, "filter-menu"), menu, "the menu stayed where it was");
     view.read_with(cx, |v, _| {
         assert!(v.filter_menu && v.filters.is_off(Facet::Of("org"), "acme"));
         assert_eq!(v.count_label("todo"), "4/5");
@@ -436,9 +436,6 @@ fn clicks_select_open_the_menu_and_run_its_actions(cx: &mut TestAppContext) {
     view.read_with(cx, |v, _| assert!(!v.filter_menu, "a press on the button shuts the open menu"));
     click(cx, "btn-sort");
     view.read_with(cx, |v, _| assert_eq!(v.filters.sort.label(), "last update"));
-    click(cx, "btn-help");
-    view.read_with(cx, |v, _| assert!(v.help));
-    cx.simulate_keystrokes("escape");
 
     // A right-click opens that card's menu, and the keyboard works inside it.
     let at = title_of(cx, "card-t-o-r-3");
@@ -688,7 +685,7 @@ fn the_pointer_arriving_in_a_column_is_rate_limited(cx: &mut TestAppContext) {
     });
     // Moving the pointer onto a column is what triggers it.
     view.update(cx, |v, _| v.last_enter = None);
-    let column = bounds(cx, "btn-help").origin + point(px(0.), px(300.));
+    let column = bounds(cx, "btn-filters").origin + point(px(0.), px(300.));
     cx.simulate_mouse_move(column, None, Modifiers::none());
     cx.run_until_parked();
     view.read_with(cx, |v, _| assert!(v.last_enter.is_some(), "hovering a column plays its sound"));
@@ -1080,7 +1077,7 @@ fn many_tabs_leave_the_header_its_buttons_in_the_narrowest_window(cx: &mut TestA
             "the marks are whole on {tab}: {marks:?} {:?}",
             bounds(cx, "relaunch")
         );
-        assert!(bounds(cx, "btn-help").right() <= px(1190.));
+        assert!(bounds(cx, "scan").right() <= px(1190.));
         cx.simulate_resize(gpui::size(px(1900.), px(560.)));
         cx.run_until_parked();
         bounds(cx, "btn-review-pr");
@@ -1751,6 +1748,24 @@ fn done_tasks_open_their_details_and_follow_the_filter(cx: &mut TestAppContext) 
     cx.simulate_keystrokes("escape");
     click(cx, "filter");
     view.read_with(cx, |v, _| assert!(v.filtering, "a click on the box starts typing again"));
+}
+
+#[gpui::test]
+fn the_search_is_an_icon_until_it_is_used(cx: &mut TestAppContext) {
+    let _store = Fixture::new("searchicon");
+    let (view, cx) = open(cx);
+    assert!(cx.debug_bounds("filter").is_none());
+    click(cx, "btn-search");
+    view.read_with(cx, |v, _| assert!(v.filtering));
+    click(cx, "filter");
+    view.read_with(cx, |v, _| assert!(v.filtering, "a press on the empty box keeps it open"));
+    cx.simulate_input("second");
+    press(cx, "enter");
+    assert!(cx.debug_bounds("btn-search").is_none(), "the box stays while it narrows the board");
+    click(cx, "filter");
+    press(cx, "escape");
+    assert!(cx.debug_bounds("filter").is_none());
+    bounds(cx, "btn-search");
 }
 
 #[gpui::test]

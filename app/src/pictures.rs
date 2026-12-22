@@ -131,7 +131,7 @@ pub fn draw(args: &[String]) {
     let draft = fill();
 
     let platform = gpui::platform::current_platform(false);
-    let mut cx = VisualTestAppContext::with_asset_source(platform, Arc::new(gpui::assets::Assets));
+    let mut cx = VisualTestAppContext::with_asset_source(platform, Arc::new(crate::drawings::Assets));
     cx.update(|cx| {
         gpui::init(cx);
         crate::kit::init(cx);

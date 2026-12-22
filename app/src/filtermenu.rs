@@ -180,7 +180,7 @@ impl BoardView {
         rows
     }
 
-    /// What the header's button says: `filter`, and what is narrowing the board.
+    /// What the header's button says when the pointer is on it: `filter`, and what is narrowing the board.
     pub fn filter_label(&self) -> String {
         let mut parts = vec!["filter".to_string()];
         if self.filters.own_prs {
@@ -310,14 +310,13 @@ impl BoardView {
     }
 
     /// The header's button. Where it sits is kept, so the menu can hang under it.
-    /// An open menu stays where it opened while the button's wording changes.
     pub fn filter_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &self.palette;
         let (anchor, open) = (self.filter_anchor.clone(), self.filter_menu);
         let button = self
-            .button("filters", format!("{} \u{25be}", self.filter_label()))
+            .icon_button("filters", crate::drawings::funnel())
             .when(self.filters_narrowed(), |b| b.text_color(p.accent_lt).border_color(mix(p.accent, BLACK, 0.3)))
-            .tooltip(crate::overlay::tip("filter (F)"))
+            .tooltip(crate::overlay::tip(format!("{} (F)", self.filter_label())))
             .on_click(cx.listener(|view, _, _, cx| view.run(crate::menubar::Command::Filters, cx)));
         div().relative().child(button).child(
             gpui::canvas(

@@ -4,7 +4,6 @@
 
 use std::collections::HashMap;
 
-use gpui::component::Sizable as _;
 use gpui::component::scroll::ScrollableElement;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 use skbd_ops::thread::{self, Entry, From};
@@ -933,11 +932,7 @@ impl BoardView {
                     }))
                     .children(t.prs.iter().find(|r| r.is_open() && r.url.is_some()).map(|pr| {
                         let url = pr.url.clone().unwrap_or_default();
-                        // The wide space gives the button a label's height, and the icon sits over it.
-                        let icon = gpui::component::Icon::new(gpui::component::IconName::Github).small();
-                        let over = div().absolute().top_0().left_0().size_full().flex().items_center().justify_center();
-                        self.button("thread-pr", "\u{2003}")
-                            .child(over.child(icon))
+                        self.icon_button("thread-pr", gpui::component::IconName::Github)
                             .tooltip(crate::overlay::tip(format!("open PR {} in the browser", pr.label)))
                             .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
                     }))

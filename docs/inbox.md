@@ -19,7 +19,7 @@ What waits on you comes first.
 
 The count on the tab covers the first four. A comment's thread in the [review pane](./review-pane.md) counts only when the agent needs an answer there. Any other reply in one gives the task a dot. Within each group the newest comes first. Done tasks are listed last, and only while the done drawer is open.
 
-The search box and the [filters](./board.md#filters) work here as they do on the board. A spinner on a row means the task's agent is at work.
+The search and the [filters](./board.md#filters) work here as they do on the board. A spinner on a row means the task's agent is at work.
 
 ## A thread
 

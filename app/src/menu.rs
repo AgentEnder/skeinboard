@@ -239,14 +239,6 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
     groups
 }
 
-/// Whether an agent of the task was told to rebase and is still at it, or a rebase is queued for it.
-pub fn rebasing(t: &Task) -> bool {
-    let at_it = |a: &crate::model::Herdr| {
-        a.action.as_deref() == Some("rebase") && matches!(a.status.as_deref(), Some("working" | "blocked"))
-    };
-    t.agents.iter().any(at_it) || t.request.as_ref().is_some_and(|request| request.action == "rebase")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,22 +360,6 @@ mod tests {
         assert!(labels(&mine, true).contains(&"mark #7 ready for review".to_string()));
         let theirs = Task { prs: vec![pr("draft", true)], ..Task::default() };
         assert!(!labels(&theirs, true).iter().any(|l| l.contains("ready for review")));
-    }
-
-    #[test]
-    fn a_task_whose_agent_is_on_the_rebase_is_not_asked_for_again() {
-        let agent = |action: &str, status: Option<&str>| Herdr {
-            action: Some(action.into()),
-            status: status.map(str::to_string),
-            ..Herdr::default()
-        };
-        let with = |agent| Task { agents: vec![agent], ..Task::default() };
-        assert!(rebasing(&with(agent("rebase", Some("working")))));
-        assert!(!rebasing(&with(agent("rebase", Some("idle")))), "one that stopped without pushing is asked again");
-        assert!(!rebasing(&with(agent("rebase", None))), "and so is one whose agent is gone");
-        assert!(!rebasing(&with(agent("review", Some("working")))));
-        let request = crate::model::Request { action: "rebase".into(), at: None, order: None };
-        assert!(rebasing(&Task { request: Some(request), ..Task::default() }));
     }
 
     #[test]

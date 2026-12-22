@@ -156,8 +156,6 @@ Press **approve CI** on the card, then **confirm?** within six seconds. A task w
 
 The sweep records each PR's merge state. A PR row reads `⚠ conflicts` or `↧ behind`, and the card has a **rebase** button that sends the rebase to an agent.
 
-The header shows **rebase N** when N of your PRs conflict with their base or are behind it. A click copies a request that names them, for you to paste to an agent. A fork branch whose author did not allow maintainer edits is never counted, because you cannot push to it.
-
 ## API quota
 
 Every sweep and every refetch asks GitHub to price its GraphQL queries. The footer shows the share of the hourly allowance that is left, such as `github 87%`, and its tooltip has the detail.

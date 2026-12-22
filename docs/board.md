@@ -78,9 +78,9 @@ The board has a second set of columns for PRs under review. Press the **reviews*
 
 ## Filters
 
-Press `/` to search. The text is matched against titles, ids, statuses, priorities, projects, labels and linked issues and PRs. `enter` ends typing and `esc` clears the search.
+Press `/` or click the magnifying glass in the header to search. The text is matched against titles, ids, statuses, priorities, projects, labels and linked issues and PRs. `enter` ends typing and `esc` clears the search.
 
-Press `F` or click **filter** for the filter menu.
+Press `F` or click the funnel in the header for the filter menu.
 
 | Section     | Rows                                              |
 | ----------- | ------------------------------------------------- |
@@ -275,7 +275,7 @@ The merge button shows when nobody has started any of them. `esc` clears the cho
 
 ## Keyboard
 
-Press `?` for this list in the app.
+Press `?`, or choose **Help > Keyboard Shortcuts**, for this list in the app.
 
 These guides write shortcuts as a Mac has them. On Linux and Windows, hold `ctrl` where a guide says `cmd`. Inside a terminal, hold `ctrl` and `shift`, because plain `ctrl` belongs to the program running there. `ctrl-shift-c` copies and `ctrl-c` interrupts, for example.
 
@@ -358,7 +358,7 @@ A terminal whose program ended keeps its last screen until you press the **✕**
 
 The header starts with tabs for the **board**, the **inbox** and the **reviews**, and one more for each [open review](./review-pane.md). `cmd-1` to `cmd-9` go to a tab by its place, and `shift-cmd-[` and `shift-cmd-]` go to the one beside it.
 
-After the tabs come **+ new task**, **review PRs**, the search box, the filter and order buttons, **scan** and **?**. The search box, the filter and the order are for cards, so they are away while a review is in front. In a narrow window some buttons are left out to make room for the tabs. Their keys and menu items still work. Hover **scan** to see when the last sweep ran.
+After the tabs come **+ new task**, **review PRs**, the search and filter icons, the order button and **scan**. The search icon opens into a box, which stays open while it has text. The filter icon is lit while a filter is on. The search, the filter and the order are for cards, so they are away while a review is in front. In a narrow window some buttons are left out to make room for the tabs. Their keys and menu items still work. Hover **scan** to see when the last sweep ran.
 
 Other marks appear only when they apply.
 
@@ -367,7 +367,6 @@ Other marks appear only when they apply.
 | **● N blocked**           | agents have stopped to ask                                              | click to go to the first one                                                                                                                   |
 | **? 1 question**          | an agent waits on [an answer](./agents.md#an-agent-asks-you-a-question) | click to open the form                                                                                                                         |
 | **✎ 1 draft to read**     | an agent waits on [your read](./agents.md#an-agent-shows-you-a-draft)   | click to open the draft beside its task                                                                                                        |
-| **rebase N**              | PRs of yours conflict or are behind                                     | click to copy a request to rebase them, to paste to an agent                                                                                   |
 | **ask for review N**      | PRs of yours are in review                                              | click to draft the Slack message, as `s` does                                                                                                  |
 | **notifications are off** | the system is not showing the board's notifications                     | click to open the notification settings on macOS or Windows, and relaunch the board after you allow them. On Linux, `board.log` has the reason |
 | **↻ relaunch**            | a newer build of the app is ready                                       | click to restart in it                                                                                                                         |

@@ -12,6 +12,7 @@ mod close;
 mod config;
 mod derive;
 mod detail;
+mod drawings;
 mod field;
 mod filtermenu;
 mod fonts;
@@ -63,7 +64,7 @@ use gpui::{
     Window, WindowBounds, WindowOptions, div, img, linear_color_stop, linear_gradient, list, prelude::*, px, size,
 };
 use skbd_ops::agents::{self, Spawn};
-use skbd_ops::{edit, github, view};
+use skbd_ops::{edit, github};
 
 use card::MONO;
 use keys::MAC;
@@ -2233,6 +2234,62 @@ impl BoardView {
         self.plate(id, label).hover(|b| b.text_color(lit).top(px(-1.)))
     }
 
+    /// A button that shows an icon.
+    fn icon_button(&self, id: &'static str, icon: impl Into<gpui::component::Icon>) -> gpui::base::Button {
+        // The wide space gives the button a label's height, and the icon sits over it.
+        let over = div().absolute().top_0().left_0().size_full().flex().items_center().justify_center();
+        self.button(id, "\u{2003}").child(over.child(gpui::component::Sizable::small(icon.into())))
+    }
+
+    /// Whether the search has text or is being typed in.
+    fn searching(&self) -> bool {
+        self.filtering || !self.filters.text.is_empty()
+    }
+
+    /// The search box, or its icon while there is nothing in it.
+    fn search_box(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = &self.palette;
+        if !self.searching() {
+            return self
+                .icon_button("search", gpui::component::IconName::Search)
+                .tooltip(overlay::tip("search (/)"))
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.filtering = true;
+                    cx.notify();
+                }))
+                .into_any_element();
+        }
+        div()
+            .id("filter")
+            .debug_selector(|| "filter".to_string())
+            .w(px(200.))
+            .min_w(px(100.))
+            .flex_shrink(YIELDS)
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(if self.filtering { p.accent } else { p.line })
+            .bg(alpha(BLACK, 0.35))
+            .text_size(px(12.))
+            .text_color(p.ink)
+            .overflow_hidden()
+            // While typed in, it is a text box with a cursor. Otherwise it is its text.
+            .map(|field| match self.filtering {
+                true => field.child(div().flex().children(self.filter_draft.lines("filter"))),
+                false => field.line_clamp(1).text_ellipsis().child(SharedString::from(self.filters.text.clone())),
+            })
+            // The window ends typing on every press, and one on the box goes on with it.
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|view, _, _, cx| {
+                    view.filtering = true;
+                    cx.notify();
+                }),
+            )
+            .into_any_element()
+    }
+
     /// A key that does not answer to the pointer.
     fn plate(&self, id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
         let p = &self.palette;
@@ -2338,10 +2395,16 @@ impl BoardView {
             (self.drafts_button(cx).map(IntoElement::into_any_element), 145.),
             (self.notices_button(cx).map(IntoElement::into_any_element), 190.),
             (self.relaunch_button(cx).map(IntoElement::into_any_element), 105.),
-            (self.rebase_button(cx).map(IntoElement::into_any_element), 90.),
         ];
-        // The logo, the fixed tabs, the scan and what follows it, and the search box and filter.
-        let mut room = f32::from(wide) - 610. - if finds { 210. } else { 0. };
+        // The logo, the fixed tabs, the scan and what follows it, and the search and filter.
+        let mut room = f32::from(wide) - 575.;
+        room -= if !finds {
+            0.
+        } else if self.searching() {
+            150.
+        } else {
+            85.
+        };
         room -= self.pane_tabs().len().min(2) as f32 * 130.;
         room -= marks.iter().filter(|(mark, _)| mark.is_some()).map(|(_, wide)| wide).sum::<f32>();
         let mut fits = |wide: f32| {
@@ -2360,10 +2423,6 @@ impl BoardView {
             .h_full()
             .overflow_hidden()
             .children(marks.into_iter().filter_map(|(mark, _)| mark));
-        // While typed in, the filter is a text box with a cursor. Otherwise it is its text.
-        let filter_line = self.filtering.then(|| div().flex().children(self.filter_draft.lines("filter")));
-        let filter_text: SharedString =
-            if self.filters.text.is_empty() { "search  /".into() } else { self.filters.text.clone().into() };
         div()
             .flex()
             .flex_none()
@@ -2404,31 +2463,7 @@ impl BoardView {
                     .on_click(cx.listener(|view, _, _, cx| view.open_review(cx)))
             }))
             .children(self.error.clone().map(|e| div().text_size(px(11.)).font_family(MONO).text_color(p.bad).child(e)))
-            .children(finds.then(|| {
-                div()
-                    .id("filter")
-                    .debug_selector(|| "filter".to_string())
-                    .w(px(200.))
-                    .min_w(px(100.))
-                    .flex_shrink(YIELDS)
-                    .px(px(10.))
-                    .py(px(6.))
-                    .rounded(px(7.))
-                    .border_1()
-                    .border_color(if self.filtering { p.accent } else { p.line })
-                    .bg(alpha(BLACK, 0.35))
-                    .text_size(px(12.))
-                    .text_color(if self.filters.text.is_empty() && !self.filtering { p.ink_faint } else { p.ink })
-                    .overflow_hidden()
-                    .map(|field| match filter_line {
-                        Some(line) => field.child(line),
-                        None => field.line_clamp(1).text_ellipsis().child(filter_text),
-                    })
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.filtering = true;
-                        cx.notify();
-                    }))
-            }))
+            .children(finds.then(|| self.search_box(cx)))
             .children(finds.then(|| self.filter_button(cx)))
             .children(sort.then(|| {
                 self.button("sort", self.filters.sort.label()).tooltip(overlay::tip("sort order (o)")).on_click(
@@ -2450,10 +2485,6 @@ impl BoardView {
                     .children(self.icon("scan", 14.).map(|icon| icon.opacity(if self.scanning { 0. } else { 1. })))
                     .on_click(cx.listener(|view, _, _, cx| view.run_scan(false, cx))),
             )
-            .child(self.button("help", "?").on_click(cx.listener(|view, _, _, cx| {
-                view.help = !view.help;
-                cx.notify();
-            })))
             // Elsewhere the window has the system's own close button.
             .when(MAC, |header| {
                 header.child(
@@ -2568,42 +2599,6 @@ impl BoardView {
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.jump_to(&first, cx);
                     view.focus_agent(&first, cx);
-                }))
-                .into_any_element(),
-        )
-    }
-
-    /// Your PRs whose base moved, as the command that rebases them.
-    fn rebase_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let p = self.palette;
-        let mut stale: Vec<String> = OPEN
-            .iter()
-            .flat_map(|l| self.visible_tasks(l))
-            // A task whose agent is on the rebase now is already taken care of.
-            .filter(|t| !menu::rebasing(t))
-            .flat_map(|t| &t.prs)
-            .filter(|r| derive::is_stale(r) && !r.theirs)
-            .map(|r| r.label.clone())
-            .collect();
-        stale.sort();
-        stale.dedup();
-        if stale.is_empty() {
-            return None;
-        }
-        let command = view::rebase_request(&stale);
-        Some(
-            self.button("rebase-all", format!("rebase {}", stale.len()))
-                .tooltip(overlay::tip("copy a request to rebase them, for an agent"))
-                .text_color(p.mine)
-                .border_color(mix(p.mine, BLACK, 0.3))
-                .bg(linear_gradient(
-                    180.,
-                    linear_color_stop(mix(p.mine, p.card, 0.24), 0.),
-                    linear_color_stop(mix(p.mine, p.bg, 0.10), 1.),
-                ))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
-                    view.say("copied the rebase request", cx);
                 }))
                 .into_any_element(),
         )
@@ -3458,7 +3453,7 @@ impl Render for BoardView {
             .child(self.status_stack(cx));
         self.keyed(div(), cx)
             .track_focus(&self.focus)
-            // A press anywhere ends typing in the filter. A click on the box starts it again.
+            // A press anywhere ends typing in the search. One on the box starts it again.
             .capture_any_mouse_down(cx.listener(|view, _, _, cx| {
                 if view.filtering {
                     view.filtering = false;
@@ -3533,7 +3528,7 @@ pub fn run() {
     }
     #[cfg(target_os = "macos")]
     give_memory_back();
-    gpui::application().with_assets(gpui::assets::Assets).run(|cx: &mut App| {
+    gpui::application().with_assets(drawings::Assets).run(|cx: &mut App| {
         gpui::init(cx);
         fonts::load(cx);
         kit::init(cx);
