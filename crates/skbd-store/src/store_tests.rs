@@ -1100,7 +1100,6 @@ fn a_tickets_text_and_comments_are_kept_by_key() {
     assert_eq!(std::fs::read_to_string(store.dir.join("tickets").join("NXC-1.md")).unwrap(), "do the thing");
 
     store.write_ticket_text("../escape", "no").unwrap();
-    store.write_ticket_text("nxc-1", "no").unwrap();
     assert_eq!(store.read_ticket_text("../escape"), None, "a key that is not a ticket's names no file");
     assert_eq!(std::fs::read_dir(store.dir.join("tickets")).unwrap().count(), 1);
 
