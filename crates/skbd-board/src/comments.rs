@@ -101,6 +101,13 @@ pub struct Reply {
     pub needs_you: bool,
 }
 
+impl Reply {
+    /// Whether GitHub has it, posted from here or read from there.
+    pub fn on_github(&self) -> bool {
+        self.github.is_some() || self.posted_at.is_some()
+    }
+}
+
 /// The thread a comment is on GitHub.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -191,6 +198,11 @@ impl Comment {
     /// Whether an agent waits on an answer here before it can go on.
     pub fn needs_you(&self) -> bool {
         !self.resolved() && self.replies.last().is_some_and(|reply| reply.needs_you)
+    }
+
+    /// Whether GitHub has the comment itself.
+    pub fn on_github(&self) -> bool {
+        self.thread.is_some() || self.posted_at.is_some()
     }
 
     /// Whether anything in it still has to reach an agent.

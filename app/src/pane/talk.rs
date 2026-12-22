@@ -1,10 +1,10 @@
 //! The talk about a task's changes: each comment's thread, and what was said
 //! to the agent and by it outside any.
 
-use gpui::component::Sizable as _;
 use gpui::component::input::Textarea;
 use gpui::component::scroll::ScrollableElement as _;
 use gpui::component::switch::Switch;
+use gpui::component::{Icon, IconName, Sizable as _};
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 use skbd_ops::comments::{self, Asked, By, Comment, Reply, Spot};
 use skbd_ops::thread::{Entry, From};
@@ -222,17 +222,36 @@ impl ReviewPane {
         }
         if comment.goes_out() {
             chips.push(self.chip("in review", p.accent_lt));
-        } else if comment.posted_at.is_some() && comment.by == By::You {
-            chips.push(self.chip("posted", p.ink_faint));
+        } else if comment.on_github() {
+            chips.push(self.chip("GitHub", p.ink_dim));
         }
-        chips.extend(comment.asked.as_ref().and_then(|asked| self.waits(asked)));
+        chips.extend(comment.asked.as_ref().map(|asked| self.chip(self.told(asked), p.active)));
         chips
     }
 
-    /// That a message has not reached the agent yet.
-    fn waits(&self, asked: &Asked) -> Option<gpui::Div> {
-        let word = if self.agent_off() { "saved for agent" } else { "waiting for agent" };
-        asked.sent_at.is_none().then(|| self.chip(word, self.palette.active))
+    /// Whether a message for the agent has reached it.
+    fn told(&self, asked: &Asked) -> &'static str {
+        match asked.sent_at {
+            Some(_) => "sent to agent",
+            None if self.agent_off() => "saved for agent",
+            None => "waiting for agent",
+        }
+    }
+
+    /// Where a reply went: to the pull request, to the agent, or nowhere yet.
+    fn went(&self, comment: &Comment, reply: &Reply) -> Option<(&'static str, gpui::Rgba)> {
+        let p = self.palette;
+        if reply.on_github() {
+            return Some(("GitHub", p.ink_dim));
+        }
+        if reply.in_review {
+            return Some(("in review", p.accent_lt));
+        }
+        if let Some(asked) = &reply.asked {
+            return Some((self.told(asked), p.active));
+        }
+        // Only a thread that others read leaves any doubt about who can see an agent's answer.
+        comment.on_github().then_some(("not on GitHub", p.active))
     }
 
     fn when(&self, name: String, at: &str) -> AnyElement {
@@ -399,12 +418,13 @@ impl ReviewPane {
     fn reply_view(&self, comment: &Comment, reply: &Reply, place: &str, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let id = reply.id.clone();
-        let github = comment.thread.is_some();
+        let github = comment.on_github();
+        let private = github && !reply.on_github() && !reply.in_review;
         let unsent = reply.by == By::You
-            && reply.posted_at.is_none()
+            && !reply.on_github()
             && reply.asked.as_ref().is_none_or(|asked| asked.sent_at.is_none());
         // What the agent wrote in a GitHub thread is a draft that only the person can send there.
-        let drafted = (github && matches!(reply.by, By::Agent(_))).then(|| {
+        let drafted = (comment.thread.is_some() && matches!(reply.by, By::Agent(_))).then(|| {
             let (on, words) = (comment.id.clone(), reply.text.clone());
             self.word(&format!("draft-{place}-{id}"), "add to review").on_click(cx.listener(
                 move |pane, _, window, cx| {
@@ -423,7 +443,7 @@ impl ReviewPane {
             .gap(px(3.))
             .pl(px(10.))
             .border_l_2()
-            .border_color(p.line)
+            .border_color(if private { p.active } else { p.line })
             .child(
                 div()
                     .flex()
@@ -438,10 +458,10 @@ impl ReviewPane {
                     )
                     .child(self.when(format!("when-{place}-{id}"), &reply.at))
                     .children(reply.needs_you.then(|| self.chip("needs you", p.mine)))
-                    .children(
-                        (reply.in_review && reply.posted_at.is_none()).then(|| self.chip("in review", p.accent_lt)),
-                    )
-                    .children(reply.asked.as_ref().and_then(|asked| self.waits(asked)))
+                    .children(self.went(comment, reply).map(|(word, color)| {
+                        let selector = format!("went-{id}-{}", word.to_lowercase().replace(' ', "-"));
+                        self.chip(word, color).debug_selector(move || selector)
+                    }))
                     .children(drafted)
                     .children(unsent.then(|| {
                         self.word(&format!("drop-{id}"), "delete")
@@ -578,7 +598,7 @@ impl ReviewPane {
             );
         }
         let sent = comment.asked.as_ref().is_some_and(|asked| asked.sent_at.is_some());
-        if own && !sent && comment.posted_at.is_none() && comment.replies.is_empty() {
+        if own && !sent && !comment.on_github() && comment.replies.is_empty() {
             let on = id.clone();
             out.push(
                 self.word(&named("drop"), "delete")
@@ -801,7 +821,8 @@ impl ReviewPane {
                 div().truncate().text_size(px(12.)).child(SharedString::from(format!("{}: {text}", who(&comment.by)))),
             )
             .children(last.map(|reply| {
-                let line = format!("{}: {}", who(&reply.by), first_line(&reply.text));
+                let to = if reply.asked.is_some() { " to agent" } else { "" };
+                let line = format!("{}{to}: {}", who(&reply.by), first_line(&reply.text));
                 div().truncate().text_size(px(12.)).text_color(p.ink_dim).child(SharedString::from(line))
             }))
             .child(div().flex().flex_wrap().gap(px(5.)).children(self.chips(comment)))
@@ -859,6 +880,8 @@ impl ReviewPane {
             _ => vec![Way::Ask],
         };
         let empty = self.say.read(cx).value().trim().is_empty();
+        // One button goes beside the words, and a choice of two goes under them.
+        let beside = open.is_none();
         let buttons = ways.into_iter().enumerate().map(|(at, way)| {
             let label = match way {
                 Way::Hold => "add to review",
@@ -868,7 +891,9 @@ impl ReviewPane {
             };
             let name = if at == 0 { "say".to_string() } else { format!("say-{}", label.replace(' ', "-")) };
             let still = empty || (off && open.is_none());
-            let button = if at == 0 && !still {
+            let button = if beside {
+                self.send_button(still)
+            } else if at == 0 && !still {
                 self.gold(&name, crate::keys::shown(&format!("{label}  \u{2318}\u{21b5}")))
             } else {
                 self.button(&name, label)
@@ -876,24 +901,41 @@ impl ReviewPane {
             button.when(!still, |b| b.on_click(cx.listener(move |pane, _, window, cx| pane.say_to(way, window, cx))))
         });
         div()
-            .flex()
             .flex_none()
-            .flex_col()
-            .gap(px(6.))
             .p(px(10.))
             .border_t_1()
             .border_color(p.line)
             .child(
                 div()
                     .debug_selector(|| "pane-say-box".to_string())
+                    .flex()
+                    .map(|area| if beside { area.items_end() } else { area.flex_col() })
                     .rounded(px(7.))
                     .border_1()
                     .border_color(p.line)
                     .bg(p.bg)
-                    .child(Textarea::new(&self.say).appearance(false).text_size(px(13.))),
+                    .child(
+                        div()
+                            .min_w(px(0.))
+                            .when(beside, |words| words.flex_1())
+                            .child(Textarea::new(&self.say).appearance(false).text_size(px(13.))),
+                    )
+                    .child(div().flex().flex_none().justify_end().gap(px(6.)).p(px(5.)).children(buttons)),
             )
-            .child(div().flex().items_center().gap(px(8.)).child(div().flex_1()).children(buttons))
             .into_any_element()
+    }
+
+    /// The arrow that sends a message to the agent.
+    fn send_button(&self, still: bool) -> gpui::base::Button {
+        let p = self.palette;
+        // The wide space gives the button a label's height, and the arrow sits over it.
+        let over = div().absolute().top_0().left_0().size_full().flex().items_center().justify_center();
+        let arrow = over.child(Icon::new(IconName::ArrowUp).small());
+        let button = if still { self.button("say", "\u{2003}") } else { self.gold("say", "\u{2003}") };
+        button
+            .when(still, |button| button.text_color(p.ink_faint))
+            .tooltip(tip(crate::keys::shown("send  \u{2318}\u{21b5}")))
+            .child(arrow)
     }
 }
 

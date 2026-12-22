@@ -36,6 +36,7 @@ The stack holds the PRs that have a task on your board. To add one that is missi
 ## Read the source
 
 - Click a file to show it. Click a folder to close or open it. A number on a file counts its open comments, and `✓` means an agent has addressed all of them.
+- **with comments** above the files leaves only the files with an open comment, and the count of files beside it brings the rest back. `j` and `k` keep to the files that are left.
 - `cmd`-click a name to look for it in the whole repository, at the version on screen. Likely definitions come first. A file outside the changes opens read-only.
 - **split** shows the two sides next to each other. **wrap** folds long lines instead of running them off the side.
 - `‹` and `›` beside the file's name go back and forward through where you have been.
@@ -86,6 +87,15 @@ On a PR that takes no push from you, the agent answers and suggests, and edits n
 An agent that reviews the PR files each finding on its lines. A finding is not part of your review until you press **add to review**, which opens its text so that you can edit it first. You can also ask the agent about it, or resolve it.
 
 Threads from other people on the PR show on their lines, and are read again on each [sweep](./scan.md). A reply you write joins your review. **resolve** on such a thread resolves it on GitHub at once. Resolved and outdated threads start folded. An agent can draft a reply, and only you can add it to the review.
+
+Each message in such a thread says where it is. The ones that are not on the PR also have a colored edge.
+
+| Mark              | Who can see it                                 |
+| ----------------- | ---------------------------------------------- |
+| **GitHub**        | everyone on the PR                             |
+| **in review**     | you, until you post the review                 |
+| **sent to agent** | you and the agent                              |
+| **not on GitHub** | you and the agent. This is the agent's answer. |
 
 ## Post the review
 

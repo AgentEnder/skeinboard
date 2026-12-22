@@ -542,6 +542,88 @@ fn a_thread_is_answered_and_resolved_from_its_card(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn each_message_in_a_github_thread_says_where_it_went(cx: &mut TestAppContext) {
+    let bench = Bench::new(Some(json!({})));
+    let head = sh(&bench.dir.join("origin/r"), &["rev-parse", "work"]);
+    let said = |id: &str, by: &str| json!({ "id": id, "body": id, "createdAt": "2026-01-01T00:00:00Z", "author": { "login": by } });
+    let thread = json!([{
+        "id": "T1", "isResolved": false, "isOutdated": false, "path": "src/b.rs", "line": 5, "startLine": null,
+        "diffSide": "RIGHT", "originalLine": 5, "comments": { "nodes": [said("why zero?", "ada"), said("a count", "me")] },
+    }]);
+    bench.threads(&head, thread);
+    let subject = skbd_ops::changes::subject(&bench.ops, TASK, None).unwrap();
+    skbd_ops::posting::sync(&bench.ops, &subject).unwrap();
+    let id = bench.comments()[0].id.clone();
+    let posted = bench.comments()[0].replies[0].id.clone();
+    comments::change(&bench.ops.store.dir, TASK, |book| {
+        let reply = |id: &str, by, asked| Reply {
+            id: id.into(),
+            by,
+            at: comments::now(),
+            text: id.into(),
+            asked,
+            ..Reply::default()
+        };
+        let sent = Some(Asked { sent_at: Some(comments::now()), ..Asked::default() });
+        let replies = &mut book.find_mut(&id).unwrap().replies;
+        replies.push(reply("told", By::You, sent));
+        replies.push(reply("answered", By::Agent("claude".into()), None));
+        replies.push(Reply { in_review: true, ..reply("held", By::You, None) });
+        Ok(())
+    })
+    .unwrap();
+    let (pane, cx) = bench.open(cx);
+    click(cx, &format!("talk-{id}"));
+    for (reply, went) in
+        [(posted.as_str(), "github"), ("told", "sent-to-agent"), ("answered", "not-on-github"), ("held", "in-review")]
+    {
+        bounds(cx, &format!("went-{reply}-{went}"));
+    }
+    // Only what nobody else has seen can be taken back.
+    assert!(cx.debug_bounds(Box::leak(format!("pane-drop-{posted}").into_boxed_str())).is_none());
+    assert!(cx.debug_bounds("pane-drop-told").is_none());
+    bounds(cx, "pane-drop-held");
+    no_failure(&pane, cx);
+}
+
+#[gpui::test]
+fn the_tree_can_hold_only_the_files_with_open_comments(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let place = Place { path: "src/b.rs".into(), lines: Some((5, 5)), ..Place::default() };
+    let id = bench.add(Comment { place, text: "why zero?".into(), ..Comment::default() });
+    let (pane, cx) = bench.open(cx);
+    let files = |cx: &mut VisualTestContext| {
+        settle(cx);
+        ["src/a.rs", "src/b.rs"].map(|path| pane.read_with(cx, |pane, _| pane.rows.iter().any(|row| row.path == path)))
+    };
+    assert_eq!(files(cx), [true, true]);
+    click(cx, "pane-commented");
+    assert_eq!(files(cx), [false, true]);
+    assert_eq!(here(&pane, cx), "src/a.rs", "the source stays where it is");
+    click(cx, "tree-src/b.rs");
+    click(cx, &format!("pane-resolve-{id}"));
+    assert_eq!(files(cx), [false, false]);
+    click(cx, "pane-all-files");
+    assert_eq!(files(cx), [true, true]);
+}
+
+#[gpui::test]
+fn the_send_buttons_are_inside_the_box_that_is_typed_in(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let place = Place { path: "src/b.rs".into(), lines: Some((5, 5)), ..Place::default() };
+    let id = bench.add(Comment { place, text: "why zero?".into(), ..Comment::default() });
+    let (_pane, cx) = bench.open(cx);
+    let inside = |cx: &mut VisualTestContext| {
+        settle(cx);
+        let (area, send) = (bounds(cx, "pane-say-box"), bounds(cx, "pane-say"));
+        assert!(area.contains(&send.origin) && area.contains(&send.bottom_right()), "{send:?} in {area:?}");
+    };
+    inside(cx);
+    click(cx, &format!("talk-{id}"));
+    inside(cx);
+}
+
+#[gpui::test]
 fn an_edit_is_applied_as_a_commit_of_its_own_and_undone(cx: &mut TestAppContext) {
     let bench = Bench::new(None);
     let (pane, cx) = bench.open(cx);

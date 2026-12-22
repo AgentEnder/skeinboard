@@ -146,7 +146,10 @@ fn fill(dir: &Path) {
     let threads = json!([{
         "id": "T1", "isResolved": false, "isOutdated": false, "path": "docs/limits.md", "line": 3, "startLine": null,
         "diffSide": "RIGHT", "originalLine": 3,
-        "comments": { "nodes": [said("grace", "Say what happens to a client that is over the limit when this ships.")] },
+        "comments": { "nodes": [
+            said("grace", "Say what happens to a client that is over the limit when this ships."),
+            said("me", "It keeps its count, so it waits until enough of its requests are a day old."),
+        ] },
     }]);
     let pull = json!({
         "headRefOid": head, "headRefName": "rolling", "headRepository": { "nameWithOwner": "acme/api" },
@@ -307,6 +310,32 @@ pub fn draw(out: &Path, cx: &mut VisualTestAppContext) {
             }),
         ),
         (
+            "pane-github-thread",
+            Box::new(|pane, window, cx| {
+                let on = pane.reading.as_ref().and_then(|r| r.comments().find(|c| c.thread.is_some()));
+                let id = on.expect("one is on GitHub").id.clone();
+                let ago = |minutes: i64| (chrono::Utc::now() - chrono::Duration::minutes(minutes)).to_rfc3339();
+                let comment = pane.reading.as_mut().and_then(|r| r.book.find_mut(&id)).expect("it was just found");
+                comment.replies.push(Reply {
+                    id: "r-2".into(),
+                    at: ago(3),
+                    text: "Is that so for a client on the old limit too?".into(),
+                    asked: Some(Asked { sent_at: Some(ago(3)), ..Asked::default() }),
+                    ..Reply::default()
+                });
+                comment.replies.push(Reply {
+                    id: "r-3".into(),
+                    by: By::Agent("claude".into()),
+                    at: ago(2),
+                    text: "Yes. The old counter is dropped, and the new one starts empty.".into(),
+                    ..Reply::default()
+                });
+                pane.open_thread(&id, cx);
+                pane.show_commented(true, cx);
+                pane.say.update(cx, |say, cx| say.set_value("Say so in the docs.", window, cx));
+            }),
+        ),
+        (
             "pane-suggest",
             Box::new(|pane, window, cx| {
                 let quote =
@@ -317,6 +346,8 @@ pub fn draw(out: &Path, cx: &mut VisualTestAppContext) {
                     quote: quote.clone(),
                     ..Place::default()
                 };
+                pane.show_commented(false, cx);
+                pane.say.update(cx, |say, cx| say.set_value("", window, cx));
                 pane.go(super::Stop { path: Some("src/limits.rs".into()), line: Some(30), ..Default::default() }, cx);
                 pane.write_on(place, Some(quote), window, cx);
             }),

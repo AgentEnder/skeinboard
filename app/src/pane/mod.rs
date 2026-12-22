@@ -97,6 +97,8 @@ pub struct ReviewPane {
     /// Long lines go on below instead of off the side.
     wrap: bool,
     shut: HashSet<String>,
+    /// The tree holds only the files with open comments.
+    commented: bool,
     rows: Vec<Row>,
     tree_scroll: UniformListScrollHandle,
     source: source::Pointer,
@@ -179,6 +181,7 @@ impl ReviewPane {
             split: saved.split,
             wrap: saved.wrap,
             shut: saved.shut.into_iter().collect(),
+            commented: false,
             rows: Vec::new(),
             tree_scroll: UniformListScrollHandle::new(),
             source: source::Pointer::default(),
@@ -316,6 +319,12 @@ impl ReviewPane {
 
     fn lay_tree(&mut self) {
         let Some(reading) = &self.reading else { return };
+        if self.commented {
+            let on = self.with_comments();
+            let files: Vec<_> = reading.files().iter().filter(|file| on.contains(&file.path)).cloned().collect();
+            self.rows = tree::rows(&files, &on.into_iter().collect::<Vec<_>>(), &self.shut);
+            return;
+        }
         let mut others: Vec<String> = reading
             .look
             .iter()
@@ -323,6 +332,24 @@ impl ReviewPane {
             .collect();
         others.extend(self.here.path.clone());
         self.rows = tree::rows(reading.files(), &others, &self.shut);
+    }
+
+    /// The files with a comment that is still open.
+    fn with_comments(&self) -> HashSet<String> {
+        let Some(reading) = &self.reading else { return HashSet::new() };
+        let open = reading.comments().filter(|c| !c.resolved() && !c.place.folder && !c.place.path.is_empty());
+        open.map(|comment| {
+            let spotted = reading.look.as_ref().and_then(|look| look.spots.get(&comment.id));
+            spotted.map_or(&comment.place.path, |(path, _)| path).clone()
+        })
+        .collect()
+    }
+
+    fn show_commented(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.commented = on;
+        self.lay_tree();
+        self.tree_scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
+        cx.notify();
     }
 
     /// Fetch the pull request and its threads, then read what came of it.
@@ -492,7 +519,11 @@ impl ReviewPane {
     /// The next or the last file in the tree's order.
     fn turn(&mut self, by: i32, cx: &mut Context<Self>) {
         let Some(reading) = &self.reading else { return };
-        let order = tree::in_order(reading.files());
+        let mut order = tree::in_order(reading.files());
+        if self.commented {
+            let on = self.with_comments();
+            order.retain(|path| on.contains(path));
+        }
         let at = order.iter().position(|path| Some(path) == self.here.path.as_ref());
         let next = at.map_or(0, |at| (at as i32 + by).max(0) as usize);
         if let Some(path) = order.get(next).filter(|_| at != Some(next)).cloned() {
@@ -891,6 +922,14 @@ impl ReviewPane {
         let p = self.palette;
         let files = self.reading.as_ref().map_or(0, |reading| reading.files().len());
         let heading = if files == 1 { "1 file".to_string() } else { format!("{files} files") };
+        let commented = self.with_comments().len();
+        let choices = [("all-files", heading, false), ("commented", format!("{commented} with comments"), true)];
+        let choices = choices.into_iter().map(|(name, label, on)| {
+            self.word(name, label)
+                .text_color(if self.commented == on { p.accent_lt } else { p.ink_faint })
+                .on_click(cx.listener(move |pane, _, _, cx| pane.show_commented(on, cx)))
+        });
+        let bar = self.column_bar("files").children(choices);
         let list = gpui::uniform_list(
             "pane-tree",
             self.rows.len(),
@@ -904,9 +943,7 @@ impl ReviewPane {
             .flex()
             .flex_col()
             .bg(p.panel)
-            .child(
-                self.column_bar("files").text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(heading)),
-            )
+            .child(bar)
             .child(
                 div()
                     .relative()
