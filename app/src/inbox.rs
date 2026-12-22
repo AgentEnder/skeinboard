@@ -370,6 +370,9 @@ impl BoardView {
         self.lay_thread();
         self.load_said(id, cx);
         self.selected = Some(id.to_string());
+        if self.inbox_say.is_empty() {
+            self.take_back(id);
+        }
         self.show_draft_beside(false);
         if let Some(heard) = self.threads.get(id).and_then(|s| s.heard_at.clone()) {
             let seen = self.inbox_seen.get_or_insert_with(HashMap::new);
@@ -406,18 +409,61 @@ impl BoardView {
         self.inbox_say = Default::default();
         // The message shows at once. The agent's session takes a moment to record it.
         let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        self.inbox_sent.push((id.clone(), Entry { at: Some(at), from: From::You, text: text.clone() }));
+        let entry = Entry { at: Some(at), from: From::You, text: text.clone() };
+        self.inbox_sent.push((id.clone(), entry.clone()));
         self.lay_thread();
         let (to, read) = (id.clone(), id.clone());
         let who = self.inbox_to.as_ref().filter(|(task, _)| *task == id).map(|(_, at)| *at);
-        self.act(format!("sent to {id}'s agent"), cx, move || {
-            cli::run(|ops| skbd_ops::agents::say(ops, &to, &text, who))
-        });
+        let job = move || match cli::run(|ops| skbd_ops::agents::say(ops, &to, &text, who))? {
+            skbd_ops::agents::Told::Noted { why, .. } => {
+                Err(cli::Failure::from(format!("not sent to {to}'s agent, because {why}")))
+            }
+            _ => Ok(()),
+        };
+        cx.spawn(async move |this, cx| {
+            let sent = cx.background_executor().spawn(async move { cli::guarded(job) }).await;
+            this.update(cx, |view, cx| {
+                match sent {
+                    Ok(()) => {
+                        cli::log("action", &format!("sent to {id}'s agent"));
+                        view.audio.play("act");
+                    }
+                    Err(failure) => {
+                        view.unsend(&id, &entry);
+                        view.fail("", failure, cx);
+                    }
+                }
+                view.reload(cx);
+            })
+            .ok();
+        })
+        .detach();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
             this.update(cx, |view, cx| view.load_said(&read, cx)).ok();
         })
         .detach();
+    }
+
+    /// Take a message that did not go out of its thread, and give it back to be sent again.
+    pub fn unsend(&mut self, id: &str, entry: &Entry) {
+        self.inbox_sent.retain(|(to, sent)| to != id || sent != entry);
+        self.inbox_unsent
+            .entry(id.to_string())
+            .and_modify(|had| *had = format!("{had}\n\n{}", entry.text))
+            .or_insert_with(|| entry.text.clone());
+        if self.inbox_at.as_deref() == Some(id) {
+            self.take_back(id);
+            self.lay_thread();
+        }
+    }
+
+    /// Put what could not be sent to a thread back in the box, above what was typed since.
+    fn take_back(&mut self, id: &str) {
+        let Some(unsent) = self.inbox_unsent.remove(id) else { return };
+        let typed = self.inbox_say.text();
+        let text = if typed.is_empty() { unsent } else { format!("{unsent}\n\n{typed}") };
+        self.inbox_say.set(&text);
     }
 
     /// Keys for the message box while it has the keyboard.
@@ -699,7 +745,8 @@ impl BoardView {
         // What was said in the agents' sessions joins what the record holds.
         entries.extend(self.inbox_said.get(&t.id).into_iter().flatten().cloned());
         // What you just sent shows until a session has it.
-        let recorded = |sent: &Entry| entries.iter().any(|e| e.from == From::You && e.text.trim() == sent.text.trim());
+        let recorded =
+            |sent: &Entry| entries.iter().any(|e| e.from == From::You && skbd_ops::said::is_of(&e.text, &sent.text));
         let waiting: Vec<Entry> = self
             .inbox_sent
             .iter()

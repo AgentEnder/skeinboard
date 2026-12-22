@@ -487,7 +487,7 @@ fn told(front: &Front, brief: &jobs::Filled, action: &str, url: Option<&str>) ->
 /// What was typed as the work was started, as a section of the brief. The
 /// jobs that are nothing but what was typed take their words another way.
 fn said_at_start(action: &str, say: &Option<String>) -> String {
-    let said = filled(say).filter(|_| action == "work").map(jobs::clip).unwrap_or_default();
+    let said = filled(say).filter(|_| action == "work").map(|say| say.trim().to_string()).unwrap_or_default();
     if said.is_empty() {
         return String::new();
     }
@@ -1143,7 +1143,7 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
 
     // With every agent gone, the lead comes back in its own session and is told the job there.
     let session = session_to_resume(&task, action, args.force)?;
-    if session.is_some() && prompt.contains('\n') {
+    if session.is_some() && (prompt.contains('\n') || prompt.chars().count() > TELL_MAX) {
         // The prompt rides on a command line, so a long one is read from a file.
         prompt = read_brief(&write_brief(ops, &brief_name(&id, action), &prompt)?, &id);
     }
@@ -1827,11 +1827,6 @@ pub fn say(ops: &Ops, to: &str, text: &str, who: Option<usize>) -> Result<Told> 
     if text.is_empty() {
         bail!("there is nothing to say");
     }
-    if text.chars().count() > TELL_MAX {
-        bail!(
-            "that message is over {TELL_MAX} characters. Say it shorter, or put the detail in a file and name the file"
-        );
-    }
     let target = ops.must_read(Some(to))?;
     let to = target.id.clone();
     let statuses = ops.statuses(&target.front);
@@ -1918,10 +1913,9 @@ pub fn say_late(
 ) -> Result<Option<Told>> {
     let mut record = ops.must_read(Some(task))?;
     let to = record.id.clone();
-    let text: String = text.chars().take(3800).collect();
     // The terminal it asked from still answers, whether or not the task still lists it.
     if let Some(block) = by.and_then(|by| by.mux.as_ref()).filter(|block| ops.status_of(Some(block)).is_some()) {
-        ops.mux.send(block, &text)?;
+        ops.mux.send(block, text)?;
         return Ok(Some(Told::Sent { to, from: None, at: where_of(ops, block)? }));
     }
     let session = by.and_then(|by| by.session.clone());
@@ -1933,7 +1927,7 @@ pub fn say_late(
     };
     let asker = place_of_asker(&record.front.agents, term, by).or_else(|| record.front.agents.iter().position(began));
     let at = match route(&record.front.agents, &ops.statuses(&record.front), asker, session.is_some(), can_spawn) {
-        Route::Live(who) => return say(ops, task, &text, Some(who)).map(Some),
+        Route::Live(who) => return say(ops, task, text, Some(who)).map(Some),
         Route::Nobody => return Ok(None),
         Route::Resume(at) => at,
         Route::Rejoin => {
@@ -1945,7 +1939,7 @@ pub fn say_late(
         return Ok(Some(Told::Noted { to, from: None, why: "the task is finished".to_string() }));
     }
     // The prompt rides on a command line, so one of several lines is read from a file.
-    let prompt = read_brief(&write_brief(ops, &brief_name(&to, "ask"), &text)?, &to);
+    let prompt = read_brief(&write_brief(ops, &brief_name(&to, "ask"), text)?, &to);
     let job = Spawn { id: to.clone(), who: Some((at + 1).to_string()), say: Some(prompt), ..Spawn::default() };
     match resume_agent(ops, &mut record, &job) {
         Ok(Spawned::Resumed { at, .. }) => Ok(Some(Told::Started { to, from: None, at, resumed: true })),

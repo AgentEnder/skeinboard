@@ -74,12 +74,6 @@ fn shown_text(text: &Option<String>) -> &str {
     text.as_deref().unwrap_or("undefined")
 }
 
-/// What was typed on the board, trimmed and cut to 8000 UTF-16 units.
-pub fn clip(say: &str) -> String {
-    let mut used = 0;
-    say.trim().chars().take_while(|c| (used += c.len_utf16(), used <= 8000).1).collect()
-}
-
 /// Path segments joined and normalized the way POSIX `path.join` does it.
 fn join(parts: &[&str]) -> String {
     let joined = parts.iter().copied().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("/");
@@ -769,7 +763,7 @@ fn fix_brief(id: &str, front: &Front) -> Result<Filled> {
 /// it. What was asked is the whole spec, and each repo it named has a worktree
 /// waiting.
 fn start_brief(id: &str, front: &Front, say: &str) -> Result<Filled> {
-    let asked = clip(say);
+    let asked = say.trim().to_string();
     if asked.is_empty() {
         bail!("{id} was started with nothing to do");
     }
@@ -1084,7 +1078,7 @@ pub fn brief_for_in(places: &Places, action: &str, ask: &Ask) -> Result<Filled> 
     let comments_of = ask.comments_of.unwrap_or(&no_comments);
     // Free text from the board. It is only ever written into a brief file.
     if action == "ask" {
-        let asked = Some(clip(ask.say)).filter(|asked| !asked.is_empty()).unwrap_or_else(|| {
+        let asked = Some(ask.say.trim().to_string()).filter(|asked| !asked.is_empty()).unwrap_or_else(|| {
             "Nothing specific. Read what the task holds, say what it needs next, and wait for an answer before changing anything.".to_string()
         });
         return Ok(Filled::new("ask", vec![("task", id.to_string()), ("asked", asked)]));

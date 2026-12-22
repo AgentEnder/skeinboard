@@ -2858,8 +2858,68 @@ fn the_inbox_shows_each_task_as_a_thread_with_what_waits_on_you_first(cx: &mut T
     cx.simulate_keystrokes("r");
     cx.simulate_input("try master first");
     view.read_with(cx, |v, _| assert!(v.inbox_typing && v.inbox_say.text() == "try master first"));
+
+    // With no agent to take it, a message comes back to the box, above what was typed since.
+    press(cx, "cmd-enter");
+    view.read_with(cx, |v, _| assert!(v.inbox_sent.is_empty() && !v.failed.is_empty()));
+    view.read_with(cx, |v, _| assert_eq!(v.inbox_say.text(), "try master first"));
+    // One that fails after you moved on waits for you in its own thread.
+    let entry = skbd_ops::thread::Entry { at: None, from: skbd_ops::thread::From::You, text: "and rebase".into() };
+    view.update(cx, |v, _| {
+        v.inbox_say = Default::default();
+        v.unsend(&quiet, &entry);
+        assert!(v.inbox_say.is_empty(), "another thread is open");
+    });
+    view.update(cx, |v, cx| v.open_thread(&quiet, cx));
+    view.read_with(cx, |v, _| assert_eq!(v.inbox_say.text(), "and rebase"));
+
     cx.simulate_keystrokes("escape escape");
     view.read_with(cx, |v, _| assert!(!v.inbox));
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_long_message_reaches_the_agent_whole(cx: &mut TestAppContext) {
+    let store = Fixture::new("long-message");
+    let (herdr, calls) = (store.dir.join("fake-herdr"), store.dir.join("herdr.log"));
+    let agents =
+        r#"{"result":{"agents":[{"name":"t-o-r-1","pane_id":"w1:p1","tab_id":"w1:t1","agent_status":"idle"}]}}"#;
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$1 $2\" in 'agent list') echo '{agents}' ;; *) echo '{{\"result\":{{}}}}' ;; esac\n",
+        calls.display()
+    );
+    std::fs::write(&herdr, script).unwrap();
+    std::fs::set_permissions(&herdr, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    // Sending is let through, and the only herdr it can reach is the one above.
+    // SAFETY: the fixture's lock means no other test is reading the environment.
+    unsafe {
+        std::env::set_var("SKBD_HERDR_BIN", &herdr);
+        std::env::remove_var("SKBD_NO_SPAWN");
+    }
+    let record = store.dir.join("tasks").join("t-o-r-1.md");
+    let block = "\nagents:\n- mux:\n    driver: herdr\n    tabId: w1:t1\n    paneId: w1:p1\n    agent: t-o-r-1\n    action: work\nrefs:\n";
+    let text = std::fs::read_to_string(&record).unwrap();
+    std::fs::write(&record, text.replacen("\nrefs:\n", block, 1)).unwrap();
+
+    let (view, cx) = open(cx);
+    let long = format!("start {}end", "word ".repeat(2000));
+    cx.simulate_keystrokes("i");
+    view.update(cx, |v, cx| {
+        v.open_thread("t-o-r-1", cx);
+        v.inbox_typing = true;
+        v.inbox_say.set(&long);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    press(cx, "cmd-enter");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let failed: Vec<&String> = v.failed.values().map(|failure| &failure.text).collect();
+        assert!(failed.is_empty(), "{failed:?}");
+    });
+    let sent = std::fs::read_to_string(&calls).unwrap_or_default();
+    assert!(sent.contains(&format!("pane run w1:p1 {long}")), "herdr was called with: {:.300}", sent);
+    view.read_with(cx, |v, _| assert!(v.inbox_say.is_empty()));
 }
 
 #[gpui::test]

@@ -178,6 +178,12 @@ fn from_the_board(text: &str) -> bool {
     brief || text.starts_with("Message from ") || text.starts_with("# Message from ")
 }
 
+/// Whether `kept` is what is held here of a message that read `text`.
+pub fn is_of(kept: &str, text: &str) -> bool {
+    let cut = kept.strip_suffix('\u{2026}').filter(|start| start.chars().count() == MOST);
+    cut.map_or(kept.trim() == text.trim(), |start| text.trim().starts_with(start))
+}
+
 fn kept(said: Said) -> Option<Said> {
     let text = said.text.trim();
     if text.is_empty() || (!said.agent && from_the_board(text)) {
@@ -269,6 +275,9 @@ mod tests {
         assert_eq!(said(""), None);
         let long = said(&"é".repeat(MOST + 5)).unwrap();
         assert_eq!(long.chars().count(), MOST + 1);
+        // What is left of a long paste is still known as that paste.
+        assert!(is_of(&long, &"é".repeat(MOST + 5)) && !is_of(&long, "é"));
+        assert!(is_of("push it", " push it ") && !is_of("push\u{2026}", "push it"));
     }
 
     #[test]

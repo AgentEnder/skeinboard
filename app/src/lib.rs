@@ -126,6 +126,8 @@ struct BoardView {
     inbox_rows_scroll: gpui::ScrollHandle,
     /// What you sent from the inbox that no session has recorded yet, by task.
     inbox_sent: Vec<(String, skbd_ops::thread::Entry)>,
+    /// Messages that could not be sent, by task, until their thread's box takes them back.
+    inbox_unsent: HashMap<String, String>,
     /// What each task's agent is doing, read from its session while the inbox shows.
     agents_doing: HashMap<String, Vec<(usize, skbd_ops::said::Doing)>>,
     /// The agent the inbox's message box is aimed at, by task and place in its list. The lead without one.
@@ -390,6 +392,7 @@ impl BoardView {
             inbox_events: Vec::new(),
             inbox_rows_scroll: gpui::ScrollHandle::new(),
             inbox_sent: Vec::new(),
+            inbox_unsent: HashMap::new(),
             agents_doing: HashMap::new(),
             inbox_to: None,
             doing_watched: false,
