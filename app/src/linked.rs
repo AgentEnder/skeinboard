@@ -428,7 +428,7 @@ mod tests {
         assert_eq!(d.text, format!("{ask}\n**o/a**\n- #1\n- #2\nthanks!"));
         d.set_pr(&a1, false, &[], &all[1..2], 2);
         d.set_pr(&a1, true, &[], &all[..2], 1);
-        assert_eq!(d.text, format!("Could I get some eyes on these PRs?\n**o/a**\n- #2\n- #1\nthanks!"));
+        assert_eq!(d.text, format!("{ask}\n**o/a**\n- #2\n- #1\nthanks!"));
         d.set_pr(&b1, true, &[], &all, 2);
         assert_eq!(d.text, format!("{ask}\n**o/a**\n- #2\n- #1\nthanks!\n**o/b**\n- #5"));
         assert_eq!(d.links.iter().map(|(link, _)| &d.text[link.clone()]).collect::<Vec<_>>(), ["#2", "#1", "#5"]);

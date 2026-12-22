@@ -965,6 +965,62 @@ fn your_own_pr_can_be_reviewed_from_its_details(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_new_tasks_repos_are_found_by_typing(cx: &mut TestAppContext) {
+    let _store = Fixture::new("new-task-repos");
+    let (view, cx) = open(cx);
+    view.update(cx, |v, cx| {
+        v.board.repos = vec!["o/web".into(), "o/r".into(), "o/api".into()];
+        cx.notify();
+    });
+    click(cx, "btn-new-task");
+    let picked = |v: &BoardView| v.creating.as_ref().map(|new| new.repos.picked.clone()).unwrap_or_default();
+    let on_repos = |v: &BoardView| v.creating.as_ref().is_some_and(|new| new.on_repos);
+
+    // What is typed first is the task. Tab moves to the repos, where typing finds one and enter picks it.
+    cx.simulate_input("Tidy");
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(on_repos(v) && v.new_task_matches().len() == 3, "every repo is on offer"));
+    cx.simulate_input("ap");
+    cx.run_until_parked();
+    bounds(cx, "new-task-repo-match-o/api");
+    view.read_with(cx, |v, _| {
+        let found: Vec<String> = v.new_task_matches().into_iter().map(|row| row.key).collect();
+        assert_eq!(found, ["o/api"], "only what matches is offered");
+        assert_eq!(v.creating.as_ref().unwrap().draft.text(), "Tidy", "and the task's text is left alone");
+    });
+    cx.simulate_keystrokes("enter");
+    view.read_with(cx, |v, _| assert_eq!(picked(v), ["o/api"]));
+
+    // A click on a match picks it, a click on a pick takes it back, and so does backspace in the empty box.
+    click(cx, "new-task-repo-match-o/web");
+    view.read_with(cx, |v, _| assert_eq!(picked(v), ["o/api", "o/web"]));
+    click(cx, "new-task-repo-picked-o/api");
+    view.read_with(cx, |v, _| assert_eq!(picked(v), ["o/web"]));
+    cx.simulate_keystrokes("backspace");
+    view.read_with(cx, |v, _| assert!(picked(v).is_empty()));
+
+    // A repo with no checkout known is taken when it is typed in full.
+    cx.simulate_input("x/y");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter backspace");
+    view.read_with(cx, |v, _| assert!(picked(v).is_empty() && on_repos(v)));
+
+    // Tab goes back to the task's text, and a click on the repos returns to them.
+    cx.simulate_keystrokes("tab");
+    cx.simulate_input(" up");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let new = v.creating.as_ref().unwrap();
+        assert_eq!((new.draft.text(), new.on_repos, new.repos.text.as_str()), ("Tidy up", false, ""));
+    });
+    click(cx, "new-task-repos");
+    view.read_with(cx, |v, _| assert!(on_repos(v)));
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |v, _| assert!(v.creating.is_none()));
+}
+
+#[gpui::test]
 fn a_new_task_is_started_from_what_is_typed(cx: &mut TestAppContext) {
     let _store = Fixture::new("new-task");
     let (view, cx) = open(cx);

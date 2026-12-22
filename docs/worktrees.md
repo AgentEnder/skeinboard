@@ -40,7 +40,7 @@ Press **+ new task** in the header. `n`, `cmd-n` and **Board > New Task…** ope
 ![The new task dialog, with two of three repos picked](../docs-site/public/pictures/new-task.jpg)
 
 1. Type what the agent should do. It can run to several lines. The first line becomes the task's title, and all of it goes to the agent.
-2. Pick the repos the agent needs a worktree in. The repo in `github.defaultRepo` starts picked. With no repo picked, the agent gets no worktree and starts in your home folder.
+2. Press `tab` and type to find the repos the agent needs a worktree in. A repo with no checkout on this machine is taken when you type `owner/repo` in full. The repo in `github.defaultRepo` starts picked. With no repo picked, the agent gets no worktree and starts in your home folder.
 3. Press `cmd-enter`, or **start**. `esc` cancels.
 
 A repo is offered when it has a checkout on this machine and is your default repo, is named in `checkouts` or has work on the board.

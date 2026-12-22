@@ -1,6 +1,7 @@
 //! Starting a task that has no issue, ticket or PR behind it: say what to do,
 //! pick the repos it needs a worktree in, and `skbd launch` makes the task,
-//! the worktrees and the agent.
+//! the worktrees and the agent. The repos are found by typing, and tab moves
+//! between the two boxes.
 
 use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
 use skbd_ops::agents::{self, Launch, Launched};
@@ -9,13 +10,16 @@ use crate::card::MONO;
 use crate::field::Field;
 use crate::field::{self, Typed};
 use crate::theme::{BLACK, CLEAR, mix};
+use crate::workin::{Finder, FinderBox, Found, Stroke};
 use crate::{BoardView, cli};
 
 /// The open new-task dialog.
 pub struct NewTask {
     pub draft: Field,
     /// The repos picked for a worktree, in the order they were picked.
-    pub repos: Vec<String>,
+    pub repos: Finder,
+    /// The repos have the keyboard, and not what is written.
+    pub on_repos: bool,
     /// The task is being made. Fetching each repo takes a few seconds.
     pub busy: bool,
     /// Why the last try was refused.
@@ -26,33 +30,85 @@ impl BoardView {
     pub fn open_new_task(&mut self, cx: &mut Context<Self>) {
         // The repo a bare number means is where most new work goes.
         let usual = self.board.default_repo.clone().filter(|repo| self.board.repos.contains(repo));
-        self.creating =
-            Some(NewTask { draft: Field::default(), repos: usual.into_iter().collect(), busy: false, error: None });
+        let repos = Finder { picked: usual.into_iter().collect(), ..Finder::default() };
+        self.creating = Some(NewTask { draft: Field::default(), repos, on_repos: false, busy: false, error: None });
         self.audio.play("press");
         cx.notify();
     }
 
+    /// The repos on offer for what is typed.
+    pub fn new_task_matches(&self) -> Vec<Found> {
+        self.creating.as_ref().map(|new| new.repos.repos(&self.board.repos)).unwrap_or_default()
+    }
+
     pub fn new_task_key(&mut self, event: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
+        let found = self.new_task_matches();
         let Some(new) = self.creating.as_mut() else { return };
         if new.busy {
             return;
         }
-        match field::key(event) {
-            Typed::Cancel => self.creating = None,
-            Typed::Submit => return self.start_new_task(cx),
-            Typed::Edited => new.error = None,
+        if !new.on_repos {
+            match field::key(event) {
+                _ if event.keystroke.key == "tab" => new.on_repos = true,
+                Typed::Cancel => self.creating = None,
+                Typed::Submit => return self.start_new_task(cx),
+                Typed::Edited => new.error = None,
+            }
+            return cx.notify();
+        }
+        if event.keystroke.key == "tab" && event.keystroke.modifiers.shift {
+            new.on_repos = false;
+            return cx.notify();
+        }
+        match new.repos.key(event, &found, cx) {
+            Stroke::Cancel => self.creating = None,
+            Stroke::Start => return self.start_new_task(cx),
+            Stroke::Pick(repo) => return self.pick_repo(&repo, cx),
+            Stroke::Drop(repo) => return self.drop_repo(&repo, cx),
+            Stroke::Next => new.on_repos = false,
+            Stroke::Edited => {
+                let found = self.new_task_matches().len();
+                if let Some(new) = self.creating.as_mut() {
+                    new.repos.typed(found);
+                }
+            }
+            Stroke::Other => {}
         }
         cx.notify();
     }
 
+    /// Pick the repo a row names, and go back to an empty box.
     fn pick_repo(&mut self, repo: &str, cx: &mut Context<Self>) {
         let Some(new) = self.creating.as_mut().filter(|new| !new.busy) else { return };
-        match new.repos.iter().position(|picked| picked == repo) {
-            Some(at) => drop(new.repos.remove(at)),
-            None => new.repos.push(repo.to_string()),
+        if !new.repos.picked.iter().any(|picked| picked.eq_ignore_ascii_case(repo)) {
+            new.repos.picked.push(repo.to_string());
         }
+        new.repos.text.clear();
+        new.repos.at = None;
+        new.on_repos = true;
         self.audio.play("press");
         cx.notify();
+    }
+
+    fn drop_repo(&mut self, repo: &str, cx: &mut Context<Self>) {
+        let Some(new) = self.creating.as_mut().filter(|new| !new.busy) else { return };
+        new.repos.picked.retain(|picked| picked != repo);
+        self.audio.play("press");
+        cx.notify();
+    }
+
+    /// A press that gives one of the dialog's two boxes the keyboard.
+    fn new_task_focus(
+        &self,
+        on_repos: bool,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static {
+        cx.listener(move |view, _: &gpui::MouseDownEvent, _, cx| {
+            if let Some(new) = view.creating.as_mut().filter(|new| !new.busy) {
+                new.on_repos = on_repos;
+            }
+            cx.notify();
+        })
     }
 
     pub fn start_new_task(&mut self, cx: &mut Context<Self>) {
@@ -64,7 +120,7 @@ impl BoardView {
         }
         new.busy = true;
         new.error = None;
-        let launch = Launch { say: text, repos: new.repos.clone(), ..Launch::default() };
+        let launch = Launch { say: text, repos: new.repos.picked.clone(), ..Launch::default() };
         cx.notify();
         cx.spawn(async move |this, cx| {
             let outcome =
@@ -119,16 +175,22 @@ impl BoardView {
         let new = self.creating.as_ref()?;
         let p = self.palette;
         let lines = new.draft.lines("new-task");
-        let repos = self.board.repos.iter().map(|repo| {
-            let picked = repo.clone();
-            self.repo_chip(format!("new-task-repo-{repo}"), repo, new.repos.contains(repo)).on_click(cx.listener(
-                move |view, _, _, cx| {
-                    cx.stop_propagation();
-                    view.pick_repo(&picked, cx);
-                },
-            ))
-        });
-        let note = match (new.busy, new.repos.len(), self.can_spawn) {
+        let found = self.new_task_matches();
+        let nothing = (new.on_repos && found.is_empty() && !new.repos.text.trim().is_empty())
+            .then_some("no match; type owner/repo in full");
+        let look = FinderBox {
+            finder: &new.repos,
+            label: "repos",
+            name: "new-task-repos",
+            prefix: "new-task-repo",
+            active: new.on_repos,
+            fixed: None,
+            nothing,
+            pick: Self::pick_repo,
+            drop: Self::drop_repo,
+        };
+        let repos = self.finder_box(&look, str::to_string, &found, self.new_task_focus(true, cx), cx);
+        let note = match (new.busy, new.repos.picked.len(), self.can_spawn) {
             (true, _, _) => Some("creating\u{2026}"),
             (_, _, false) => Some("agents are off"),
             (_, 0, true) => Some("starts in your home folder"),
@@ -167,7 +229,7 @@ impl BoardView {
                         .max_h(px(380.))
                         .rounded(px(7.))
                         .border_1()
-                        .border_color(p.accent)
+                        .border_color(if new.on_repos { p.line } else { p.accent })
                         .bg(gpui::Rgba { a: 0.35, ..BLACK })
                         .font_family(MONO)
                         .text_size(px(12.))
@@ -175,16 +237,10 @@ impl BoardView {
                         .flex_col()
                         .gap(px(3.))
                         .overflow_y_scroll()
+                        .on_mouse_down(gpui::MouseButton::Left, self.new_task_focus(false, cx))
                         .children(lines),
                 )
-                .children((!self.board.repos.is_empty()).then(|| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .child(div().text_size(px(11.)).text_color(p.ink_faint).child("repos"))
-                        .child(div().flex().flex_wrap().gap(px(6.)).children(repos))
-                }))
+                .child(repos)
                 .children(note.map(|note| div().text_size(px(12.)).text_color(p.ink_faint).child(note)))
                 .children(
                     new.error.as_ref().map(|error| {

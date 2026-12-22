@@ -35,6 +35,20 @@ pub struct Finder {
     pub at: Option<usize>,
 }
 
+/// What a key pressed in a finder asks for.
+pub enum Stroke {
+    Cancel,
+    Start,
+    Pick(String),
+    /// Take this pick back.
+    Drop(String),
+    /// Move on to the next box.
+    Next,
+    /// What is typed changed.
+    Edited,
+    Other,
+}
+
 /// A match on offer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -44,6 +58,24 @@ pub struct Found {
     pub name: String,
     /// The title of a task.
     pub title: String,
+}
+
+/// How a finder's box is drawn, and what its presses do.
+pub struct FinderBox<'a> {
+    pub finder: &'a Finder,
+    pub label: &'static str,
+    /// What a test finds the box by.
+    pub name: &'static str,
+    /// What the picks and the matches are named with.
+    pub prefix: &'static str,
+    /// The box has the keyboard.
+    pub active: bool,
+    /// A pick that cannot be taken back.
+    pub fixed: Option<&'a str>,
+    /// What to say under the box when it offers nothing.
+    pub nothing: Option<&'static str>,
+    pub pick: fn(&mut BoardView, &str, &mut Context<BoardView>),
+    pub drop: fn(&mut BoardView, &str, &mut Context<BoardView>),
 }
 
 /// The open "work it" dialog.
@@ -133,8 +165,58 @@ impl Finder {
     }
 
     /// Put the highlight on the first match of what was just typed.
-    fn typed(&mut self, found: usize) {
+    pub fn typed(&mut self, found: usize) {
         self.at = (found > 0 && !self.text.trim().is_empty()).then_some(0);
+    }
+
+    /// Take a key. `found` is what the box offers now.
+    pub fn key(&mut self, event: &gpui::KeyDownEvent, found: &[Found], cx: &gpui::App) -> Stroke {
+        let stroke = &event.keystroke;
+        let mods = stroke.modifiers;
+        let last = found.len().checked_sub(1);
+        match stroke.key.as_str() {
+            "escape" => return Stroke::Cancel,
+            "enter" if crate::keys::held(&mods) => return Stroke::Start,
+            "enter" | "tab" => {
+                return match self.at.and_then(|at| found.get(at)) {
+                    Some(row) => Stroke::Pick(row.key.clone()),
+                    None if stroke.key == "enter" && self.text.trim().is_empty() => Stroke::Start,
+                    // Tab with no match to take moves on to the next box.
+                    None if stroke.key == "tab" => Stroke::Next,
+                    None => Stroke::Other,
+                };
+            }
+            "down" => self.at = last.map(|last| self.at.map_or(0, |at| (at + 1).min(last))),
+            "up" => self.at = self.at.and_then(|at| at.checked_sub(1)),
+            "n" if mods.control => self.at = last.map(|last| self.at.map_or(0, |at| (at + 1).min(last))),
+            "p" if mods.control => self.at = self.at.and_then(|at| at.checked_sub(1)),
+            // With nothing typed, backspace takes the last pick back.
+            "backspace" if self.text.is_empty() => {
+                return self.picked.last().cloned().map_or(Stroke::Other, Stroke::Drop);
+            }
+            "backspace" => {
+                if crate::keys::held(&mods) || mods.alt {
+                    self.text.clear();
+                } else {
+                    self.text.pop();
+                }
+                return Stroke::Edited;
+            }
+            "v" if crate::keys::held(&mods) => {
+                if let Some(pasted) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                    self.text = pasted.trim().to_string();
+                    return Stroke::Edited;
+                }
+            }
+            _ if crate::keys::types(&mods) => {
+                if let Some(key_char) = &stroke.key_char {
+                    self.text.push_str(key_char);
+                    return Stroke::Edited;
+                }
+            }
+            _ => {}
+        }
+        Stroke::Other
     }
 }
 
@@ -246,55 +328,20 @@ impl BoardView {
             }
             return cx.notify();
         };
-        let last = found.len().checked_sub(1);
-        let mut edited = false;
-        match stroke.key.as_str() {
-            "escape" => self.working_in = None,
-            "enter" if crate::keys::held(&mods) => return self.start_work_in(cx),
-            "enter" | "tab" => match finder.at.and_then(|at| found.get(at)) {
-                Some(row) => return self.pick_work_in(&row.key, cx),
-                None if stroke.key == "enter" && finder.text.trim().is_empty() => return self.start_work_in(cx),
-                // Tab with no match to take moves on to the next box.
-                None if stroke.key == "tab" => ask.on = next,
-                None => {}
-            },
-            "down" => finder.at = last.map(|last| finder.at.map_or(0, |at| (at + 1).min(last))),
-            "up" => finder.at = finder.at.and_then(|at| at.checked_sub(1)),
-            "n" if mods.control => finder.at = last.map(|last| finder.at.map_or(0, |at| (at + 1).min(last))),
-            "p" if mods.control => finder.at = finder.at.and_then(|at| at.checked_sub(1)),
-            // With nothing typed, backspace takes the last pick back.
-            "backspace" if finder.text.is_empty() => {
-                if let Some(key) = finder.picked.last().cloned() {
-                    return self.drop_work_in(&key, cx);
+        let asked = finder.key(event, &found, cx);
+        match asked {
+            Stroke::Cancel => self.working_in = None,
+            Stroke::Start => return self.start_work_in(cx),
+            Stroke::Pick(key) => return self.pick_work_in(&key, cx),
+            Stroke::Drop(key) => return self.drop_work_in(&key, cx),
+            Stroke::Next => ask.on = next,
+            Stroke::Edited => {
+                let found = self.work_in_matches().len();
+                if let Some(finder) = self.working_in.as_mut().and_then(WorkIn::finder) {
+                    finder.typed(found);
                 }
             }
-            "backspace" => {
-                if crate::keys::held(&mods) || mods.alt {
-                    finder.text.clear();
-                } else {
-                    finder.text.pop();
-                }
-                edited = true;
-            }
-            "v" if crate::keys::held(&mods) => {
-                if let Some(pasted) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                    finder.text = pasted.trim().to_string();
-                    edited = true;
-                }
-            }
-            _ if crate::keys::types(&mods) => {
-                if let Some(key_char) = &stroke.key_char {
-                    finder.text.push_str(key_char);
-                    edited = true;
-                }
-            }
-            _ => {}
-        }
-        if edited {
-            let found = self.work_in_matches().len();
-            if let Some(finder) = self.working_in.as_mut().and_then(WorkIn::finder) {
-                finder.typed(found);
-            }
+            Stroke::Other => {}
         }
         cx.notify();
     }
@@ -320,35 +367,65 @@ impl BoardView {
         })
     }
 
-    /// A box that is typed into to pick repos or tasks, with its matches under it while it has the keyboard.
+    /// One of the dialog's two boxes that are typed into to pick repos or tasks.
     fn work_in_finder(&self, ask: &WorkIn, on: On, found: &[Found], cx: &mut Context<Self>) -> gpui::Div {
-        let p = self.palette;
         let (finder, label, name) = match on {
-            On::Related => (&ask.related, "related tasks", "related"),
-            _ => (&ask.repos, "repos", "input"),
+            On::Related => (&ask.related, "related tasks", "work-in-related"),
+            _ => (&ask.repos, "repos", "work-in-input"),
         };
         let active = ask.on == on;
-        let focus = self.work_in_focus(on, cx);
+        let nothing = match on {
+            _ if !active || !found.is_empty() => None,
+            On::Related if finder.text.trim().is_empty() => Some("no other task is waiting to start"),
+            On::Related => Some("no match"),
+            _ if finder.text.trim().is_empty() => None,
+            _ => Some("no match; type owner/repo in full"),
+        };
+        let look = FinderBox {
+            finder,
+            label,
+            name,
+            prefix: "work-in",
+            active,
+            fixed: ask.own.as_deref().filter(|_| on == On::Repos),
+            nothing,
+            pick: Self::pick_work_in,
+            drop: Self::drop_work_in,
+        };
+        let shown = |key: &str| match on {
+            On::Related => self.shown_task(key).map_or_else(|| key.to_string(), name_of),
+            _ => key.to_string(),
+        };
+        self.finder_box(&look, shown, found, self.work_in_focus(on, cx), cx)
+    }
+
+    /// A box that is typed into to pick from a list, with its matches under it while it has the keyboard.
+    pub fn finder_box(
+        &self,
+        look: &FinderBox,
+        shown: impl Fn(&str) -> String,
+        found: &[Found],
+        focus: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let p = self.palette;
+        let (finder, active, prefix, name) = (look.finder, look.active, look.prefix, look.name);
+        let (pick, drop) = (look.pick, look.drop);
         let faint = |text: String| div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(text));
         let picked = finder.picked.iter().map(|key| {
-            let own = on == On::Repos && ask.own.as_ref() == Some(key);
-            let shown = match on {
-                On::Related => self.shown_task(key).map_or_else(|| key.clone(), name_of),
-                _ => key.clone(),
-            };
             let taken = key.clone();
-            let label = if own { shown } else { format!("{shown}  \u{00d7}") };
-            self.repo_chip(format!("work-in-picked-{key}"), &label, true).on_click(cx.listener(
+            let label = if look.fixed == Some(key) { shown(key) } else { format!("{}  \u{00d7}", shown(key)) };
+            self.repo_chip(format!("{prefix}-picked-{key}"), &label, true).on_click(cx.listener(
                 move |view, _, _, cx| {
                     cx.stop_propagation();
-                    view.drop_work_in(&taken, cx);
+                    drop(view, &taken, cx);
                 },
             ))
         });
         let (first, end) = if active { finder.window(found.len()) } else { (0, 0) };
         let rows = found.iter().enumerate().take(end).skip(first).map(|(at, row)| {
             let lit = finder.at == Some(at);
-            let (id, taken) = (format!("work-in-match-{}", row.key), row.key.clone());
+            let (id, taken) = (format!("{prefix}-match-{}", row.key), row.key.clone());
             div()
                 .id(SharedString::from(id.clone()))
                 .debug_selector(move || id)
@@ -364,27 +441,20 @@ impl BoardView {
                 .hover(move |row| row.text_color(p.ink))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     cx.stop_propagation();
-                    view.pick_work_in(&taken, cx);
+                    pick(view, &taken, cx);
                 }))
                 .child(div().flex_none().font_family(MONO).child(SharedString::from(row.name.clone())))
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(row.title.clone())))
         });
         let more = found.len().saturating_sub(end);
-        let nothing = match on {
-            _ if !active || !found.is_empty() => None,
-            On::Related if finder.text.trim().is_empty() => Some("no other task is waiting to start"),
-            On::Related => Some("no match"),
-            _ if finder.text.trim().is_empty() => None,
-            _ => Some("no match; type owner/repo in full"),
-        };
         div()
             .flex()
             .flex_col()
             .gap(px(10.))
-            .child(faint(label.to_string()))
+            .child(faint(look.label.to_string()))
             .child(
                 div()
-                    .debug_selector(move || format!("work-in-{name}"))
+                    .debug_selector(move || name.to_string())
                     .flex()
                     .flex_wrap()
                     .items_center()
@@ -421,7 +491,7 @@ impl BoardView {
                     .min_h(px(26.))
                     .children(rows)
                     .children((more > 0).then(|| faint(format!("{more} more")).px(px(10.))))
-                    .children(nothing.map(|text| faint(text.to_string()).px(px(10.))))
+                    .children(look.nothing.map(|text| faint(text.to_string()).px(px(10.))))
             }))
     }
 

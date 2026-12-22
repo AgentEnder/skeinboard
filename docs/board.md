@@ -385,7 +385,7 @@ An action that fails shows in a bar above the footer until you dismiss it.
 Press `n` or **+ new task** to start a task with no issue or PR behind it.
 
 1. Type what the agent should do. The first line becomes the task's title.
-2. Pick the repos the agent needs. Your default repo starts picked. With none picked, the agent starts in your home folder.
+2. Press `tab` to move to the repos, and type to find the ones the agent needs. `enter` picks the highlighted match, and `backspace` in the empty box takes the last pick back. Your default repo starts picked. With none picked, the agent starts in your home folder.
 3. Press `cmd-enter` to start, or `esc` to cancel.
 
 [Worktrees](./worktrees.md#start-a-task-with-no-issue-behind-it) covers the branch and the worktrees it makes.

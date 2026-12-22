@@ -268,8 +268,8 @@ impl BoardView {
         if self.choosing.is_some() {
             return None;
         }
-        if self.creating.is_some() {
-            return Some(Holder::NewTask);
+        if let Some(new) = &self.creating {
+            return (!new.on_repos).then_some(Holder::NewTask);
         }
         if let Some(ask) = &self.working_in {
             return (ask.on == crate::workin::On::Say).then_some(Holder::WorkIn);
@@ -386,7 +386,7 @@ impl BoardView {
     pub fn form_takes_tab(&self) -> bool {
         match self.holder() {
             Some(Holder::Launch) => self.adding.is_some(),
-            Some(Holder::WorkIn) => true,
+            Some(Holder::WorkIn | Holder::NewTask) => true,
             _ => false,
         }
     }
