@@ -23,6 +23,11 @@ depends = ["build"]
 run = "app/link"
 run_windows = "echo Add app/target/Skeinboard to your PATH to run skbd from anywhere."
 
+[tasks.package]
+description = "Build the board and pack it into dist, as a release does"
+run = "release/package"
+run_windows = "bash release/package"
+
 [tasks.linux-deps]
 description = "Install the libraries the board is built against, on Debian and Ubuntu"
 run = """

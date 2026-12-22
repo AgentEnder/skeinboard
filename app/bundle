@@ -5,6 +5,8 @@
 set -eu
 cd "$(dirname "$0")"
 
+# The oldest macOS the programs run on, which Info.plist names too.
+export MACOSX_DEPLOYMENT_TARGET=12.0
 cargo build --release -p skeinboard -p skbd-cli
 release="${CARGO_TARGET_DIR:-target}/release"
 
@@ -49,7 +51,8 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/icon.icns"
 
-cat > "$app/Contents/Info.plist" <<'PLIST'
+version=$("$release/skbd" --version | cut -d " " -f 2)
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -60,9 +63,9 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>skeinboard</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>1</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

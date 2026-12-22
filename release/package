@@ -1,0 +1,29 @@
+#!/bin/sh
+# Build the app and pack it for this system, as dist/skeinboard-<target>.tar.gz, or .zip on Windows.
+set -eu
+cd "$(dirname "$0")/.."
+target=$(rustc -vV | sed -n 's/^host: //p')
+name="skeinboard-$target"
+
+case "$target" in
+  *windows*) powershell -ExecutionPolicy Bypass -File app/bundle.ps1 ;;
+  *) app/bundle ;;
+esac
+case "$target" in
+  *darwin) app=Skeinboard.app ;;
+  *) app=Skeinboard ;;
+esac
+
+stage="app/target/release-stage"
+rm -rf "$stage"
+mkdir -p "$stage/licenses" dist
+cp -R "app/target/$app" "$stage/"
+cp LICENSE "$stage/licenses/Skeinboard.txt"
+cp app/fonts/*-OFL.txt "$stage/licenses/"
+
+case "$target" in
+  *windows*) (cd "$stage" && 7z a -tzip -bso0 "../../../dist/$name.zip" .) ;;
+  *) tar -C "$stage" -czf "dist/$name.tar.gz" "$app" licenses ;;
+esac
+rm -rf "$stage"
+ls -l dist/"$name".*

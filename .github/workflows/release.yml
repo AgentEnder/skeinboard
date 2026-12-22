@@ -1,0 +1,107 @@
+name: Release
+
+# A `v*` tag builds the board for each system and publishes it. Started by hand, it builds and
+# installs everything and publishes nothing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+          # The oldest Ubuntu there is a runner for, because a build needs the glibc it was made on or a newer one.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag names the version being built
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::the tag is $GITHUB_REF_NAME and Cargo.toml says $version"; exit 1; }
+
+      - name: Setup mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: rust
+          cache: false
+
+      - if: runner.os == 'Linux'
+        run: mise run linux-deps
+
+      - run: mise run package
+
+      # The installer runs on what was just built, as it will on what is published.
+      - name: Install it
+        run: |
+          cp release/install.* dist/
+          (cd dist && sha256sum -t skeinboard-* > SHA256SUMS || shasum -a 256 skeinboard-* > SHA256SUMS)
+          if [ "$RUNNER_OS" = Windows ]; then
+            export SKBD_RELEASE_URL="file:///$(cygpath -m "$PWD")/dist"
+            powershell -ExecutionPolicy Bypass -Command "Get-Content -Raw dist/install.ps1 | iex; skbd --version; if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Skeinboard.lnk'))) { exit 1 }"
+          else
+            SKBD_RELEASE_URL="file://$PWD/dist" sh dist/install.sh
+            ~/.local/bin/skbd --version
+            ~/.local/bin/skbd themes
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/skeinboard-*
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish the release
+        run: |
+          git fetch --tags --quiet origin
+          git checkout --quiet "$GITHUB_REF_NAME" -- release
+          cp release/install.sh release/install.ps1 dist/
+          (cd dist && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS .)
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Skeinboard $GITHUB_REF_NAME" --generate-notes
+
+      # Homebrew reads the formula from main.
+      - name: Point the Homebrew formula at it
+        run: |
+          release/formula "${GITHUB_REF_NAME#v}" dist > Formula/skbd.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/skbd.rb
+          git commit -m "chore: the Homebrew formula installs $GITHUB_REF_NAME" -- Formula/skbd.rb
+          git pull --rebase --autostash --quiet origin main
+          git push origin HEAD:main

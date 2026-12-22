@@ -1,0 +1,52 @@
+#!/bin/sh
+# Print the Homebrew formula for a release: release/formula <version> <folder of its archives>
+set -eu
+version=$1
+sum() { awk -v name="skeinboard-$1.tar.gz" '$2 == name { print $1 }' "$2/SHA256SUMS" | grep .; }
+arm=$(sum aarch64-apple-darwin "$2")
+intel=$(sum x86_64-apple-darwin "$2")
+from="https://github.com/AgentEnder/skeinboard/releases/download/v$version"
+cat <<RUBY
+# Written by release/formula for each release.
+class Skbd < Formula
+  desc "One board for the issues, tickets and PRs that make up a job"
+  homepage "https://github.com/AgentEnder/skeinboard"
+  version "$version"
+  license "MIT"
+
+  depends_on macos: :monterey
+
+  on_macos do
+    on_arm do
+      url "$from/skeinboard-aarch64-apple-darwin.tar.gz"
+      sha256 "$arm"
+    end
+    on_intel do
+      url "$from/skeinboard-x86_64-apple-darwin.tar.gz"
+      sha256 "$intel"
+    end
+  end
+
+  def install
+    prefix.install "Skeinboard.app", "licenses"
+    bin.install_symlink prefix/"Skeinboard.app/Contents/MacOS/skbd"
+  end
+
+  def caveats
+    <<~EOS
+      Open the board with:
+        skbd ui
+
+      The app is at:
+        #{opt_prefix}/Skeinboard.app
+
+      Teach your agents the board with:
+        npx skills add AgentEnder/skeinboard --skill skeinboard -g
+    EOS
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/skbd --version")
+  end
+end
+RUBY

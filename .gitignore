@@ -11,3 +11,6 @@ tmp/
 
 # Agent worktrees: whole checkouts of this repo inside it.
 .claude/worktrees/
+
+# Release archives.
+/dist/
