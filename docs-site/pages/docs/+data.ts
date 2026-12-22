@@ -4,7 +4,7 @@ import { DOCS_NAV } from '../../docs.nav';
 
 export interface DocsSection {
   section: string;
-  docs: Array<{ slug: string; label: string; title: string }>;
+  docs: Array<{ slug: string; label: string; about: string }>;
 }
 
 export type DocsData = { sections: DocsSection[] };
@@ -19,7 +19,7 @@ export function data(pageContext: PageContextServer): DocsData {
       .map((d) => ({
         slug: d.slug,
         label: d.label,
-        title: docsMap[d.slug].title,
+        about: d.about,
       })),
   }));
 

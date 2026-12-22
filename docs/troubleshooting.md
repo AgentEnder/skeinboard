@@ -100,11 +100,11 @@ A terminal that no longer exists is the usual cause. Orca hands out new terminal
 
 `orca agent launch failed (...)` and `orca terminal create failed (...)` use the same reasons. The driver has already tried `orca repo add` for the checkout before it reports either one.
 
-## A card is stuck `running` after a review
+## A card says `✕ review gave no verdict`
 
-A reviewer in a review loop ended without recording a verdict. The task stays `running`, the card stays in **in motion**, and the loop waits for a verdict that never comes.
+A reviewer in a review loop ended without recording a verdict, so the loop cannot go on. The card moves to **your move**.
 
-Right-click the card and pick **stop review loop**. Then set the status back to `pr-open`. The board sets only `done`, `dismissed` and `triaged`, so this takes a command.
+Right-click the card and pick **review again** to start the loop over. To leave the loop instead, pick **stop review loop**. Then set the status back to `pr-open`. The board sets only `done`, `dismissed` and `triaged`, so this takes a command.
 
 ```bash
 skbd set <id> pr-open

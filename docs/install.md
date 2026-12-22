@@ -39,12 +39,11 @@ The install builds the board and `skbd` with `cargo`, which takes about five min
 | the board, with its themes | `$(brew --prefix skbd)/Skeinboard.app`    |
 | the Claude Code skills     | `$(brew --prefix skbd)/share/skbd/skills` |
 
-Link the skills from there, then go to [First settings](#first-settings).
+Link the skill from there, then go to [First settings](#first-settings).
 
 ```bash
 mkdir -p ~/.claude/skills
-ln -sfn "$(brew --prefix skbd)/share/skbd/skills/skeinboard"           ~/.claude/skills/skeinboard
-ln -sfn "$(brew --prefix skbd)/share/skbd/skills/work-assigned-issues" ~/.claude/skills/work-assigned-issues
+ln -sfn "$(brew --prefix skbd)/share/skbd/skills/skeinboard" ~/.claude/skills/skeinboard
 ```
 
 The formula follows the `main` branch and has no releases yet, so `brew upgrade` does not see new commits. Run `brew reinstall skbd` to build the latest.
@@ -56,7 +55,7 @@ You clone the repo, build the app and link one command onto your `PATH`. The sec
 ### Clone
 
 ```bash
-git clone <repo-url> ~/repos/skeinboard
+git clone https://github.com/AgentEnder/skeinboard.git ~/repos/skeinboard
 cd ~/repos/skeinboard
 ```
 
@@ -86,15 +85,16 @@ skbd help
 skbd scan --help
 ```
 
-### Link the skills
+### Link the skill
 
-The repo ships two Claude Code skills. `skeinboard` teaches an agent how to read and drive the board. `work-assigned-issues` puts agents on a batch of issues.
+The `skeinboard` skill teaches Claude Code how to read and drive the board.
 
 ```bash
 mkdir -p ~/.claude/skills
-ln -sfn "$PWD/skills/skeinboard"           ~/.claude/skills/skeinboard
-ln -sfn "$PWD/skills/work-assigned-issues" ~/.claude/skills/work-assigned-issues
+ln -sfn "$PWD/skills/skeinboard" ~/.claude/skills/skeinboard
 ```
+
+The repo also holds `skills/work-assigned-issues`, which puts agents on a batch of `nrwl/nx` issues. It is written for the maintainers of that repo, so use it as an example for your own.
 
 ## First settings
 

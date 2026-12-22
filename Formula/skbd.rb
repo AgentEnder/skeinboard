@@ -32,10 +32,9 @@ class Skbd < Formula
       The app is at:
         #{opt_prefix}/Skeinboard.app
 
-      Link the Claude Code skills with:
+      Link the Claude Code skill with:
         mkdir -p ~/.claude/skills
         ln -sfn #{opt_pkgshare}/skills/skeinboard ~/.claude/skills/skeinboard
-        ln -sfn #{opt_pkgshare}/skills/work-assigned-issues ~/.claude/skills/work-assigned-issues
 
       The formula follows the main branch. Pick up new commits with:
         brew reinstall skbd

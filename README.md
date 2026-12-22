@@ -1,16 +1,9 @@
 # Skeinboard
 
-One board over the three places a job lives. GitHub has issues and pull requests in one number
-space, Linear has tickets, and a single piece of work routinely spans several of each. Skeinboard
-collapses that into **one task per job** and shows each task as a card in a native macOS app, in
-columns by who the task is waiting on.
+A piece of work often spans a GitHub issue, a Linear ticket and a pull request or two. Skeinboard
+puts them on **one card per job**, in a native macOS app, in columns by who the job is waiting on.
 
-```
-GitHub and Linear  ->  the sweep  ->  <store>/tasks/*.md  ->  the board
- issues, PRs,          groups them     the store, one        one window,
- tickets and           into tasks      file per task         columns by
- their own links                                             who is blocked
-```
+![The board with a day of sample tasks in six columns](docs-site/public/board.jpg)
 
 You work from the board. A card's buttons and menu put an agent (Claude Code or Codex) on the task,
 take you to its terminal, review its pull request and merge it. The `skbd` command opens the board,
@@ -19,17 +12,25 @@ and agents and scripts use it to reach the same tasks.
 ## Install
 
 ```bash
+brew tap AgentEnder/skeinboard https://github.com/AgentEnder/skeinboard
+brew install AgentEnder/skeinboard/skbd
+```
+
+This builds from source, so it needs macOS and Xcode. `docs/install.md` covers signing in to GitHub
+and Linear.
+
+To run it from a checkout:
+
+```bash
 pnpm install
 mise install             # Rust 1.100 with the wasm32 target, and Node; or bring your own
-pnpm nx run app:bundle   # builds the board and skbd; needs Xcode
+pnpm nx run app:bundle   # builds the board and skbd
 
 ln -sfn "$PWD/app/target/Skeinboard.app/Contents/MacOS/skbd" ~/.local/bin/skbd
 ln -sfn "$PWD/skills/skeinboard" ~/.claude/skills/skeinboard
-ln -sfn "$PWD/skills/work-assigned-issues" ~/.claude/skills/work-assigned-issues
 ```
 
-The board is a native macOS app. The `app:bundle` target builds it into `app/target/Skeinboard.app`, and
-`skbd ui` opens it. The bundle holds both programs, `skeinboard` and `skbd`, in `Contents/MacOS/`.
+The `app:bundle` target builds `app/target/Skeinboard.app`, and `skbd` opens it. The bundle holds both programs, `skeinboard` and `skbd`, in `Contents/MacOS/`.
 
 The product is Rust throughout. pnpm and Node run the docs site, the skill's spec and the Nx task
 runner, and nothing else.
@@ -67,24 +68,24 @@ skbd scan                        # one sweep, without the board
 
 ## Layout
 
-| Path | What |
-| --- | --- |
-| `crates/skbd-config` | settings and the log format |
-| `crates/skbd-store` | the task model, the store, correlation and usage |
-| `crates/skbd-daemon-client` | the daemon's protocol and its client |
-| `crates/skbd-agents` | agent adapters and multiplexer drivers |
-| `crates/skbd-worktrees` | worktree planning |
-| `crates/skbd-scan` | the sweep of GitHub and Linear |
-| `crates/skbd-board` | the board view, jobs and themes |
-| `crates/skbd-ops` | what each command does, as typed operations the CLI and the app both call |
-| `crates/skbd-daemon` | the daemon, with its server and terminal host |
-| `crates/skbd-cli` | the `skbd` binary, which turns arguments into `skbd-ops` calls and prints text |
-| `app/` | the board, a native macOS app in Rust, which reads and writes through `skbd-ops` |
-| `themes/` | theme packs, each a manifest, images and sounds (see `themes/README.md`) |
-| `skills/skeinboard/` | the board skill, symlinked into `~/.claude/skills` |
-| `skills/work-assigned-issues/` | the skill that puts agents on issues, symlinked the same way |
-| `docs/` | the guides, one flat markdown file each |
-| `docs-site/` | the site that publishes them, built with Vike |
+| Path                           | What                                                                              |
+| ------------------------------ | --------------------------------------------------------------------------------- |
+| `crates/skbd-config`           | settings and the log format                                                       |
+| `crates/skbd-store`            | the task model, the store, correlation and usage                                  |
+| `crates/skbd-daemon-client`    | the daemon's protocol and its client                                              |
+| `crates/skbd-agents`           | agent adapters and multiplexer drivers                                            |
+| `crates/skbd-worktrees`        | worktree planning                                                                 |
+| `crates/skbd-scan`             | the sweep of GitHub and Linear                                                    |
+| `crates/skbd-board`            | the board view, jobs and themes                                                   |
+| `crates/skbd-ops`              | what each command does, as typed operations the CLI and the app both call         |
+| `crates/skbd-daemon`           | the daemon, with its server and terminal host                                     |
+| `crates/skbd-cli`              | the `skbd` binary, which turns arguments into `skbd-ops` calls and prints text    |
+| `app/`                         | the board, a native macOS app in Rust, which reads and writes through `skbd-ops`  |
+| `themes/`                      | theme packs, each a manifest, images and sounds (see `themes/README.md`)          |
+| `skills/skeinboard/`           | the board skill, symlinked into `~/.claude/skills`                                |
+| `skills/work-assigned-issues/` | an example skill that puts agents on a batch of issues, for `nrwl/nx` maintainers |
+| `docs/`                        | the guides, one flat markdown file each                                           |
+| `docs-site/`                   | the site that publishes them, built with Vike                                     |
 
 ## Workspace
 
@@ -101,10 +102,10 @@ pnpm sfx                             # regenerate the theme sounds
 ```
 
 To look at the board without opening it, draw it off screen. This fills an empty store with a few
-tasks and saves one PNG per screen:
+tasks and saves one PNG per screen. `showcase.png` is the picture at the top of this page.
 
 ```bash
-SKBD_DIR=$(mktemp -d) cargo run -p skeinboard --example pictures --features pictures -- /tmp/board-pictures
+SKBD_THEME=skein SKBD_DIR=$(mktemp -d) cargo run -p skeinboard --example pictures --features pictures -- /tmp/board-pictures
 ```
 
 ## Docs

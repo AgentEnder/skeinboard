@@ -352,7 +352,7 @@ pre,
 
 .btn-primary {
   background: var(--sk-accent);
-  color: #fff;
+  color: var(--sk-bg);
   box-shadow: var(--sk-shadow);
 }
 .btn-primary:hover {
@@ -394,51 +394,6 @@ pre,
 }
 .doc-card:hover::before {
   transform: scaleY(1);
-}
-
-/* ════════════════════════════════════════════════════════════════════
-   MOTION
-   ════════════════════════════════════════════════════════════════════ */
-
-@keyframes sk-rise {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes sk-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.sk-rise {
-  animation: sk-rise 0.55s cubic-bezier(0.2, 0.8, 0.3, 1) both;
-}
-.sk-fade {
-  animation: sk-fade 0.4s ease-out both;
-}
-
-/* Scroll-driven reveal. No JS, no IntersectionObserver: the animation's
-   timeline IS the element's progress through the viewport. Browsers
-   without support get the element in its final state, because the
-   keyframes never run without a timeline to drive them. */
-@supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
-    .reveal {
-      animation: sk-rise 1ms linear both;
-      animation-timeline: view();
-      animation-range: entry 5% cover 22%;
-    }
-  }
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -1086,105 +1041,57 @@ kbd.key {
 }
 
 /* ════════════════════════════════════════════════════════════════════
-   BOARD — the landing page's board in miniature
+   LANDING PAGE
 
-   Five of the app's lanes, each under its own colour. This is the one
-   place the lane colours appear, and each marks who a task is waiting on.
+   The board's own picture, and its lanes under their colours. This is the
+   one place the lane colours appear.
    ════════════════════════════════════════════════════════════════════ */
 
-.board {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 1px;
-  background: var(--sk-hairline);
+.shot {
+  display: block;
+  width: 100%;
+  height: auto;
   border: 1px solid var(--sk-hairline);
   border-radius: var(--radius-sk-lg);
-  overflow: hidden;
-  box-shadow: var(--sk-shadow-lift);
-}
-@media (max-width: 900px) {
-  .board {
-    grid-template-columns: 1fr;
-  }
 }
 
-.lane {
-  background: var(--sk-panel);
-  padding: 0.9rem 0.8rem 1rem;
-  min-width: 0;
+.lanes {
+  margin: 0;
 }
-.lane[data-lane='todo'] {
+.lanes > div {
+  display: grid;
+  grid-template-columns: 9.5rem 1fr;
+  gap: 1rem;
+  padding: 0.6rem 0;
+}
+.lanes > div + div {
+  border-top: 1px solid var(--sk-hairline-strong);
+}
+.lanes dt {
+  font-weight: 600;
+  color: var(--lane);
+}
+.lanes dd {
+  margin: 0;
+  color: var(--sk-text-2);
+}
+.lanes [data-lane='todo'] {
   --lane: var(--sk-todo);
 }
-.lane[data-lane='active'] {
+.lanes [data-lane='community'] {
+  --lane: var(--sk-community);
+}
+.lanes [data-lane='active'] {
   --lane: var(--sk-active);
 }
-.lane[data-lane='mine'] {
+.lanes [data-lane='mine'] {
   --lane: var(--sk-mine);
 }
-.lane[data-lane='review'] {
+.lanes [data-lane='review'] {
   --lane: var(--sk-review);
 }
-.lane[data-lane='ready'] {
+.lanes [data-lane='ready'] {
   --lane: var(--sk-ready);
-}
-
-.lane-head {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-family: var(--font-display);
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--sk-text);
-}
-.lane-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: var(--lane);
-  flex-shrink: 0;
-}
-.lane-count {
-  margin-left: auto;
-  color: var(--sk-text-3);
-  font-weight: 500;
-}
-.lane-waiting {
-  margin: 0.3rem 0 0.8rem;
-  font-size: 0.72rem;
-  color: var(--sk-text-3);
-}
-
-.mini-card {
-  display: grid;
-  gap: 0.2rem;
-  padding: 0.6rem 0.65rem;
-  background: var(--sk-well);
-  border: 1px solid var(--sk-hairline);
-  border-left: 2px solid var(--lane);
-  border-radius: var(--radius-sk-sm);
-}
-.mini-card + .mini-card {
-  margin-top: 0.5rem;
-}
-.mini-card-title {
-  font-size: 0.8rem;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--sk-text);
-}
-.mini-card-refs {
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  color: var(--sk-text-3);
-}
-.mini-card-note {
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  color: var(--lane);
 }
 
 .start-code {
