@@ -37,6 +37,11 @@ describe('rendering', () => {
     expect(html).toContain('<h2 id="lanes">');
   });
 
+  it('refuses a placeholder that would vanish as a tag', async () => {
+    await expect(renderMarkdown('made at <root>/<repo>\n')).rejects.toThrow('"<root>"');
+    expect(await renderMarkdown('made at `<root>`\n')).toContain('&#x3C;root>');
+  });
+
   it('serves a picture from the site, linked to its full size', async () => {
     const html = await renderMarkdown('![A board](../docs-site/public/pictures/board.jpg)\n');
     expect(html).toContain('<a href="/pictures/board.jpg"><img');

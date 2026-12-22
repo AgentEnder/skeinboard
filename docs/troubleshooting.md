@@ -70,9 +70,9 @@ Close the terminals you are done with, or let their agents finish. Once the daem
 skbd term close <term>
 ```
 
-## "orca could not send to <terminal> (...)"
+## Orca could not send to a terminal
 
-The Orca driver could not deliver a job to the agent's terminal. The text in parentheses is the reason, and it is the first of these that Orca gave:
+The message is `orca could not send to <terminal> (...)`. The Orca driver could not deliver a job to the agent's terminal. The text in parentheses is the reason, and it is the first of these that Orca gave:
 
 | The parentheses hold                           | Meaning                                                                                          |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------ |

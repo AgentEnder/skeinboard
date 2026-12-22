@@ -119,6 +119,22 @@ function rehypeDocLinks() {
   };
 }
 
+/** The HTML a guide may hold. Any other tag is a `<placeholder>` missing its backticks. */
+const ALLOWED_HTML = /^<(!--|\/?(br|kbd|details|summary|sup|sub)\b)/;
+
+/** Stop the build on text the browser would swallow as an unknown tag. */
+function remarkNoStrayTags() {
+  return (tree: unknown) => {
+    const visit = (node: { type?: string; value?: string; children?: unknown[] }) => {
+      if (node.type === 'html' && !ALLOWED_HTML.test(node.value ?? '')) {
+        throw new Error(`[docs-site] "${node.value}" is read as an HTML tag. Put it in backticks.`);
+      }
+      node.children?.forEach((child) => visit(child as typeof node));
+    };
+    visit(tree as Parameters<typeof visit>[0]);
+  };
+}
+
 /** Where the guides' pictures are, as the guides link them. The site serves the same folder at its root. */
 const PUBLIC = '../docs-site/public/';
 
@@ -158,6 +174,7 @@ export async function renderMarkdown(md: string): Promise<string> {
   const processor = unified()
     .use(remarkParse)
     .use(remarkGfm)
+    .use(remarkNoStrayTags)
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeRaw)
     .use(rehypeSlug)
