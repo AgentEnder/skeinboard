@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::model::Ref;
+use crate::model::{Front, Ref};
 
 static GH_URL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)github\.com/([\w.-]+)/([\w.-]+)/(issues|pull|discussions)/(\d+)").expect("a valid pattern")
@@ -111,6 +111,40 @@ pub fn anchor_ref(refs: &[Ref]) -> Option<String> {
 /// The id of the task that holds these refs.
 pub fn task_id_of(refs: &[Ref]) -> Option<String> {
     anchor_ref(refs).map(|anchor| format!("t-{}", slug_of_ref(&anchor)))
+}
+
+/// Put the work a person joined on one task back in one piece.
+///
+/// Nothing at a provider links it, so the sweep sorts it apart. Work an open PR
+/// claims stays with that PR, so the rest moves to the PR that has the task's
+/// own refs. Before there is one, it moves to the task's first piece.
+pub fn join_work(mut groups: Vec<Vec<Ref>>, tasks: &[&Front]) -> Vec<Vec<Ref>> {
+    let has = |g: &[Ref], r: &Ref| g.iter().any(|m| same_ref(&m.r#ref, &r.r#ref));
+    let claims = |g: &[Ref]| {
+        g.iter().any(|r| r.is_pr() && !r.beyond && !r.unresolved && CLAIMS.contains(&r.state.as_deref().unwrap_or("")))
+    };
+    for front in tasks.iter().filter(|front| !front.joined.is_empty()) {
+        let mut into: Vec<usize> = (0..groups.len())
+            .filter(|at| claims(&groups[*at]) && front.own_refs().any(|r| has(&groups[*at], r)))
+            .collect();
+        let mut loose: Vec<usize> = (0..groups.len())
+            .filter(|at| !claims(&groups[*at]) && front.refs.iter().any(|r| has(&groups[*at], r)))
+            .collect();
+        if into.is_empty() && !loose.is_empty() {
+            into.push(loose.remove(0));
+        }
+        for at in &loose {
+            for r in std::mem::take(&mut groups[*at]) {
+                for to in &into {
+                    if !has(&groups[*to], &r) {
+                        groups[*to].push(r.clone());
+                    }
+                }
+            }
+        }
+        groups.retain(|g| !g.is_empty());
+    }
+    groups
 }
 
 /// A PR that still speaks for the issues it says it fixes. A closed one does not.

@@ -196,11 +196,11 @@ A new task with no issue or ticket behind it, a worktree in each repo named, and
 ```text
 skbd spawn <id> [--action work|rebase|review|ask|address|fix|start]
     [--agent claude|codex] [--say=<text>] [--repos owner/a,owner/b]
-    [--focus] [--force] [--dry-run]
+    [--with <id>,<id>] [--focus] [--force] [--dry-run]
 skbd spawn <id> --resume [--focus] [--dry-run]
 ```
 
-Put an agent on it, in a tab or session of its own; a live agent of the task is sent the job, and `--force` starts a fresh agent beside it; `--role` `<name>` names that agent and its tab `<id>-<name>`.
+Put an agent on it, in a tab or session of its own; a live agent of the task is sent the job, and `--force` starts a fresh agent beside it; `--role` `<name>` names that agent and its tab `<id>-<name>`; `--with` merges other tasks into it, to be worked in one PR.
 
 Reopen its agent in the session it had; with none on record a fresh agent picks the task up.
 

@@ -1055,6 +1055,74 @@ fn work_on_a_ticket_starts_in_a_worktree_of_each_repo_picked() {
 
 #[cfg(unix)]
 #[test]
+fn work_started_with_related_tasks_merges_them_into_one() {
+    let s = Sandbox::new();
+    checkout_with_a_pr(&s);
+    let repos = s.path("repos").to_string_lossy().into_owned();
+    let log = s.path("herdr-calls.log");
+    let herdr = fake_herdr(&s, &log);
+    let run = |args: &[&str]| s.run(&[("SKBD_REPOS_DIR", &repos), ("SKBD_HERDR_BIN", &herdr)], args);
+    let issue = |repo: &str, n: u32, title: &str| {
+        s.work(&["new", &format!("https://github.com/{repo}/issues/{n}"), "--title", title]);
+    };
+    issue("nrwl/nx", 50, "the lead");
+    issue("nrwl/nx", 20, "a lower number");
+    issue("acme/api", 3, "another repo");
+    s.work(&["new", TICKET, "--title", "a ticket"]);
+    s.work(&["new", "https://github.com/nrwl/nx/pull/60", "--title", "has a pr"]);
+    s.work(&["note", "t-nrwl-nx-20", "seen on windows"]);
+    let id = "t-nrwl-nx-50";
+
+    let refused = |args: &[&str], why: &str| {
+        let out = run(args);
+        assert!(out.code != 0 && out.err.contains(why), "{args:?}: {}", out.err);
+    };
+    refused(&["spawn", id, "--with", id], "is the task itself");
+    refused(&["spawn", id, "--with", "t-nrwl-nx-60"], "nobody has started");
+    refused(&["spawn", id, "--with", "t-nope"], "t-nope");
+    refused(&["spawn", id, "--action", "ask", "--say", "hm", "--with", "t-nrwl-nx-20"], "--with is for starting");
+
+    let with = "t-nrwl-nx-20,t-acme-api-3,t-nxc-4730";
+    let dry = run(&["spawn", id, "--with", with, "--dry-run"]);
+    assert!(dry.out.contains("merging in t-nrwl-nx-20, t-acme-api-3, t-nxc-4730"), "{} {}", dry.out, dry.err);
+    assert_eq!(s.show("t-nrwl-nx-20")["status"], "triaged", "a dry run merges nothing");
+
+    let started = run(&["spawn", id, "--with", with]);
+    assert_eq!(started.code, 0, "{}", started.err);
+    let held = s.show(id)["refs"].as_array().unwrap().len();
+    assert_eq!(held, 4, "the task holds them all");
+    assert_eq!(s.show(id)["title"], "the lead");
+    let gone = s.read(&s.store().join("tasks").join(".done").join("t-nrwl-nx-20.md"));
+    assert!(gone.contains("merged into t-nrwl-nx-50") && gone.contains("seen on windows"), "{gone}");
+    let trees = s.json(&["worktree", "list"]);
+    assert_eq!(trees.as_array().unwrap().len(), 1, "one worktree: {trees}");
+    assert_eq!(
+        (trees[0]["repo"].as_str(), trees[0]["branch"].as_str()),
+        (Some("nrwl/nx"), Some("fix/issue-50")),
+        "in the lead's repo, on the lead's branch"
+    );
+    let brief = s.read(&s.store().join("briefs").join(format!("{id}.md")));
+    for said in [
+        "issue     nrwl/nx#50: the lead",
+        "Work these together",
+        "`Fixes nrwl/nx#50`",
+        "`Fixes nrwl/nx#20`",
+        "`Fixes acme/api#3`",
+        "`NXC-4730`",
+        "seen on windows",
+    ] {
+        assert!(brief.contains(said), "{said} is missing: {brief}");
+    }
+
+    // Splitting one off again gives it a task, and the sweep no longer holds it here.
+    assert_eq!(s.work(&["split", id, "github:nrwl/nx#20"]).code, 0);
+    assert_eq!(s.show("t-nrwl-nx-20")["status"], "triaged");
+    let left = s.read(&s.store().join("tasks").join(format!("{id}.md")));
+    assert!(!left.contains("nrwl/nx#20\n") && left.contains("joined"), "{left}");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_task_gets_a_worktree_in_another_repo_its_fix_needs() {
     let s = Sandbox::new();
     checkout_with_a_pr(&s);

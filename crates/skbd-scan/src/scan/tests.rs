@@ -496,6 +496,36 @@ fn a_task_whose_refs_all_moved_is_folded_into_the_one_that_took_them() {
 }
 
 #[test]
+fn work_joined_by_hand_stays_together_before_and_after_its_pr_opens() {
+    let open = |n: u32| Ref { state: Some("open".into()), ..Ref::new(format!("github:o/r#{n}"), "issue", None) };
+    // Issue 5 leads, though issue 1 sorts before it. Issue 9 was never joined.
+    let joined = || Front {
+        joined: vec!["github:o/r#1".into(), "github:o/r#3".into()],
+        ..task("t-o-r-5", "running", "2026-02-01", vec![open(1), open(3), open(5)])
+    };
+    let put_away =
+        || Front { note: Some("merged into t-o-r-5".into()), ..task("t-o-r-1", "dismissed", "2026-01-01", vec![]) };
+    let issues = || vec![issue_node(1), issue_node(3), issue_node(5), issue_node(9)];
+
+    let after = |prs: Vec<Value>, front: Front| {
+        let fx = fixture(&[("issues: search", swept(issues(), prs))]);
+        fx.keep(front, "");
+        fx.keep(put_away(), "");
+        let out = fx.run(&["--no-cleanup"]);
+        assert!(fx.env.store.read("t-o-r-3").is_none(), "{}", out.stdout);
+        assert_eq!(fx.front("t-o-r-1").status, "dismissed", "the one merged away stays away");
+        assert_eq!(fx.front("t-o-r-9").ref_keys(), ["github:o/r#9"], "other work is left alone");
+        fx.front("t-o-r-5").ref_keys()
+    };
+    assert_eq!(after(vec![], joined()), ["github:o/r#1", "github:o/r#3", "github:o/r#5"], "with no pr");
+    let all = ["github:o/r#1", "github:o/r#3", "github:o/r#5", "github:o/r#8"];
+    assert_eq!(after(vec![pr_node(8, "me", Some(5))], joined()), all, "the pr closes the lead's issue only");
+    let mut reported = joined();
+    reported.refs.push(stored_pr(8));
+    assert_eq!(after(vec![pr_node(8, "me", None)], reported), all, "the pr closes none, and the agent reported it");
+}
+
+#[test]
 fn a_pr_that_left_the_sweep_is_asked_about_by_name() {
     let mut merged = pr_node(2, "me", None);
     merged["state"] = json!("MERGED");

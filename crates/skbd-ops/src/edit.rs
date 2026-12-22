@@ -9,7 +9,7 @@ use skbd_agents::mux::Swept;
 use skbd_board::jobs;
 use skbd_config::config;
 use skbd_store::model::{Front, Loop, Request, Review};
-use skbd_store::reconcile::merge_refs;
+use skbd_store::reconcile::{FOLD_NOTE, merge_refs};
 use skbd_store::refs;
 use skbd_store::store;
 
@@ -389,6 +389,7 @@ pub fn detach(ops: &Ops, id: &str, named: &str) -> Result<Detached> {
     let mut task = ops.must_read(Some(id))?;
     let before = task.front.refs.len();
     task.front.refs.retain(|r| !refs::same_ref(&r.r#ref, named));
+    task.front.joined.retain(|r| !refs::same_ref(r, named));
     if task.front.refs.len() == before {
         bail!("{} does not hold {named}", task.id);
     }
@@ -421,6 +422,7 @@ pub fn split(ops: &Ops, id: &str, named: &str) -> Result<SplitOff> {
         bail!("{named} is the only ref {} holds", task.id);
     }
     let moved = task.front.refs.remove(at);
+    task.front.joined.retain(|r| !refs::same_ref(r, named));
     let pairs: Vec<(String, String)> = task.front.refs.iter().map(|r| (moved.r#ref.clone(), r.r#ref.clone())).collect();
     ops.store.keep_apart(&pairs)?;
     ops.save(&mut task)?;
@@ -483,16 +485,68 @@ pub(crate) fn absorb(ops: &Ops, task: &mut Task, owner: &store::Record) -> Resul
         return Ok(false);
     }
     task.front.refs = merge_refs(&task.front.refs, &theirs.refs);
+    fold_away(ops, owner, &task.id)?;
+    Ok(true)
+}
+
+/// Put away a record whose refs another task took.
+fn fold_away(ops: &Ops, rec: &store::Record, into: &str) -> Result<()> {
     let folded = Front {
         refs: Vec::new(),
+        joined: Vec::new(),
         status: "dismissed".to_string(),
-        note: Some(format!("merged into {}", task.id)),
+        note: Some(format!("{FOLD_NOTE}{into}")),
         updated: Some(store::now()),
-        ..theirs.clone()
+        ..rec.front_or_default()
     };
-    ops.store.write(&owner.id, &folded, &owner.body)?;
-    ops.did(format!("{} folded into {}", owner.id, task.id));
-    Ok(true)
+    ops.store.write(&rec.id, &folded, &rec.body)?;
+    ops.did(format!("{} folded into {into}", rec.id));
+    Ok(())
+}
+
+/// The tasks to work with this one, each once. Every one must be an issue or a
+/// ticket nobody has started, because an agent, a worktree or a PR of its own
+/// would be left behind.
+pub(crate) fn related(ops: &Ops, task: &Task, ids: &[String]) -> Result<Vec<store::Record>> {
+    let mut found: Vec<store::Record> = Vec::new();
+    for id in ids.iter().map(|id| id.trim()).filter(|id| !id.is_empty()) {
+        let other = ops.must_read_task_id(Some(id))?;
+        if other.id == task.id {
+            bail!("{id} is the task itself");
+        }
+        if found.iter().any(|had| had.id == other.id) {
+            continue;
+        }
+        let front = &other.front;
+        let started = front.blocks().next().is_some() || front.worktree.is_some() || front.open_prs().next().is_some();
+        if started || store::is_terminal(&front.status) || front.issues().next().is_none() {
+            bail!("{id} cannot join {}: only an issue or a ticket nobody has started can", task.id);
+        }
+        found.extend(ops.store.read(&other.id));
+    }
+    Ok(found)
+}
+
+/// Take on what other tasks hold, so one agent works it all in one PR. Nothing
+/// is written, and [`fold_related`] puts the others away once the work has a place.
+pub(crate) fn join(task: &mut Task, others: &[store::Record]) {
+    for rec in others {
+        let theirs = rec.front_or_default();
+        task.front.joined.extend(theirs.issues().map(|r| r.r#ref.clone()));
+        task.front.refs = merge_refs(&task.front.refs, &theirs.refs);
+        if !rec.body.trim().is_empty() {
+            task.body = format!("{}\n\n## merged {}\n\n{}\n", task.body.trim_end(), rec.id, rec.body.trim());
+        }
+    }
+}
+
+/// Save a task that others were joined to, and put those away.
+pub(crate) fn fold_related(ops: &Ops, task: &mut Task, others: &[store::Record]) -> Result<()> {
+    if others.is_empty() {
+        return Ok(());
+    }
+    ops.save(task)?;
+    others.iter().try_for_each(|rec| fold_away(ops, rec, &task.id))
 }
 
 #[derive(Clone, Debug, Default)]

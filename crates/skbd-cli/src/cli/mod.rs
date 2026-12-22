@@ -71,11 +71,12 @@ fn usage(store: &Store) -> String {
   launch "what to do" [--repos owner/a,owner/b] [--title "..."] [--agent claude|codex] [--focus] [--no-spawn] [--dry-run]
                                         a new task with no issue or ticket behind it, a worktree in
                                         each repo named, and an agent told what to do
-  spawn  <id> [--action work|rebase|review|ask|address|fix|start] [--agent claude|codex] [--say=<text>] [--repos owner/a,owner/b] [--focus] [--force] [--dry-run]
+  spawn  <id> [--action work|rebase|review|ask|address|fix|start] [--agent claude|codex] [--say=<text>] [--repos owner/a,owner/b] [--with <id>,<id>] [--focus] [--force] [--dry-run]
                                         put an agent on it, in a tab or session of its own;
                                         a live agent of the task is sent the job, and --force
                                         starts a fresh agent beside it; --role <name> names
-                                        that agent and its tab <id>-<name>
+                                        that agent and its tab <id>-<name>;
+                                        --with merges other tasks into it, to be worked in one PR
   spawn  <id> --resume [--focus] [--dry-run]
                                         reopen its agent in the session it had; with none
                                         on record a fresh agent picks the task up

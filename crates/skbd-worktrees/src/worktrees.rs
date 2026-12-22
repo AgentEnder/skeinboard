@@ -143,7 +143,7 @@ pub fn checkout_of(front: Option<&Front>) -> Checkout {
 
 /// `checkout_of` against the given settings.
 pub fn checkout_of_in(repos: &Repos, front: Option<&Front>) -> Checkout {
-    let named = front.and_then(|f| f.refs.iter().find_map(|r| r.r#ref.strip_prefix("github:")));
+    let named = front.and_then(|f| f.own_refs().find_map(|r| r.r#ref.strip_prefix("github:")));
     let slug = match named {
         Some(id) => id.split('#').next(),
         // A task started from the board names its repos before it has a ref in one.
@@ -303,7 +303,7 @@ pub fn target_of(front: &Front, slug: &str, url: Option<&str>) -> Option<Target>
     if let Some(branch) = front.branch.as_deref().filter(|b| is_branch(b)) {
         return Some(Target::Cut { branch: branch.to_string() });
     }
-    let issue = front.issues().filter_map(number_here).min()?;
+    let issue = front.own_refs().filter(|r| r.is_issue()).filter_map(number_here).min()?;
     Some(Target::Cut { branch: format!("fix/issue-{issue}") })
 }
 

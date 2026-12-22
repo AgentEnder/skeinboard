@@ -119,7 +119,8 @@ pub fn follow_moves(front: &Front, items: &[Ref]) -> Option<Front> {
             kept.push(renamed);
         }
     }
-    Some(Front { refs: kept, ..front.clone() })
+    let joined = front.joined.iter().map(|r| now.get(&r.to_lowercase()).map_or_else(|| r.clone(), |to| to.to_string()));
+    Some(Front { refs: kept, joined: joined.collect(), ..front.clone() })
 }
 
 /// An issue or ticket a scan saw without a new owner is yours, perhaps again.

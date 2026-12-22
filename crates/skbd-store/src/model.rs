@@ -287,6 +287,9 @@ pub struct Front {
     pub adhoc: bool,
     #[serde(default, deserialize_with = "or_empty", skip_serializing_if = "Vec::is_empty")]
     pub repos: Vec<String>,
+    /// The issues and tickets joined to this task by hand, to be worked with its own in one PR.
+    #[serde(default, deserialize_with = "or_empty", skip_serializing_if = "Vec::is_empty")]
+    pub joined: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     #[serde(flatten)]
@@ -374,6 +377,19 @@ impl Front {
 
     pub fn open_prs(&self) -> impl Iterator<Item = &Ref> {
         self.prs().filter(|r| r.is_open_pr())
+    }
+
+    /// Whether a ref was joined to this task by hand.
+    pub fn has_joined(&self, r: &str) -> bool {
+        self.joined.iter().any(|j| crate::refs::same_ref(j, r))
+    }
+
+    /// The refs the task is about, without what was joined to it by hand. They
+    /// decide its repo, its branch and its brief. When only joined ones are
+    /// left, those do.
+    pub fn own_refs(&self) -> impl Iterator<Item = &Ref> {
+        let all = self.refs.iter().all(|r| self.has_joined(&r.r#ref));
+        self.refs.iter().filter(move |r| all || !self.has_joined(&r.r#ref))
     }
 
     /// The ref keys, in the order the record lists them.

@@ -422,11 +422,12 @@ fn context_of(ops: &Ops, task: &Task) -> String {
     jobs::context_of(&task.front, &task.body, |key| ops.store.read_ticket_text(key))
 }
 
-/// The lowest GitHub issue a task holds, which is the one its worker is briefed on.
+/// The lowest GitHub issue a task is about, which is the one its worker is briefed on.
 fn issue_of(task: &Task) -> Result<u64> {
     let issue = task
         .front
-        .issues()
+        .own_refs()
+        .filter(|r| r.is_issue())
         .filter_map(|r| r.r#ref.strip_prefix("github:")?.split('#').nth(1)?.parse::<u64>().ok())
         .min();
     match issue {
@@ -822,6 +823,8 @@ pub struct Spawn {
     /// The repos picked for a worktree when work on an issue or a ticket
     /// starts. `None` leaves the choice to the task's refs.
     pub repos: Option<Vec<String>>,
+    /// Other tasks to work with this one in the same PR, by id. They are merged into it.
+    pub related: Vec<String>,
 }
 
 /// The repos picked for a job, each once. Only the first work on an issue or a ticket takes them.
@@ -859,6 +862,8 @@ pub struct Planned {
     pub resuming: Option<SessionRef>,
     /// The worktree plan in words, for a job that runs in one.
     pub tree: Option<String>,
+    /// The tasks that would be merged into this one.
+    pub joining: Vec<String>,
     /// The first line of what the agent would be told.
     pub told: String,
     pub own: Option<OwnBriefs>,
@@ -868,7 +873,7 @@ pub struct Planned {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "outcome", rename_all = "camelCase")]
 pub enum Spawned {
-    Would(Planned),
+    Would(Box<Planned>),
     WouldResume {
         id: String,
         cwd: String,
@@ -913,6 +918,9 @@ pub enum Spawned {
 /// board reaches this too. Everything that crosses into the session
 /// is either a fixed template or a ref already on the record.
 pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
+    if args.resume && !args.related.is_empty() {
+        bail!("--with is for starting work on an issue or a ticket");
+    }
     let mut task = ops.must_read_task_id(Some(&args.id))?;
     let id = task.id.clone();
     if !args.dry_run {
@@ -943,8 +951,14 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
     let job_of = |front: &Front| if action == "work" { Some(jobs::job_for(front)) } else { None };
     let issue = if job_of(&task.front) == Some("issue") { Some(issue_of(&task)?) } else { None };
     let picked = picked_repos(args, job_of(&task.front))?;
+    let from_issue = matches!(job_of(&task.front), Some("issue" | "ticket"));
+    if !args.related.is_empty() && !from_issue {
+        bail!("--with is for starting work on an issue or a ticket");
+    }
+    let related = crate::edit::related(ops, &task, &args.related)?;
+    crate::edit::join(&mut task, &related);
     // The first repo picked for a ticket is the task's own, on a branch of the task's name.
-    if issue.is_none() && !picked.is_empty() && !task.front.refs.iter().any(Ref::is_github) {
+    if issue.is_none() && !picked.is_empty() && !task.front.own_refs().any(Ref::is_github) {
         task.front.repos = picked.clone();
         if filled(&task.front.branch).is_none() {
             task.front.branch = Some(format!("skbd/{}", id.trim_start_matches("t-")));
@@ -973,7 +987,8 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
         )
     };
     let jobs::Told { brief: mut prompt, own } = told(&task.front, &brief_of(&briefed)?, action, url)?;
-    let extra = format!("{}{PEERS}{own}", said_at_start(action, &args.say));
+    let together = jobs::together(&task.front).filter(|_| from_issue).unwrap_or_default();
+    let extra = format!("{together}{}{PEERS}{own}", said_at_start(action, &args.say));
 
     // Say what would happen without making a worktree or opening a tab.
     if args.dry_run {
@@ -990,18 +1005,19 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
             None => session_to_resume(&task, action, args.force)?,
         };
         let starting = back.as_ref().and_then(|s| filled(&s.cwd)).unwrap_or(&place.dir);
-        return Ok(Spawned::Would(Planned {
+        return Ok(Spawned::Would(Box::new(Planned {
             job: job.to_string(),
             starting: starting.to_string(),
             resuming: back.as_ref().map(SessionRef::of),
             tree: place.tree.as_ref().map(|(_, plan)| plan.says()),
+            joining: related.iter().map(|rec| rec.id.clone()).collect(),
             told: clip(told.split('\n').next().unwrap_or_default(), 160),
             own: (!own.is_empty()).then(|| OwnBriefs {
                 briefs: jobs::prompt_keys(action, &task.front, url),
                 repo: worktrees::checkout_of(Some(&task.front)).slug,
             }),
             id,
-        }));
+        })));
     }
 
     ops.mux.reachable()?;
@@ -1016,6 +1032,7 @@ pub fn spawn(ops: &Ops, args: &Spawn) -> Result<Spawned> {
     // A job the brief refuses, or one with no multiplexer to run in, says so before a missing checkout does.
     let place = place?;
     settle(ops, &mut task, &place)?;
+    crate::edit::fold_related(ops, &mut task, &related)?;
     // Each other repo picked gets a worktree beside the task's own, and the brief lists them all.
     let own = worktrees::checkout_of(Some(&task.front)).slug;
     let others: Vec<&String> =

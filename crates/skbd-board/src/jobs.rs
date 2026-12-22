@@ -136,7 +136,7 @@ pub fn job_for(front: &Front) -> &'static str {
     // The issue worker is built around a GitHub issue number. A task that holds
     // only another provider's tickets has none, so it gets a job of its own.
     if open_prs.is_empty() {
-        let mut issues = front.issues().peekable();
+        let mut issues = front.own_refs().filter(|r| r.is_issue()).peekable();
         let tickets_only = issues.peek().is_some() && issues.all(|r| ticket_key(&r.r#ref).is_some());
         return if tickets_only { "ticket" } else { "issue" };
     }
@@ -182,7 +182,8 @@ fn worktree_step(front: &Front) -> String {
 
 /// The ticket a ticket job is about: the first unfinished one.
 fn ticket_of(front: &Front) -> Option<&Ref> {
-    let tickets: Vec<&Ref> = front.issues().filter(|r| ticket_key(&r.r#ref).is_some()).collect();
+    let tickets: Vec<&Ref> =
+        front.own_refs().filter(|r| r.is_issue()).filter(|r| ticket_key(&r.r#ref).is_some()).collect();
     let done = |r: &Ref| ["completed", "canceled", "duplicate"].contains(&r.state_type.as_deref().unwrap_or_default());
     tickets.iter().find(|r| !done(r)).or(tickets.first()).copied()
 }
@@ -259,6 +260,7 @@ static GAPS: LazyLock<Regex> = LazyLock::new(|| pattern(r"\n{3,}"));
 pub fn template_of(key: &str) -> Option<&'static str> {
     Some(match key {
         "issue" => include_str!("briefs/issue.md"),
+        "together" => include_str!("briefs/together.md"),
         "ticket" => include_str!("briefs/ticket.md"),
         "pr" => include_str!("briefs/pr.md"),
         "ci" => include_str!("briefs/ci.md"),
@@ -307,6 +309,22 @@ pub fn issue_brief(
             ("base_ref", text(base)),
         ],
     )
+}
+
+/// What a brief adds when other work was joined to the task: every issue and
+/// ticket on it, and how the one PR names each.
+pub fn together(front: &Front) -> Option<String> {
+    let joined = front.issues().any(|r| front.has_joined(&r.r#ref));
+    let items: Vec<String> = front
+        .issues()
+        .map(|r| {
+            let name = bare(&r.r#ref);
+            let says = if r.is_github() { format!("Fixes {name}") } else { name.clone() };
+            format!("- {name}: {}. The PR body says `{says}`.", title_of(r))
+        })
+        .collect();
+    let fields = vec![("items", items.join("\n")), ("task", front.id.clone())];
+    joined.then(|| format!("\n\n{}", Filled::new("together", fields).text()))
 }
 
 /// Where the agent can find other repos, as far as the settings say.

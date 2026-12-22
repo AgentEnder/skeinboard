@@ -25,6 +25,9 @@ fn plan_of(plan: &Planned) -> String {
     if let Some(tree) = &plan.tree {
         lines.push(format!("  {tree}"));
     }
+    if !plan.joining.is_empty() {
+        lines.push(format!("  merging in {}", plan.joining.join(", ")));
+    }
     lines.push(format!("  told: {}", plan.told));
     if let Some(own) = &plan.own {
         lines.push(format!("  with your instructions for {} in {}", own.briefs.join(" and "), or_undefined(&own.repo)));
@@ -151,6 +154,7 @@ pub(super) fn spawn(ops: &Ops, argv: &[String]) -> Result<()> {
         dry_run: f.on("dry-run"),
         plain: false,
         repos: f.text("repos").map(|repos| repos.split(',').map(str::to_string).collect()),
+        related: f.text("with").map(|ids| ids.split(',').map(str::to_string).collect()).unwrap_or_default(),
     };
     println!("{}", said(&told(ops, agents::spawn(ops, &args))?));
     Ok(())

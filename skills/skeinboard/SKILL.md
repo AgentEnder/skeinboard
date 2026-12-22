@@ -142,7 +142,8 @@ A task left at `running` after you stop looks stuck, so always set one of these.
 
 `skbd new <url>` files an issue, ticket or PR as a task. `skbd attach <id> <url>` adds a link to a
 task and `skbd detach <id> <ref>` removes one. When a sweep keeps joining a ref to the wrong task,
-`skbd split <id> <ref>` gives it a task of its own. `skbd hold <id>` parks a task that waits on
+`skbd split <id> <ref>` gives it a task of its own. To put one agent on several unstarted issues in
+one PR, run `skbd spawn <id> --with <id>,<id>`, which merges the others into the first. `skbd hold <id>` parks a task that waits on
 somebody else until its PR gets a new commit, and `skbd release <id>` takes it back.
 [Tasks and records](https://agentender.github.io/skeinboard/docs/tasks) covers the fields and
 statuses.

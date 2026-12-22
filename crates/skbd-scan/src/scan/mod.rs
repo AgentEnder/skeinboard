@@ -17,7 +17,7 @@ use skbd_config::config;
 use skbd_store::model::{Front, Ref};
 use skbd_store::rate;
 use skbd_store::reconcile::{Plan, plan, release_refs};
-use skbd_store::refs::group_work;
+use skbd_store::refs::{group_work, join_work};
 use skbd_store::store::{self, Record, Store, blank_task, is_terminal, kept_apart, unclosed};
 use skbd_store::usage;
 use skbd_worktrees::worktrees::{self, Repos};
@@ -531,8 +531,6 @@ fn sweep(env: &Env, f: &Flags) -> Result<String> {
         Some(known) if r.unresolved => Ref { beyond: true, ..(*known).clone() },
         _ => r,
     };
-    let components = group_work(&by_ref, &edges, &beyond);
-
     let mut existing = env.store.list(true);
     for rec in &mut existing {
         let Some(front) = rec.front.as_ref().and_then(|front| follow_moves(front, &renamed)) else { continue };
@@ -542,6 +540,9 @@ fn sweep(env: &Env, f: &Flags) -> Result<String> {
         notes.push(format!("{} follows an item that was renamed", rec.id));
         rec.front = Some(front);
     }
+    let live: Vec<&Front> =
+        existing.iter().filter_map(|rec| rec.front.as_ref()).filter(|front| !is_terminal(&front.status)).collect();
+    let components = join_work(group_work(&by_ref, &edges, &beyond), &live);
     let actions = plan(&components, &existing);
 
     let mut summary = Summary { scanned, edges: edges.len(), tasks: components.len(), notes, dry_run, written: None };
