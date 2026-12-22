@@ -21,7 +21,6 @@ class Skbd < Formula
     system "app/bundle"
     prefix.install "app/target/Skeinboard.app"
     bin.install_symlink prefix/"Skeinboard.app/Contents/MacOS/skbd"
-    pkgshare.install "skills"
   end
 
   def caveats
@@ -32,9 +31,8 @@ class Skbd < Formula
       The app is at:
         #{opt_prefix}/Skeinboard.app
 
-      Link the Claude Code skill with:
-        mkdir -p ~/.claude/skills
-        ln -sfn #{opt_pkgshare}/skills/skeinboard ~/.claude/skills/skeinboard
+      Teach your agents the board with:
+        npx skills add AgentEnder/skeinboard --skill skeinboard -g
 
       The formula follows the main branch. Pick up new commits with:
         brew reinstall skbd

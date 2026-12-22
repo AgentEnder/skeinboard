@@ -1,7 +1,7 @@
 ---
 name: skeinboard
 description: >-
-  Read and drive Skeinboard, a native macOS board of the user's GitHub issues, Linear tickets and
+  Read and drive Skeinboard, a desktop board of the user's GitHub issues, Linear tickets and
   pull requests, from a terminal with the `skbd` command. Each job is one task, however many issues,
   tickets and PRs it spans, and the tasks sit in lanes by who each one is waiting on. Covers finding
   what needs the user, starting and finishing tasks, putting agents on them, asking the user a
@@ -17,8 +17,8 @@ argument-hint: '[--theme <id>] [--rescan 5m] [--scan] [--no-spawn]'
 
 Skeinboard keeps one task for each job. A task holds the GitHub issues, Linear tickets and pull
 requests that belong to that job, plus a status, notes and the agents working on it. Each task is a
-markdown file in `~/.skeinboard/tasks`, unless the `store` setting moves it. The board is a macOS
-app that draws those files. `skbd` reads and writes the same files, and it works with the app
+markdown file in `~/.skeinboard/tasks`, unless the `store` setting moves it. The board is a
+desktop app that draws those files. `skbd` reads and writes the same files, and it works with the app
 closed.
 
 The guides are at <https://agentender.github.io/skeinboard/docs/overview>. This page covers what an

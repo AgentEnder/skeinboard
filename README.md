@@ -19,6 +19,12 @@ brew install AgentEnder/skeinboard/skbd
 Homebrew builds the app from source on a Mac, so it needs Xcode. `docs/install.md` has the steps for
 Linux and Windows and the rest of the setup, and `docs/linear.md` connects Linear if you use it.
 
+To teach Claude Code, Codex and other agents to read and drive the board, add its skill:
+
+```bash
+npx skills add AgentEnder/skeinboard --skill skeinboard -g
+```
+
 To run it from a checkout, with [mise](https://mise.jdx.dev) installed:
 
 ```bash
@@ -78,7 +84,7 @@ skbd scan                        # one sweep, without the board
 | `crates/skbd-cli`              | the `skbd` binary, which turns arguments into `skbd-ops` calls and prints text    |
 | `app/`                         | the board, a native app in Rust, which reads and writes through `skbd-ops`        |
 | `themes/`                      | theme packs, each a manifest, images and sounds (see `themes/README.md`)          |
-| `skills/skeinboard/`           | the board skill, symlinked into `~/.claude/skills`                                |
+| `skills/skeinboard/`           | the board skill, which `npx skills add` installs                                  |
 | `skills/work-assigned-issues/` | an example skill that puts agents on a batch of issues, for `nrwl/nx` maintainers |
 | `docs/`                        | the guides, one flat markdown file each                                           |
 | `docs-site/`                   | the site that publishes them, built with Vike                                     |

@@ -15,13 +15,6 @@ brew install AgentEnder/skeinboard/skbd
 
 The build takes about five minutes. It downloads the Rust toolchain it needs into its own build directory, so a Rust you already have is left alone.
 
-If you use Claude Code, link the skill that teaches it to read and drive the board.
-
-```bash
-mkdir -p ~/.claude/skills
-ln -sfn "$(brew --prefix skbd)/share/skbd/skills/skeinboard" ~/.claude/skills/skeinboard
-```
-
 The formula follows the `main` branch, so `brew upgrade` does not see new commits. Run `brew reinstall skbd` to build the latest.
 
 ## On Linux
@@ -65,6 +58,16 @@ skbd scan --dry-run
 
 This reads your work from GitHub and prints what the board would hold, without writing anything. If it lists your issues and pull requests, you are ready. If it fails, see [Troubleshooting](./troubleshooting.md).
 
+## Teach your agents the board
+
+A skill tells Claude Code, Codex and other agents how to read and drive the board. With [Node](https://nodejs.org) installed, add it for every project.
+
+```bash
+npx skills add AgentEnder/skeinboard --skill skeinboard -g
+```
+
+`npx skills update skeinboard -g` brings it up to date.
+
 ## First settings
 
 Every setting is optional, and two are worth setting before you start.
@@ -95,10 +98,3 @@ mise run setup
 This writes `app/target/Skeinboard.app`, which holds the board, `skbd` and the built-in themes, and links `skbd` into `~/.local/bin`. That folder must be on your `PATH`. `skbd --version` prints the version when the link works, and `skbd help` lists the commands.
 
 Run `mise run build` after you pull changes. A board that is open during the rebuild shows **↻ relaunch** in its header, and a click restarts it in the new build.
-
-### Link the skill
-
-```bash
-mkdir -p ~/.claude/skills
-ln -sfn "$PWD/skills/skeinboard" ~/.claude/skills/skeinboard
-```
