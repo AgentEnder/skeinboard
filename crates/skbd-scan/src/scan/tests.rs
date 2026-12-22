@@ -95,7 +95,6 @@ impl Fixture {
 
 /// A fake `gh` that answers by the first pattern its arguments hold.
 fn fake_gh(dir: &Path, routes: &[(&str, Answer)]) -> String {
-    use std::os::unix::fs::PermissionsExt;
     let rate = json!({ "resources": {
         "core": { "limit": 5000, "remaining": 4990, "reset": 4070908800u64 },
         "graphql": { "limit": 5000, "remaining": 4000, "reset": 4070908800u64 },
@@ -114,8 +113,12 @@ fn fake_gh(dir: &Path, routes: &[(&str, Answer)]) -> String {
     script.push_str(&format!("  *\"api rate_limit\"*) cat '{}/rate.json';;\n", dir.display()));
     script.push_str("  *copilot_internal*) exit 1;;\n  *) echo '{\"data\":{}}';;\nesac\n");
     let file = dir.join("gh");
-    std::fs::write(&file, script).unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Written from outside, because Linux will not run a file that is open for
+    // writing, and a test forking meanwhile holds it open.
+    let write = r#"printf %s "$2" > "$1" && chmod 755 "$1""#;
+    assert!(
+        std::process::Command::new("sh").args(["-c", write, "sh"]).arg(&file).arg(script).status().unwrap().success()
+    );
     file.to_string_lossy().into_owned()
 }
 

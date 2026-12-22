@@ -38,17 +38,29 @@ pub fn sleeping(nap: u32) -> usize {
     String::from_utf8_lossy(&found.stdout).lines().count()
 }
 
+/// Copy a program to run. Copied from outside, because Linux will not run a
+/// file that is open for writing, and a test forking meanwhile holds it open.
+pub fn copy(from: &Path, to: &Path) {
+    assert!(Command::new("cp").args([from, to]).status().unwrap().success());
+}
+
 /// Make a program look newly built. Stamped from outside, because macOS will
 /// not run a signed program that was opened for writing.
 pub fn stamp(bin: &Path) {
     assert!(Command::new("touch").arg(bin).status().unwrap().success());
 }
 
+/// Write a program to run. Written from outside, because Linux will not run a
+/// file that is open for writing, and a test forking meanwhile holds it open.
+fn program(file: &Path, text: &str) {
+    let write = r#"printf %s "$2" > "$1" && chmod 755 "$1""#;
+    let done = Command::new("sh").args(["-c", write, "sh"]).arg(file).arg(text).status().unwrap();
+    assert!(done.success());
+}
+
 /// A program in `dir` that prints `says` whatever it is asked.
 pub fn program_that_says(dir: &Path, says: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let at = dir.join("says");
-    std::fs::write(&at, format!("#!/bin/sh\necho {says}\n")).unwrap();
-    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program(&at, &format!("#!/bin/sh\necho {says}\n"));
     at
 }

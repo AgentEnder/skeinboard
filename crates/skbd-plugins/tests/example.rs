@@ -221,7 +221,6 @@ fn the_built_in_linear_plugin_asks_linear_with_the_token_and_reads_its_tickets()
 #[cfg(unix)]
 #[test]
 fn the_built_in_github_plugin_runs_the_gh_the_settings_choose_and_counts_what_it_cost() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();
     // The first call fails as a gateway does, and the plugin waits and tries again.
     let (count, calls) = (tmp.path().join("count"), tmp.path().join("calls"));
@@ -234,8 +233,12 @@ fn the_built_in_github_plugin_runs_the_gh_the_settings_choose_and_counts_what_it
         count = count.display(),
     );
     let fake = tmp.path().join("fake-gh");
-    std::fs::write(&fake, script).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Written from outside, because Linux will not run a file that is open for
+    // writing, and a test forking meanwhile holds it open.
+    let write = r#"printf %s "$2" > "$1" && chmod 755 "$1""#;
+    assert!(
+        std::process::Command::new("sh").args(["-c", write, "sh"]).arg(&fake).arg(script).status().unwrap().success()
+    );
 
     // The plugin's own `bin` setting says which file `gh` is.
     let bin = [("bin".to_string(), fake.to_string_lossy().into_owned())].into_iter().collect();

@@ -342,7 +342,7 @@ fn a_daemon_older_than_the_skbd_on_disk_reloads_at_the_next_command() {
     let store = Store::new("auto");
     // The daemon runs from a copy, so writing to it makes no other test's daemon look old.
     let bin = store.0.join(format!("skbd{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(env!("CARGO_BIN_EXE_skbd"), &bin).unwrap();
+    sys::copy(Path::new(env!("CARGO_BIN_EXE_skbd")), &bin);
     let ours = [("SKBD_BIN", bin.to_str().unwrap())];
     skbd(&store.0, &["daemon", "start"], &ours);
     let cwd = Some(store.0.to_string_lossy().into_owned());
@@ -372,7 +372,7 @@ fn a_daemon_older_than_the_skbd_on_disk_reloads_at_the_next_command() {
 fn commands_that_all_find_the_daemon_old_at_once_do_not_end_its_terminals() {
     let store = Store::new("crowd");
     let bin = store.0.join(format!("skbd{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(env!("CARGO_BIN_EXE_skbd"), &bin).unwrap();
+    sys::copy(Path::new(env!("CARGO_BIN_EXE_skbd")), &bin);
     let ours = [("SKBD_BIN", bin.to_str().unwrap())];
     skbd(&store.0, &["daemon", "start"], &ours);
     let cwd = Some(store.0.to_string_lossy().into_owned());

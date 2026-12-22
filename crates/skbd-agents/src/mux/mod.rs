@@ -992,11 +992,14 @@ pub(crate) mod testing {
     use std::path::{Path, PathBuf};
 
     /// Write an executable shell script into a directory.
+    ///
+    /// It is written from outside, because Linux will not run a file that is
+    /// open for writing, and a test forking meanwhile holds it open.
     pub fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let file = dir.join(name);
-        std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let write = r#"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 755 "$1""#;
+        let done = std::process::Command::new("sh").args(["-c", write, "sh"]).arg(&file).arg(body).status().unwrap();
+        assert!(done.success());
         file
     }
 

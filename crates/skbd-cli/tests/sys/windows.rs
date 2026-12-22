@@ -47,9 +47,18 @@ pub fn sleeping(nap: u32) -> usize {
     String::from_utf8_lossy(&found.stdout).trim().parse().unwrap_or(0)
 }
 
-/// Make a program look newly built.
+/// Copy a program to run.
+pub fn copy(from: &Path, to: &Path) {
+    std::fs::copy(from, to).unwrap();
+}
+
+/// Make a program look newly built. Opened for its attributes alone, which
+/// Windows allows while somebody runs or reads the program.
 pub fn stamp(bin: &Path) {
-    std::fs::File::options().write(true).open(bin).unwrap().set_modified(SystemTime::now()).unwrap();
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+    let program = std::fs::File::options().access_mode(FILE_WRITE_ATTRIBUTES).open(bin).unwrap();
+    program.set_modified(SystemTime::now()).unwrap();
 }
 
 /// A program in `dir` that prints `says` whatever it is asked.
