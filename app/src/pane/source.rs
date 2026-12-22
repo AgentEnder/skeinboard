@@ -1,8 +1,10 @@
 //! The source pane: one file's changes, the comments on them, and the boxes
 //! new ones are typed in.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
+use gpui::assets::IconName;
 use gpui::component::diff::{
     Diff, DiffAnnotation, DiffDecoration, DiffEvent, DiffHoverHighlight, DiffLinePosition, DiffLineRange, DiffMode,
     DiffSide, DiffSpanHighlight, DiffState, DiffTextPosition,
@@ -81,6 +83,16 @@ pub(super) enum Kind {
     Review(String),
 }
 
+impl Kind {
+    /// The comment whose words for the pull request are being edited.
+    fn review(&self) -> Option<&String> {
+        match self {
+            Kind::Review(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
 /// A box somebody is typing in.
 pub(super) struct Writing {
     pub id: usize,
@@ -110,6 +122,15 @@ impl Writing {
             code: self.code.as_ref().map(|code| code.read(cx).value().to_string()),
             who: self.who,
         }
+    }
+
+    /// Whether nothing has been typed in it.
+    pub fn blank(&self, cx: &App) -> bool {
+        self.code.is_none() && self.words.read(cx).value().trim().is_empty()
+    }
+
+    pub fn typing(&self, window: &Window, cx: &App) -> bool {
+        self.boxes().any(|state| state.read(cx).focus_handle(cx).is_focused(window))
     }
 
     pub fn boxes(&self) -> impl Iterator<Item = Entity<TextareaState>> + use<> {
@@ -419,9 +440,23 @@ impl ReviewPane {
         self.write(Kept { kind: Kind::On(place), words: String::new(), code, who: None }, true, window, cx);
     }
 
-    pub(super) fn write_reply(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let kind = Kind::Reply(id.to_string());
-        self.write(Kept { kind, words: String::new(), code: None, who: None }, true, window, cx);
+    /// Keep a box for a reply under each open thread of the file on screen.
+    /// One with words in it, or the keyboard, stays wherever the pane goes.
+    pub(super) fn keep_replies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let edited: HashSet<&String> = self.writing.iter().filter_map(|w| w.kind.review()).collect();
+        let notes = self.here.path.as_deref().map(|path| self.notes_on(path)).unwrap_or_default();
+        let threads = notes.iter().filter_map(|(id, _)| self.comment(id));
+        let takes = |comment: &&Comment| !comment.resolved() && !self.folded(comment) && !edited.contains(&comment.id);
+        let mut wanted: Vec<String> = threads.filter(takes).map(|comment| comment.id.clone()).collect();
+        self.writing.retain(|writing| {
+            let Kind::Reply(id) = &writing.kind else { return true };
+            wanted.contains(id) || !writing.blank(cx) || writing.typing(window, cx)
+        });
+        wanted.retain(|id| !self.writing.iter().any(|w| matches!(&w.kind, Kind::Reply(on) if on == id)));
+        for id in wanted {
+            let kept = Kept { kind: Kind::Reply(id), words: String::new(), code: None, who: None };
+            self.make_box(kept, window, cx);
+        }
     }
 
     /// Open a comment's words to be edited before the pull request is told them.
@@ -441,9 +476,22 @@ impl ReviewPane {
     pub(super) fn write(&mut self, kept: Kept, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         let same = |writing: &&Writing| writing.kind == kept.kind && writing.code.is_some() == kept.code.is_some();
         if let Some(open) = self.writing.iter().find(same) {
-            let handle = open.words.read(cx).focus_handle(cx);
+            let words = open.words.clone();
+            if open.blank(cx) {
+                words.update(cx, |state, cx| state.set_value(kept.words, window, cx));
+            }
+            let handle = words.read(cx).focus_handle(cx);
             return window.focus(&handle, cx);
         }
+        let first = self.make_box(kept, window, cx).read(cx).focus_handle(cx);
+        if focus {
+            window.focus(&first, cx);
+        }
+        cx.notify();
+    }
+
+    /// Make a box, and give back the part of it that is typed in first.
+    fn make_box(&mut self, kept: Kept, window: &mut Window, cx: &mut Context<Self>) -> Entity<TextareaState> {
         self.given += 1;
         let id = self.given;
         let hint = match (&kept.kind, &kept.code) {
@@ -452,25 +500,23 @@ impl ReviewPane {
             (Kind::On(_), Some(_)) => "reason (optional)",
             (Kind::On(_), None) => "comment",
         };
+        let least = if matches!(kept.kind, Kind::Reply(_)) { 1 } else { 2 };
         let mut heard = Vec::new();
         let mut area = |text: String, hint: &'static str, cx: &mut Context<Self>| {
             let state =
-                cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 14).placeholder(hint).default_value(text));
+                cx.new(|cx| TextareaState::new(window, cx).auto_grow(least, 14).placeholder(hint).default_value(text));
             heard.push(cx.subscribe_in(&state, window, move |pane, _, event: &InputEvent, _, cx| match event {
                 InputEvent::PressEnter { secondary: true, .. } => pane.submit(id, None, cx),
-                InputEvent::Change => cx.notify(),
+                InputEvent::Change | InputEvent::Focus | InputEvent::Blur => cx.notify(),
                 _ => {}
             }));
             state
         };
         let code = kept.code.map(|code| area(code, "replacement code", cx));
         let words = area(kept.words, hint, cx);
-        if focus {
-            let first = code.as_ref().unwrap_or(&words).read(cx).focus_handle(cx);
-            window.focus(&first, cx);
-        }
+        let first = code.as_ref().unwrap_or(&words).clone();
         self.writing.push(Writing { id, kind: kept.kind, words, code, who: kept.who, _heard: heard });
-        cx.notify();
+        first
     }
 
     fn cancel(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -572,7 +618,7 @@ impl ReviewPane {
         agents.filter(|(_, agent)| agent.status.is_some()).map(|(at, agent)| (at, agent.label())).collect()
     }
 
-    pub(super) fn writing_view(&self, writing: &Writing, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn writing_view(&self, writing: &Writing, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let id = writing.id;
         let busy = self.doing.contains(&format!("writing-{id}"));
@@ -618,6 +664,29 @@ impl ReviewPane {
             };
             button.when(!busy, |b| b.on_click(cx.listener(move |pane, _, _, cx| pane.submit(id, Some(way), cx))))
         });
+        let blank = writing.blank(cx);
+        let foot = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .children(buttons)
+            .children(busy.then(|| crate::throb::spinner(p.ink_dim)))
+            .children(to)
+            .child(div().flex_1());
+        // A reply's box is always there, so it is one line until it is used.
+        if matches!(writing.kind, Kind::Reply(_)) {
+            let used = !blank || writing.typing(window, cx);
+            let clear = (!blank).then(|| {
+                self.word(&format!("cancel-{id}"), "clear")
+                    .on_click(cx.listener(move |pane, _, window, cx| pane.cancel(id, window, cx)))
+            });
+            return area(&writing.words)
+                .debug_selector(move || selector)
+                .on_mouse_down(gpui::MouseButton::Left, super::typed_in(&writing.words))
+                .children(used.then(|| foot.children(clear).p(px(5.))))
+                .into_any_element();
+        }
         div()
             .debug_selector(move || selector)
             .flex()
@@ -634,19 +703,10 @@ impl ReviewPane {
             .children(writing.code.as_ref().map(|code| area(code).font_family(MONO)))
             .child(area(&writing.words))
             .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(8.))
-                    .children(buttons)
-                    .children(busy.then(|| crate::throb::spinner(p.ink_dim)))
-                    .children(to)
-                    .child(div().flex_1())
-                    .child(
-                        self.word(&format!("cancel-{id}"), "cancel")
-                            .on_click(cx.listener(move |pane, _, window, cx| pane.cancel(id, window, cx))),
-                    ),
+                foot.child(
+                    self.word(&format!("cancel-{id}"), "cancel")
+                        .on_click(cx.listener(move |pane, _, window, cx| pane.cancel(id, window, cx))),
+                ),
             )
             .into_any_element()
     }
@@ -770,7 +830,7 @@ impl ReviewPane {
                         .text_size(px(12.))
                         .child(div().font_family(MONO).child(SharedString::from(search.name.clone())))
                         .child(div().flex_1())
-                        .child(self.word("search-close", "\u{2715}").on_click(cx.listener(|pane, _, _, cx| {
+                        .child(self.sign("search-close", IconName::X).on_click(cx.listener(|pane, _, _, cx| {
                             pane.source.search = None;
                             cx.notify();
                         }))),
@@ -948,7 +1008,7 @@ impl ReviewPane {
     fn note_view(&self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let new = name.strip_prefix("new-").and_then(|id| id.parse::<usize>().ok());
         let drawn = match new {
-            Some(id) => self.writing.iter().find(|w| w.id == id).map(|writing| self.writing_view(writing, cx)),
+            Some(id) => self.writing.iter().find(|w| w.id == id).map(|writing| self.writing_view(writing, window, cx)),
             None => self.comment(name).map(|comment| self.thread_card(comment, true, window, cx)),
         };
         div().w_full().max_w(px(820.)).px(px(12.)).py(px(5.)).children(drawn).into_any_element()

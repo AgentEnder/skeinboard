@@ -49,7 +49,9 @@ When an agent edits a file, only that file is read again. The source stays on th
 
 Drag over the text, or over the line numbers, and press `c`. Use **comment** above the source for the whole file. Right-click a file or a folder in the tree to comment on it.
 
-The box has two buttons. `cmd-enter` presses the first one.
+Every open thread has a box under it for your reply. `escape` leaves the box and keeps what you typed.
+
+A new comment has two buttons, and so does a reply to a thread on GitHub. `cmd-enter` presses the first one.
 
 | The changes                   | First             | Second            |
 | ----------------------------- | ----------------- | ----------------- |

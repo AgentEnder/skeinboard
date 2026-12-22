@@ -17,6 +17,7 @@ mod tree;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use gpui::assets::IconName;
 use gpui::component::input::{InputEvent, TextareaState};
 use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui::component::resizable::{h_resizable, resizable_panel};
@@ -421,7 +422,7 @@ impl ReviewPane {
             split: self.split,
             wrap: self.wrap,
             shut: self.shut.iter().cloned().collect(),
-            writing: self.writing.iter().map(|writing| writing.keep(cx)).collect(),
+            writing: self.writing.iter().filter(|w| !w.blank(cx)).map(|w| w.keep(cx)).collect(),
             say: self.say.read(cx).value().to_string(),
         };
         let Ok(saved) = serde_json::to_value(saved) else { return };
@@ -628,6 +629,9 @@ impl ReviewPane {
             "]" | "right" if steps => return self.step(false, cx),
             _ => {}
         }
+        if stroke.key == "escape" && self.leave_reply(window, cx) {
+            return cx.stop_propagation();
+        }
         if self.typing(window, cx) || held {
             return;
         }
@@ -649,6 +653,16 @@ impl ReviewPane {
             _ => return,
         }
         cx.stop_propagation();
+    }
+
+    /// Give the pane its keys back from a reply's box. What is typed there stays.
+    fn leave_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let on = self.writing.iter().any(|w| matches!(w.kind, source::Kind::Reply(_)) && w.typing(window, cx));
+        if on {
+            window.focus(&self.focus.clone(), cx);
+            cx.notify();
+        }
+        on
     }
 
     /// Whether a text box has the keyboard.
@@ -726,6 +740,11 @@ impl ReviewPane {
         face.on(button.child(label.into()), p.ink_dim)
     }
 
+    /// A small icon that can be pressed.
+    fn sign(&self, name: &str, icon: IconName) -> gpui::base::Button {
+        self.word(name, "").flex().items_center().child(kit::sign(icon, 14.))
+    }
+
     fn chip(&self, text: impl Into<SharedString>, color: gpui::Rgba) -> gpui::Div {
         div()
             .flex_none()
@@ -793,11 +812,10 @@ impl ReviewPane {
     /// Back and forward through the files, lines and threads visited.
     fn steps(&self, cx: &mut Context<Self>) -> gpui::Div {
         let p = self.palette;
-        let step = |name: &str, label: &'static str, keys: &str, there: bool| {
-            self.word(name, label)
-                .px(px(5.))
-                .text_size(px(18.))
-                .line_height(px(18.))
+        let step = |name: &str, icon: IconName, keys: &str, there: bool| {
+            self.sign(name, icon)
+                .px(px(4.))
+                .py(px(3.))
                 .text_color(if there { p.ink } else { mix(p.ink_faint, CLEAR, 0.5) })
                 .tooltip(tip(crate::keys::shown(keys)))
         };
@@ -805,11 +823,11 @@ impl ReviewPane {
             .flex()
             .flex_none()
             .child(
-                step("back", "\u{2039}", "back  \u{2318}[", !self.back.is_empty())
+                step("back", IconName::ChevronLeft, "back  \u{2318}[", !self.back.is_empty())
                     .on_click(cx.listener(|pane, _, _, cx| pane.step(true, cx))),
             )
             .child(
-                step("forward", "\u{203a}", "forward  \u{2318}]", !self.forward.is_empty())
+                step("forward", IconName::ChevronRight, "forward  \u{2318}]", !self.forward.is_empty())
                     .on_click(cx.listener(|pane, _, _, cx| pane.step(false, cx))),
             )
     }
@@ -974,8 +992,12 @@ impl ReviewPane {
     fn tree_row(&self, row: &Row, marks: &HashMap<String, (usize, usize, bool)>, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let here = self.here.path.as_deref() == Some(&row.path) && matches!(row.what, What::File(_));
+        let icon = match row.what {
+            What::Folder { open } => Some(if open { IconName::FolderOpen } else { IconName::Folder }),
+            What::File(_) => None,
+        };
         let (glyph, color) = match row.what {
-            What::Folder { open } => (if open { "\u{25be}" } else { "\u{25b8}" }, p.ink_faint),
+            What::Folder { .. } => ("", p.ink_faint),
             What::File(Some(Kind::Added)) => ("A", p.good),
             What::File(Some(Kind::Modified)) => ("M", p.mine),
             What::File(Some(Kind::Deleted)) => ("D", p.bad),
@@ -993,7 +1015,7 @@ impl ReviewPane {
             }
             _ => marks.get(&row.path).copied().unwrap_or_default(),
         };
-        let folder = matches!(row.what, What::Folder { .. });
+        let folder = icon.is_some();
         let (path, name) = (row.path.clone(), format!("tree-{}", row.path));
         let selector = name.clone();
         let line = div()
@@ -1011,7 +1033,20 @@ impl ReviewPane {
             .cursor_pointer()
             .when(here, |line| line.bg(mix(p.accent, CLEAR, 0.14)))
             .hover(|line| line.bg(p.card_hi))
-            .child(div().flex_none().w(px(10.)).font_family(MONO).text_size(px(10.)).text_color(color).child(glyph))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .w(px(14.))
+                    .font_family(MONO)
+                    .text_size(px(10.))
+                    .text_color(color)
+                    .map(|mark| match icon {
+                        Some(icon) => mark.child(kit::sign(icon, 14.)),
+                        None => mark.child(glyph),
+                    }),
+            )
             .child(
                 div()
                     .flex_1()
@@ -1100,6 +1135,17 @@ impl ReviewPane {
     }
 }
 
+/// A press anywhere in a box, its empty parts included, is a press on its text.
+fn typed_in(words: &Entity<TextareaState>) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static {
+    let words = words.clone();
+    move |_, window, cx| {
+        window.focus(&words.read(cx).focus_handle(cx), cx);
+        // The source behind it would take the keyboard for itself.
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+}
+
 impl Focusable for ReviewPane {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -1110,6 +1156,7 @@ impl Render for ReviewPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.tend_sheet(window, cx);
         self.lay_talk(window, cx);
+        self.keep_replies(window, cx);
         if std::mem::take(&mut self.left_box) && !self.typing(window, cx) {
             window.focus(&self.focus.clone(), cx);
         }

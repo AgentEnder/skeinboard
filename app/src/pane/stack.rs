@@ -1,5 +1,6 @@
 //! The stack a pull request is in, and the ways through it.
 
+use gpui::assets::IconName;
 use gpui::{AnyElement, Context, Modifiers, SharedString, div, prelude::*, px};
 
 use super::ReviewPane;
@@ -106,25 +107,24 @@ impl ReviewPane {
         let p = self.palette;
         let levels = self.stack(cx);
         let at = levels.iter().position(|level| Some(&level.pr.r#ref) == self.subject.as_ref())?;
-        let arrow = |up: bool, name: &str, glyph: &'static str, keys: &str| {
+        let arrow = |up: bool, name: &str, icon: IconName, keys: &str| {
             let there = ways(&levels, self.subject.as_deref(), up);
             let about = match there.as_slice() {
                 [one] => format!("{}  {}", short(&one.pr), one.pr.title.clone().unwrap_or_default()),
                 [] => if up { "top of the stack" } else { "bottom of the stack" }.to_string(),
                 many => format!("{} pull requests above", many.len()),
             };
-            self.word(name, glyph)
+            self.sign(name, icon)
                 .px(px(5.))
                 .py(px(3.))
-                .text_size(px(13.))
                 .text_color(if there.is_empty() { mix(p.ink_faint, CLEAR, 0.5) } else { p.ink_dim })
                 .tooltip(tip(crate::keys::shown(&format!("{about}  {keys}"))))
                 .on_click(cx.listener(move |pane, event: &gpui::ClickEvent, _, cx| {
                     pane.climb(up, aside(event.modifiers()), cx);
                 }))
         };
-        let down = arrow(false, "stack-down", "\u{2193}", "\u{2325}\u{2193}");
-        let up = arrow(true, "stack-up", "\u{2191}", "\u{2325}\u{2191}");
+        let down = arrow(false, "stack-down", IconName::ArrowDown, "\u{2325}\u{2193}");
+        let up = arrow(true, "stack-up", IconName::ArrowUp, "\u{2325}\u{2191}");
         let label = format!("{} of {}", at + 1, levels.len());
         let count = self
             .word("stack", label)

@@ -314,7 +314,7 @@ impl BoardView {
         let p = &self.palette;
         let (anchor, open) = (self.filter_anchor.clone(), self.filter_menu);
         let button = self
-            .icon_button("filters", crate::drawings::funnel())
+            .icon_button("filters", gpui::assets::IconName::Funnel)
             .when(self.filters_narrowed(), |b| b.text_color(p.accent_lt).border_color(mix(p.accent, BLACK, 0.3)))
             .tooltip(crate::overlay::tip(format!("{} (F)", self.filter_label())))
             .on_click(cx.listener(|view, _, _, cx| view.run(crate::menubar::Command::Filters, cx)));

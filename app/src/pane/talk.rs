@@ -1,10 +1,11 @@
 //! The talk about a task's changes: each comment's thread, and what was said
 //! to the agent and by it outside any.
 
+use gpui::assets::IconName;
+use gpui::component::Sizable as _;
 use gpui::component::input::Textarea;
 use gpui::component::scroll::ScrollableElement as _;
 use gpui::component::switch::Switch;
-use gpui::component::{Icon, IconName, Sizable as _};
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 use skbd_ops::comments::{self, Asked, By, Comment, Reply, Spot};
 use skbd_ops::thread::{Entry, From};
@@ -14,7 +15,7 @@ use super::source::{Kind, Way};
 use crate::card::MONO;
 use crate::overlay::tip;
 use crate::theme::{CLEAR, mix};
-use crate::{cli, derive};
+use crate::{cli, derive, kit};
 
 /// How many messages and threads show before the earlier ones are asked for.
 const MOST: usize = 40;
@@ -190,7 +191,7 @@ impl ReviewPane {
         Some(&self.reading.as_ref()?.look.as_ref()?.spots.get(id)?.1)
     }
 
-    fn folded(&self, comment: &Comment) -> bool {
+    pub(super) fn folded(&self, comment: &Comment) -> bool {
         let old = comment.resolved() || comment.thread.as_ref().is_some_and(|thread| thread.outdated);
         self.folds.get(&comment.id).copied().unwrap_or(old)
     }
@@ -338,7 +339,7 @@ impl ReviewPane {
         &self,
         comment: &Comment,
         inline: bool,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.palette;
@@ -410,7 +411,7 @@ impl ReviewPane {
                     Kind::Reply(on) | Kind::Review(on) => on,
                     Kind::On(_) => return None,
                 };
-                (*on == id).then(|| self.writing_view(writing, cx))
+                (*on == id).then(|| self.writing_view(writing, window, cx))
             }));
         card.into_any_element()
     }
@@ -481,14 +482,6 @@ impl ReviewPane {
         let own = comment.by == By::You;
         let takes_a_push = self.on().is_some_and(|subject| subject.takes_a_push());
         if !comment.resolved() {
-            if place == "at" {
-                let on = id.clone();
-                out.push(
-                    self.word(&named("reply"), "reply")
-                        .on_click(cx.listener(move |pane, _, window, cx| pane.write_reply(&on, window, cx)))
-                        .into_any_element(),
-                );
-            }
             let ask = if self.agent_off() { "save for agent" } else { "ask agent" };
             match &comment.asked {
                 None => {
@@ -678,7 +671,7 @@ impl ReviewPane {
             Line::Thread(id, _) => self.comment(id).map(|comment| self.thread_line(comment, cx)),
             Line::Said(entry) => Some(self.said_view(at, entry, cx)),
             Line::Writing(id) => {
-                self.writing.iter().find(|writing| writing.id == *id).map(|writing| self.writing_view(writing, cx))
+                self.writing.iter().find(|writing| writing.id == *id).map(|w| self.writing_view(w, window, cx))
             }
             Line::Open(id) => self.comment(id).map(|comment| self.open_view(comment, window, cx)),
         };
@@ -703,7 +696,7 @@ impl ReviewPane {
             .writing
             .iter()
             .filter(|writing| comment.place.folder && writing.kind == Kind::Review(comment.id.clone()))
-            .map(|writing| self.writing_view(writing, cx))
+            .map(|writing| self.writing_view(writing, window, cx))
             .collect::<Vec<_>>();
         div()
             .flex()
@@ -908,6 +901,7 @@ impl ReviewPane {
             .child(
                 div()
                     .debug_selector(|| "pane-say-box".to_string())
+                    .on_mouse_down(gpui::MouseButton::Left, super::typed_in(&self.say))
                     .flex()
                     .map(|area| if beside { area.items_end() } else { area.flex_col() })
                     .rounded(px(7.))
@@ -928,14 +922,11 @@ impl ReviewPane {
     /// The arrow that sends a message to the agent.
     fn send_button(&self, still: bool) -> gpui::base::Button {
         let p = self.palette;
-        // The wide space gives the button a label's height, and the arrow sits over it.
-        let over = div().absolute().top_0().left_0().size_full().flex().items_center().justify_center();
-        let arrow = over.child(Icon::new(IconName::ArrowUp).small());
-        let button = if still { self.button("say", "\u{2003}") } else { self.gold("say", "\u{2003}") };
+        let button = if still { self.button("say", kit::ROOM) } else { self.gold("say", kit::ROOM) };
         button
             .when(still, |button| button.text_color(p.ink_faint))
             .tooltip(tip(crate::keys::shown("send  \u{2318}\u{21b5}")))
-            .child(arrow)
+            .child(kit::over(IconName::ArrowUp))
     }
 }
 

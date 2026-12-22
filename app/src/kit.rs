@@ -3,8 +3,10 @@
 //! Every kit control reads one global theme. [`wear`] writes the palette
 //! into it, so a control drawn anywhere matches the board around it.
 
+use gpui::assets::IconName;
 use gpui::component::theme::{Theme, ThemeMode};
-use gpui::{App, Hsla, px};
+use gpui::component::{Icon, Sizable as _};
+use gpui::{App, Hsla, div, prelude::*, px};
 
 use crate::theme::{BLACK, CLEAR, Palette, mix};
 
@@ -92,4 +94,17 @@ pub fn wear(p: &Palette, cx: &mut App) {
 pub fn button(id: impl Into<gpui::ElementId>) -> gpui::base::Button {
     use gpui::Styled as _;
     gpui::base::Button::new(id).focusable(false).justify_start().line_height(gpui::phi())
+}
+
+/// A Lucide icon at the size of the words beside it. It takes their color.
+pub fn sign(name: IconName, size: f32) -> Icon {
+    Icon::new(name).with_size(px(size))
+}
+
+/// A wide space, which gives a button that holds only an icon the height of a label.
+pub const ROOM: &str = "\u{2003}";
+
+/// An icon in the middle of a button whose label is [`ROOM`].
+pub fn over(name: IconName) -> gpui::Div {
+    div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().child(sign(name, 14.))
 }

@@ -199,6 +199,7 @@ fn fill(dir: &Path) {
     }
     let subject = skbd_ops::changes::subject(&ops, TASK, None).expect("the task has changes");
     subject.fetch_if_stale().expect("the pull request is read");
+    skbd_ops::posting::sync(&ops, &subject).expect("the threads are read");
     let span = subject.span(skbd_ops::changes::Version::Pushed).expect("its commits are here");
     let claude = || By::Agent("claude".into());
     let ago = |minutes: i64| {
@@ -250,6 +251,21 @@ fn fill(dir: &Path) {
             ..Reply::default()
         });
         comment.addressed = Some(Addressed { at: ago(7), ..Addressed::default() });
+        let github = book.comments.iter_mut().find(|comment| comment.thread.is_some()).expect("one was read");
+        github.replies.push(Reply {
+            id: "r-2".into(),
+            at: ago(3),
+            text: "Is that so for a client on the old limit too?".into(),
+            asked: Some(Asked { sent_at: Some(ago(3)), ..Asked::default() }),
+            ..Reply::default()
+        });
+        github.replies.push(Reply {
+            id: "r-3".into(),
+            by: claude(),
+            at: ago(2),
+            text: "Yes. The old counter is dropped, and the new one starts empty.".into(),
+            ..Reply::default()
+        });
         Ok(())
     })
     .expect("the reply is kept");
@@ -314,22 +330,6 @@ pub fn draw(out: &Path, cx: &mut VisualTestAppContext) {
             Box::new(|pane, window, cx| {
                 let on = pane.reading.as_ref().and_then(|r| r.comments().find(|c| c.thread.is_some()));
                 let id = on.expect("one is on GitHub").id.clone();
-                let ago = |minutes: i64| (chrono::Utc::now() - chrono::Duration::minutes(minutes)).to_rfc3339();
-                let comment = pane.reading.as_mut().and_then(|r| r.book.find_mut(&id)).expect("it was just found");
-                comment.replies.push(Reply {
-                    id: "r-2".into(),
-                    at: ago(3),
-                    text: "Is that so for a client on the old limit too?".into(),
-                    asked: Some(Asked { sent_at: Some(ago(3)), ..Asked::default() }),
-                    ..Reply::default()
-                });
-                comment.replies.push(Reply {
-                    id: "r-3".into(),
-                    by: By::Agent("claude".into()),
-                    at: ago(2),
-                    text: "Yes. The old counter is dropped, and the new one starts empty.".into(),
-                    ..Reply::default()
-                });
                 pane.open_thread(&id, cx);
                 pane.show_commented(true, cx);
                 pane.say.update(cx, |say, cx| say.set_value("Say so in the docs.", window, cx));

@@ -1049,7 +1049,7 @@ impl BoardView {
             .cursor_pointer()
             .hover(move |x| x.text_color(p.ink))
             .tooltip(crate::overlay::tip("delete note"))
-            .child("\u{00d7}")
+            .child(crate::kit::sign(gpui::assets::IconName::X, 12.))
             .on_click(cx.listener(move |view, _, _, cx| {
                 cx.stop_propagation();
                 view.drop_note(at, cx);

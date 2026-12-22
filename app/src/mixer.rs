@@ -216,7 +216,8 @@ impl BoardView {
                 )
             })
             .children(strip.preview.clone().map(|name| {
-                self.button(format!("mix-play-{}", strip.id), "\u{25b6}")
+                self.button(format!("mix-play-{}", strip.id), "")
+                    .child(crate::kit::sign(gpui::assets::IconName::Play, 11.))
                     .px(px(7.))
                     .py(px(3.))
                     .text_size(px(9.))

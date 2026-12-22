@@ -211,7 +211,7 @@ impl BoardView {
                     .text_color(p.ink_faint)
                     .cursor_pointer()
                     .hover(|close| close.text_color(p.ink))
-                    .child("\u{2715}")
+                    .child(kit::sign(gpui::assets::IconName::X, 12.))
                     .on_click(cx.listener(move |view, _, _, cx| view.close_pane(&close, cx))),
             )
             .children(mark)

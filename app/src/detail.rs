@@ -8,6 +8,7 @@
 //! A task whose agents run in built-in terminals has a strip of tabs: the
 //! details first, then one terminal for each of those agents.
 
+use gpui::assets::IconName;
 use gpui::component::scroll::ScrollableElement as _;
 use gpui::{
     AnyElement, App, Context, Keystroke, SharedString, Window, div, linear_color_stop, linear_gradient, prelude::*, px,
@@ -563,11 +564,11 @@ impl BoardView {
             .text_color(p.ink)
             .cursor_pointer()
             .hover(|b| b.border_color(p.accent))
-            .child(SharedString::from(format!(
-                "{} {}",
-                t.status.clone().unwrap_or_else(|| "unknown".into()),
-                if self.marking { "\u{25b8}" } else { "\u{25be}" }
-            )))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .child(SharedString::from(t.status.clone().unwrap_or_else(|| "unknown".into())))
+            .child(crate::kit::sign(if self.marking { IconName::ChevronRight } else { IconName::ChevronDown }, 12.))
             .on_click(cx.listener(|view, _, _, cx| {
                 cx.stop_propagation();
                 view.marking = !view.marking;
@@ -866,7 +867,7 @@ impl BoardView {
                                 .id(SharedString::from(format!("detail-tab-end-{n}")))
                                 .debug_selector(move || format!("detail-tab-end-{n}"))
                                 .text_color(p.ink_dim)
-                                .child("\u{2715}")
+                                .child(crate::kit::sign(IconName::X, 11.))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     cx.stop_propagation();
                                     view.hub.update(cx, |hub, cx| hub.end(&ending, cx));

@@ -932,7 +932,7 @@ impl BoardView {
                     }))
                     .children(t.prs.iter().find(|r| r.is_open() && r.url.is_some()).map(|pr| {
                         let url = pr.url.clone().unwrap_or_default();
-                        self.icon_button("thread-pr", gpui::component::IconName::Github)
+                        self.icon_button("thread-pr", gpui::assets::IconName::Github)
                             .tooltip(crate::overlay::tip(format!("open PR {} in the browser", pr.label)))
                             .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
                     }))

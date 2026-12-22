@@ -183,7 +183,7 @@ impl Pane {
                                 .id(SharedString::from(format!("term-end-{at}")))
                                 .debug_selector(move || format!("term-end-{at}"))
                                 .text_color(p.ink_dim)
-                                .child("\u{2715}")
+                                .child(crate::kit::sign(gpui::assets::IconName::X, 11.))
                                 .on_click(cx.listener(move |pane, _, _, cx| {
                                     cx.stop_propagation();
                                     pane.hub.update(cx, |hub, cx| hub.end(&ending, cx));

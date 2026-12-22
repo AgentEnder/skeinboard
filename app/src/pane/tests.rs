@@ -361,7 +361,7 @@ fn a_drag_over_part_of_a_line_is_what_the_comment_is_on(cx: &mut TestAppContext)
     assert_eq!((made[0].place.lines, made[0].place.span), (Some((3, 3)), Some((12, 18))));
     assert_eq!(made[0].text, "why this one?");
     assert!(made[0].asked.is_some() && !made[0].in_review, "a task of the person's own asks the agent");
-    pane.read_with(cx, |pane, _| assert!(pane.writing.is_empty()));
+    pane.read_with(cx, |pane, _| assert!(!pane.writing.iter().any(|w| matches!(w.kind, Kind::On(_)))));
     bounds(cx, &format!("thread-at-{}", made[0].id));
 }
 
@@ -528,11 +528,23 @@ fn a_thread_is_answered_and_resolved_from_its_card(cx: &mut TestAppContext) {
     assert_eq!(here(&pane, cx), "src/b.rs");
     bounds(cx, &format!("thread-at-{id}"));
     assert!(!bench.comments()[0].unread(), "a thread that was opened has been read");
+    // The box is there without asking, and escape leaves it with its words.
     click(cx, &format!("pane-reply-{id}"));
-    cx.simulate_input("then name it so");
+    cx.simulate_input("then name");
+    press(cx, "escape");
+    press(cx, "j");
+    settle(cx);
+    click(cx, &format!("pane-reply-{id}"));
+    cx.simulate_input(" it so");
     press(cx, "cmd-enter");
     cx.run_until_parked();
     no_failure(&pane, cx);
+    settle(cx);
+    let boxes = pane.read_with(cx, |pane, cx| {
+        let words = |w: &super::Writing| (w.kind.clone(), w.words.read(cx).value().to_string());
+        pane.writing.iter().map(words).collect::<Vec<_>>()
+    });
+    assert_eq!(boxes, [(Kind::Reply(id.clone()), String::new())], "a new box follows the one that was sent");
     assert_eq!(bench.comments()[0].replies.last().unwrap().text, "then name it so");
     click(cx, &format!("pane-resolve-{id}"));
     assert!(bench.comments()[0].resolved());

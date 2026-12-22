@@ -1,6 +1,7 @@
 //! What covers the pane before something goes out: the last look at a review,
 //! the text of a new pull request, and one commit read by itself.
 
+use gpui::assets::IconName;
 use gpui::component::Sizable as _;
 use gpui::component::checkbox::Checkbox;
 use gpui::component::diff::{Diff, DiffFile, DiffState};
@@ -262,7 +263,7 @@ impl ReviewPane {
                     .child(SharedString::from(title))
                     .child(div().flex_1())
                     .child(
-                        self.word("sheet-close", "\u{2715}")
+                        self.sign("sheet-close", IconName::X)
                             .on_click(cx.listener(|pane, _, _, cx| pane.close_sheet(cx))),
                     ),
             )

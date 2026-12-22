@@ -12,7 +12,6 @@ mod close;
 mod config;
 mod derive;
 mod detail;
-mod drawings;
 mod field;
 mod filtermenu;
 mod fonts;
@@ -67,6 +66,7 @@ use skbd_ops::agents::{self, Spawn};
 use skbd_ops::{edit, github};
 
 use card::MONO;
+use gpui::assets::IconName;
 use keys::MAC;
 use menubar::Command;
 use model::{Board, COLUMNS, OPEN, READING, Task};
@@ -2235,10 +2235,8 @@ impl BoardView {
     }
 
     /// A button that shows an icon.
-    fn icon_button(&self, id: &'static str, icon: impl Into<gpui::component::Icon>) -> gpui::base::Button {
-        // The wide space gives the button a label's height, and the icon sits over it.
-        let over = div().absolute().top_0().left_0().size_full().flex().items_center().justify_center();
-        self.button(id, "\u{2003}").child(over.child(gpui::component::Sizable::small(icon.into())))
+    fn icon_button(&self, id: &'static str, icon: IconName) -> gpui::base::Button {
+        self.button(id, kit::ROOM).child(kit::over(icon))
     }
 
     /// Whether the search has text or is being typed in.
@@ -2251,7 +2249,7 @@ impl BoardView {
         let p = &self.palette;
         if !self.searching() {
             return self
-                .icon_button("search", gpui::component::IconName::Search)
+                .icon_button("search", IconName::Search)
                 .tooltip(overlay::tip("search (/)"))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.filtering = true;
@@ -2488,7 +2486,8 @@ impl BoardView {
             // Elsewhere the window has the system's own close button.
             .when(MAC, |header| {
                 header.child(
-                    self.key("close", "\u{2715}", p.bad)
+                    self.key("close", kit::ROOM, p.bad)
+                        .child(kit::over(IconName::X))
                         .tooltip(overlay::tip("close"))
                         .on_click(|_, window, _| window.remove_window()),
                 )
@@ -2670,14 +2669,11 @@ impl BoardView {
                 cx.notify();
             }))
             .children(self.icon("done", 15.))
-            .child(format!(
-                "done {} {}",
-                {
-                    let (shown, held) = (self.filters.lane(&self.board, "done").len(), self.board.lane("done").len());
-                    if shown == held { held.to_string() } else { format!("{shown}/{held}") }
-                },
-                if self.drawer { "\u{25be}" } else { "\u{25b8}" }
-            ))
+            .child(format!("done {}", {
+                let (shown, held) = (self.filters.lane(&self.board, "done").len(), self.board.lane("done").len());
+                if shown == held { held.to_string() } else { format!("{shown}/{held}") }
+            }))
+            .child(kit::sign(if self.drawer { IconName::ChevronDown } else { IconName::ChevronRight }, 12.))
             .child(div().flex_1())
             .children(self.board.rate.as_ref().map(|rate| {
                 div()
@@ -3528,7 +3524,7 @@ pub fn run() {
     }
     #[cfg(target_os = "macos")]
     give_memory_back();
-    gpui::application().with_assets(drawings::Assets).run(|cx: &mut App| {
+    gpui::application().with_assets(gpui::assets::AllAssets).run(|cx: &mut App| {
         gpui::init(cx);
         fonts::load(cx);
         kit::init(cx);

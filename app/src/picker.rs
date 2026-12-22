@@ -131,9 +131,8 @@ impl BoardView {
                 .items_center()
                 .justify_center()
                 .bg(alpha(BLACK, 0.18))
-                .text_size(px(30.))
                 .text_color(p.ink_dim)
-                .child("\u{25b6}")
+                .child(crate::kit::sign(gpui::assets::IconName::Play, 28.))
                 .into_any_element()
         } else {
             img(pack.asset(&backdrop.src)).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element()
