@@ -695,6 +695,53 @@ fn install_menus(view: &Entity<BoardView>, cx: &mut VisualTestContext) {
     cx.update(|window, cx| menubar::install(cx, view, window.window_handle()));
 }
 
+/// Where the kit's control with this accessible name is.
+fn named(cx: &mut VisualTestContext, name: &str) -> gpui::Bounds<gpui::Pixels> {
+    cx.run_until_parked();
+    cx.update(|window, _| {
+        let all = gpui::base::test_support::snapshots(window);
+        let found: Vec<_> = all.iter().filter(|one| one.visible() && one.label() == Some(name)).collect();
+        let [one] = found.as_slice() else {
+            let names: Vec<_> = all.iter().filter_map(|one| one.label()).collect();
+            panic!("{} controls are named {name}, among {names:?}", found.len());
+        };
+        one.bounds()
+    })
+}
+
+#[gpui::test]
+fn a_system_with_no_menu_bar_has_the_menus_along_the_top_of_the_window(cx: &mut TestAppContext) {
+    let _store = Fixture::new("menustrip");
+    let (view, cx) = open(cx);
+    install_menus(&view, cx);
+    // Installing does this itself everywhere but on a Mac.
+    cx.update(|_, cx| {
+        let shown = Shown::of(view.read(cx));
+        menubar::show_strip(&shown, &view, cx);
+    });
+
+    let header = bounds(cx, "tab-board");
+    let mut left = px(0.);
+    for name in ["Skeinboard", "Board", "Task", "View", "Window", "Help"] {
+        let menu = named(cx, name);
+        assert!(menu.left() >= left && menu.bottom() <= header.top(), "{name} at {menu:?}, over {header:?}");
+        left = menu.right();
+    }
+
+    let help = named(cx, "Help").center();
+    cx.simulate_click(help, Modifiers::none());
+    let item = named(cx, "Keyboard Shortcuts").center();
+    cx.simulate_click(item, Modifiers::none());
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(v.help, "the item opens the list of keys"));
+
+    // The menu is gone and the board has its keys back.
+    press(cx, "escape");
+    view.read_with(cx, |v, _| assert!(!v.help));
+    press(cx, "/");
+    view.read_with(cx, |v, _| assert!(v.filtering));
+}
+
 /// Every item's wording, submenus included.
 fn wording(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Vec<String> {
     fn names(menu: &gpui::Menu, into: &mut Vec<String>) {

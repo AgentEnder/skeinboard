@@ -313,9 +313,18 @@ fn show(shown: &Shown, view: &Entity<BoardView>, cx: &mut App) {
     if MAC {
         return cx.set_menus(menus(shown));
     }
+    show_strip(shown, view, cx);
+}
+
+/// Draw the menus along the top of the window, for a system with no menu bar of its own.
+pub fn show_strip(shown: &Shown, view: &Entity<BoardView>, cx: &mut App) {
     let owned = menus(shown).into_iter().map(Menu::owned).collect();
     GlobalState::global_mut(cx).set_app_menus(owned);
-    let bar = view.update(cx, |view, cx| view.menu_strip.get_or_insert_with(|| AppMenuBar::new(cx)).clone());
+    let bar = view.update(cx, |view, cx| {
+        // The board draws the strip, so it is drawn again once there is one.
+        cx.notify();
+        view.menu_strip.get_or_insert_with(|| AppMenuBar::new(cx)).clone()
+    });
     bar.update(cx, |bar, cx| bar.reload(cx));
 }
 

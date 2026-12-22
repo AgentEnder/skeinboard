@@ -451,6 +451,24 @@ pub fn draw(args: &[String]) {
         );
         shot(&mut cx, name);
     }
+
+    // The menus as Linux and Windows have them, along the top of the window.
+    set(&mut cx, Box::new(|v, _| v.close_overlays()));
+    cx.update(|cx| {
+        let shown = crate::menubar::Shown::of(board.read(cx));
+        crate::menubar::show_strip(&shown, &board, cx);
+    });
+    shot(&mut cx, "menu-strip");
+    let menu = cx
+        .update_window(window.into(), |_, window, _| {
+            let all = gpui::base::test_support::snapshots(window);
+            all.iter().find(|one| one.label() == Some("Board")).map(|one| one.bounds().center())
+        })
+        .expect("the window is open")
+        .expect("the strip has a Board menu");
+    cx.simulate_mouse_down(window.into(), menu, left, bare);
+    cx.simulate_mouse_up(window.into(), menu, left, bare);
+    shot(&mut cx, "menu-strip-open");
 }
 
 /// Close whatever the last picture left open.
