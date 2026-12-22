@@ -97,7 +97,7 @@ Three more rules apply inside a loop:
 
 - A loop's review counts against the three reviews allowed at once. A fix does not, because it goes to the task's lead agent.
 - The reviewer is told that nobody is watching. Where the review skill would ask a question, it takes the stricter answer and says so in the draft.
-- An agent that sets `needs-input` or `failed` pauses the loop. It picks up again at the next `pr-open`.
+- An agent that sets `needs-input` pauses the loop. It picks up again when the task is next `pr-open`, so a fix that was held up is still reviewed. An agent that sets `failed` ends the loop.
 
 A fix goes to the task's lead agent in its terminal. The lead is the first agent the task lists, and [Agents](./agents.md#a-tasks-agents) covers the order. When the terminal is gone the agent is resumed in its own session, and a task that never had an agent gets a fresh one.
 

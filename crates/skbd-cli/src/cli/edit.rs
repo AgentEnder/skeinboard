@@ -40,6 +40,9 @@ pub(super) fn set(ops: &Ops, argv: &[String]) -> Result<()> {
     if set.loop_stopped {
         println!("{} review loop stopped, because its agent reported {}", set.id, set.status);
     }
+    if set.loop_paused {
+        println!("{} review loop paused, and goes on when the task is pr-open again", set.id);
+    }
     println!("{} -> {}{}", set.id, set.status, if set.archived { " (archived)" } else { "" });
     for t in &set.closed {
         println!("{}  {}  closed", t.id, t.at);

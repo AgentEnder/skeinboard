@@ -134,8 +134,10 @@ pub struct StatusSet {
     pub id: String,
     pub status: String,
     pub archived: bool,
-    /// The review loop ended, because the agent reported it failed or stopped to ask.
+    /// The review loop ended, because the agent reported it failed.
     pub loop_stopped: bool,
+    /// The review loop waits, because the agent stopped to ask. It goes on at the next `pr-open`.
+    pub loop_paused: bool,
     /// The agent tabs a finished task gave up.
     pub closed: Vec<Swept>,
 }
@@ -147,24 +149,31 @@ pub fn set_status(ops: &Ops, args: &SetStatus) -> Result<StatusSet> {
     let status = args.status.as_str();
     check_status(status)?;
     let mut task = ops.must_read(Some(&args.id))?;
+    let was_stopped = ["failed", "needs-input"].contains(&task.front.status.as_str());
     task.front.status = status.to_string();
     if let Some(note) = &args.note {
         task.front.note = Some(note.clone());
+    } else if was_stopped && status == "pr-open" {
+        // What the agent said when it stopped is over once it hands the PR back.
+        task.front.note = None;
     }
     // An agent that reports back has finished with the feedback it was sent for.
     if status == "pr-open" {
         task.front.addressing = None;
     }
-    // An agent that failed or stopped to ask has left its review loop with no
-    // next step, so the loop ends here and the card says only what went wrong.
-    let loop_stopped = ["failed", "needs-input"].contains(&status) && task.front.r#loop.take().is_some();
+    // An agent that failed has left its review loop with no next step, so the
+    // loop ends here. One that stopped to ask may yet hand the PR back, so its
+    // loop is kept and takes no step until the task is `pr-open` again.
+    let loop_stopped = status == "failed" && task.front.r#loop.take().is_some();
+    let loop_paused = status == "needs-input" && task.front.r#loop.is_some();
     let res = ops.save(&mut task)?;
     // A task marked finished by hand gives up its agent's tab as a scan would.
     let mut closed = Vec::new();
     if store::is_terminal(status) && task.front.lead_block().is_some() {
         closed = ops.mux.sweep(false)?.into_iter().filter(|t| t.closed).collect();
     }
-    Ok(StatusSet { id: task.id, status: status.to_string(), archived: res.archived, loop_stopped, closed })
+    let (id, status, archived) = (task.id, status.to_string(), res.archived);
+    Ok(StatusSet { id, status, archived, loop_stopped, loop_paused, closed })
 }
 
 #[derive(Clone, Debug, Default)]

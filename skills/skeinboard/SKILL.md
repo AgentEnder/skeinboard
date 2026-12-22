@@ -221,8 +221,8 @@ review found changes needed. The card shows `review loop 2/5` while it runs, and
   question the review skill would ask, and says so in the draft.
 - The reviewer records where it saved the draft (`skbd verdict … --draft <path>`), which is what
   the fix brief points at.
-- An agent that stops to ask (`needs-input`) or fails pauses the loop. It picks up at the next
-  `pr-open`.
+- An agent that stops to ask (`needs-input`) pauses the loop. It picks up at the next `pr-open`.
+  An agent that fails (`failed`) ends it.
 - The loop is `loop:` in the task's record, and `jobs.loopStep` decides the step.
 
 **A review that found changes needed on your PR is your move** until you push, unless a loop is

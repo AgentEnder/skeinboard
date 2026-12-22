@@ -837,7 +837,17 @@ fn a_review_loop_follows_each_verdict() {
         "an agent that reports failure ends its loop"
     );
     s.work(&["set", id, "pr-open"]);
+    // An agent that stops to ask in the middle of a fix keeps its loop, which waits for it.
     looping(1);
+    s.edit(id, |text| text.replacen("  last: review\n", "  last: fix\n", 1));
+    let asked = s.work(&["set", id, "needs-input", "--note", "the push failed"]);
+    assert!(asked.out.contains("review loop paused, and goes on when the task is pr-open again"), "{}", asked.out);
+    let waiting = s.card(id);
+    assert_eq!(s.show(id)["loop"]["round"], 1, "the loop is kept");
+    assert_eq!((waiting["lane"].as_str(), &waiting["next"]), (Some("mine"), &Value::Null), "and owes nothing yet");
+    s.work(&["set", id, "pr-open"]);
+    assert_eq!(s.card(id)["next"], "review", "the fix it handed back is reviewed");
+    assert_eq!(s.show(id)["note"], Value::Null, "and what it said when it stopped is gone");
     assert_eq!(s.work(&["loop", id, "off"]).out, format!("{id} review loop stopped"));
     assert_eq!(s.show(id)["loop"], Value::Null, "a loop can be stopped by hand");
 }
