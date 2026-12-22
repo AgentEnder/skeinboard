@@ -265,6 +265,7 @@ fn comments_reach_the_agent_whole_and_in_order_however_they_are_sent() {
         assert!(text.contains("> TWO\n> three"), "{text}");
         assert!(text.contains(&format!("Line one of {n}\nline two of {n}")), "{text}");
         assert!(text.contains(&format!("skbd reply t-7/{id} ")), "{text}");
+        assert!(text.contains(skbd_ops::said::IN_THE_THREAD), "{text}");
     }
     assert!(bench.get(&ids[0]).asked.unwrap().sent_at.is_some());
 }

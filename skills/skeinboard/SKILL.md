@@ -191,6 +191,8 @@ skbd comments <id>                                                   # what is s
 ```
 
 - Answer in the thread with `skbd reply`. The user reads the pane and not your terminal.
+- Write the answer once. After the reply, end your turn with only `Answered in the thread.`, which
+  the board leaves out of the chat. Anything else you write there shows up as a second message.
 - When a comment asks for a change, make one commit for that comment and do not push. The user
   reads the commit from the thread and pushes it. `--addressed` records your last commit.
 - Never resolve a comment or answer on GitHub. Both are the user's to do.

@@ -175,6 +175,9 @@ pub fn dir(store_dir: &Path) -> PathBuf {
 /// How the first line of a comment sent to an agent ends.
 pub const FROM_THE_PANE: &str = "from the board's review pane.";
 
+/// What an agent ends its turn with when a comment's thread already has its answer.
+pub const IN_THE_THREAD: &str = "Answered in the thread.";
+
 /// Whether the board typed a message itself: a brief to read, or a message it passed on.
 fn from_the_board(text: &str) -> bool {
     let brief = text.starts_with("Read ") && text.contains("/briefs/") && text.contains("follow it exactly");
@@ -191,7 +194,8 @@ pub fn is_of(kept: &str, text: &str) -> bool {
 
 fn kept(said: Said) -> Option<Said> {
     let text = said.text.trim();
-    if text.is_empty() || (!said.agent && from_the_board(text)) {
+    let left_out = if said.agent { text == IN_THE_THREAD } else { from_the_board(text) };
+    if text.is_empty() || left_out {
         return None;
     }
     let text = match text.char_indices().nth(MOST) {
@@ -284,6 +288,14 @@ mod tests {
         // What is left of a long paste is still known as that paste.
         assert!(is_of(&long, &"é".repeat(MOST + 5)) && !is_of(&long, "é"));
         assert!(is_of("push it", " push it ") && !is_of("push\u{2026}", "push it"));
+    }
+
+    #[test]
+    fn an_agents_word_that_it_answered_in_a_thread_is_left_out() {
+        let said = |text: &str| kept(Said { at: "t".into(), agent: true, text: text.into() }).map(|said| said.text);
+        assert_eq!(said(&format!("{IN_THE_THREAD}\n")), None);
+        let more = format!("{IN_THE_THREAD} The tests also fail on main.");
+        assert_eq!(said(&more), Some(more.clone()));
     }
 
     #[test]

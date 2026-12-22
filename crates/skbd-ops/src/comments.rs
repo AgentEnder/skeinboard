@@ -459,7 +459,10 @@ fn message(task: &Task, waiting: &Waiting) -> String {
 
 /// How the agent is to answer, and what it may change.
 fn rules(front: &Front, comment: &Comment, name: &str) -> String {
-    let answer = format!("Answer in its thread with `skbd reply {name} \"...\"`, and keep it short.");
+    let answer = format!(
+        "Answer in its thread with `skbd reply {name} \"...\"`, and keep it short. The person reads it there, so do not write it again. End your turn with only this line: {}",
+        crate::said::IN_THE_THREAD
+    );
     let read_only = front.open_prs().next().is_some_and(|pr| pr.read_only);
     let github = match comment.thread {
         Some(_) => " Your answer is shown to the person and to nobody on GitHub. Do not post there.",
