@@ -1,6 +1,6 @@
 # Skeinboard
 
-A piece of work often spans a GitHub issue, a Linear ticket and a pull request or two. Skeinboard
+A piece of work often spans an issue, a pull request or two, and sometimes a Linear ticket. Skeinboard
 puts them on **one card per job**, in a native macOS app, in columns by who the job is waiting on.
 
 ![The board with a day of sample tasks in six columns](docs-site/public/pictures/board.jpg)
@@ -16,8 +16,8 @@ brew tap AgentEnder/skeinboard https://github.com/AgentEnder/skeinboard
 brew install AgentEnder/skeinboard/skbd
 ```
 
-This builds from source, so it needs macOS and Xcode. `docs/install.md` covers signing in to GitHub
-and Linear.
+This builds from source, so it needs macOS and Xcode. `docs/install.md` covers the rest of the
+setup, and `docs/linear.md` connects Linear if you use it.
 
 To run it from a checkout:
 

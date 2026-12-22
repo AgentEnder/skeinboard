@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DOC_SLUGS } from '../../docs.nav';
 import { REPO_BRANCH, REPO_URL } from '../../site';
+import { checkAnchors } from './docs';
 import { extractH1, renderMarkdown, resolveDocHref, stripH1 } from './markdown';
 
 describe('resolveDocHref', () => {
@@ -51,5 +52,23 @@ describe('rendering', () => {
 describe('the nav manifest', () => {
   it('names each page once', () => {
     expect(new Set(DOC_SLUGS).size).toBe(DOC_SLUGS.length);
+  });
+});
+
+describe('checkAnchors', () => {
+  const page = (slug: string, renderedHtml: string) => ({ slug, renderedHtml });
+  const agents = page('agents', '<h2 id="states">States</h2>');
+
+  it('allows a link to a heading on its own page or another', () => {
+    const board = page(
+      'board',
+      '<h2 id="a">A</h2><a href="#a"></a><a href="/docs/agents#states"></a>',
+    );
+    expect(() => checkAnchors([agents, board])).not.toThrow();
+  });
+
+  it('names the page that holds a dead link', () => {
+    const board = page('board', '<a href="/docs/agents#gone"></a>');
+    expect(() => checkAnchors([agents, board])).toThrow('board.md links to agents.md#gone');
   });
 });

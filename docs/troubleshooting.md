@@ -16,21 +16,7 @@ On the board, a failed action stays on its task until you dismiss it or act on t
 
 ## The header shows `⚠ no Linear`
 
-The last sweep covered GitHub only. The badge's tooltip gives the reason.
-
-```text
-linear skipped: LINEAR_TOKEN not set, so tickets are missing
-```
-
-A sweep reads Linear only when `LINEAR_TOKEN` is in the environment the board was opened from. The token is never stored in `config.json`. Close the board, set `LINEAR_TOKEN` in that terminal and open the board again.
-
-```bash
-LINEAR_TOKEN=<token> skbd
-```
-
-`linear skipped: <reason>` with any other reason means the Linear request failed, and the reason is Linear's own. `linear skipped (--no-linear)` comes only from a `skbd scan` that was passed the flag.
-
-More on sweeps is in [The sweep](./scan.md).
+The last sweep could not read Linear. Hover over the mark for the reason, and see [Linear](./linear.md#the-header-says--no-linear) for what to do about each one.
 
 ## A multiplexer "is not reachable"
 
@@ -38,7 +24,7 @@ The chosen multiplexer did not answer. The footer's **agents** label turns red, 
 
 Start the chosen multiplexer, or choose one that is reachable. Click the **agents** label to switch to the next driver, or pick one under **Board > Agents Run In**. **Wherever the Board Was Started** forgets the choice and goes by where the board was started.
 
-`SKBD_MUX` overrides the saved choice for one run, so check that it is not set to a driver you do not run. How the driver is picked is in [Agents](./agents.md#multiplexers).
+`SKBD_MUX` overrides the saved choice for one run, so check that it is not set to a driver you do not run. How the driver is picked is in [Terminals](./terminals.md#multiplexers).
 
 `skbd mux` in a terminal lists every driver and says which ones answer.
 
@@ -182,4 +168,4 @@ To spend less:
 - Narrow the sweep to one org with `github.org`, under the GitHub plugin in the **Plugins** section.
 - Pick **refetch** in a card's menu when one card is all you need.
 
-The allowance resets on GitHub's clock, and the footer's tooltip gives the time. Quota is covered in [The sweep](./scan.md#api-quota).
+The allowance resets on GitHub's clock, and the footer's tooltip gives the time. Quota is covered in [Sweeps](./scan.md#api-quota).

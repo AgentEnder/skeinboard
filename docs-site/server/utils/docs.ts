@@ -92,7 +92,26 @@ export async function scanAndRenderDocs(docsDir: string): Promise<DocPage[]> {
     }
   }
 
+  checkAnchors(pages);
   return pages;
+}
+
+/** Stop the build on a link to a heading that its page does not have. */
+export function checkAnchors(pages: Pick<DocPage, 'slug' | 'renderedHtml'>[]): void {
+  const ids = new Map(
+    pages.map((page) => [
+      page.slug,
+      new Set([...page.renderedHtml.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1])),
+    ]),
+  );
+  const dead = pages.flatMap((page) =>
+    [...page.renderedHtml.matchAll(/href="(?:[^"#]*\/docs\/([\w-]+))?#([^"]+)"/g)]
+      .filter(([, slug, anchor]) => !ids.get(slug ?? page.slug)?.has(decodeURIComponent(anchor)))
+      .map(([, slug, anchor]) => `${page.slug}.md links to ${slug ?? page.slug}.md#${anchor}`),
+  );
+  if (dead.length > 0) {
+    throw new Error(`[docs-site] No such heading:\n${dead.join('\n')}`);
+  }
 }
 
 /** Build the grouped sidebar navigation from the manifest. */

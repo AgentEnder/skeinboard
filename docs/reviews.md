@@ -1,6 +1,6 @@
-# Reviews and the review loop
+# Reviews
 
-Skeinboard starts an agent on a pull request, and the agent records what it found as a verdict on the task. A review is a draft for you to read. The reviewing agent posts nothing to GitHub, Linear or Slack.
+Skeinboard starts an agent on a pull request, and the agent records what it found as a verdict on the task. A review is a draft for you to read. The reviewing agent posts nothing.
 
 The review loop repeats that for a PR of your own. The board reviews the PR, sends the findings to the task's agent to fix, and reviews again until a review passes.
 
@@ -19,9 +19,7 @@ A review makes no worktree. The agent starts in the task's worktree when the tas
 
 ### Three at a time
 
-The board opens queued reviews itself. After every load it counts the review agents that are working, plus any terminal opened in the last 90 seconds, and opens the next queued review when fewer than three are counted. An agent that is blocked or idle does not hold a place.
-
-The queue is kept on the task records, so it survives a restart of the app. It waits while no multiplexer is reachable. A review that cannot start is taken out of the queue, and the reason is written to the log.
+The board opens queued reviews itself and keeps up to three working at once. An agent that is blocked or idle does not hold a place. The queue survives a restart of the app. A review that cannot start is taken out of the queue, and the reason is written to the log.
 
 ### What the reviewer is told
 
@@ -29,9 +27,7 @@ The brief tells the agent to look for a skill named `review-pr`, either in its l
 
 When the repo has none, the agent reads the PR through `gh`, judges it against a fixed list of questions, sorts its findings into blocking findings and suggestions, and writes a draft to `<store>/drafts/<task>-review.md`. For somebody else's PR it is told not to check the code out, install its dependencies or run anything from it.
 
-The brief also says where the agent is. In the task's worktree, it says the agent is already there, at the PR's head. In the main checkout, it tells the agent to read the PR through `gh` as its reviewer would see it, and not to check the PR out there.
-
-You can add your own instructions to this brief for one repo or all of them. See [Prompts per repository](./prompts.md).
+You can add your own instructions to this brief for one repo or all of them. See [Prompts](./prompts.md).
 
 ## Review your own pull request
 
@@ -71,13 +67,15 @@ Marking a draft ready notifies the PR's reviewers, which is why the button takes
 
 ## The review loop
 
-The loop needs a task with an open PR you can push to. That is a PR of yours, or a contributor's PR that allows edits from maintainers. Your own PR must be `pr-open`. A contributor's PR nobody has worked yet is `triaged`, and the loop starts from there too. Fixes to a contributor's PR are added as new commits on their branch, and the agent is told never to amend, rebase or force-push it. Each round is one review. `work.reviewRounds` sets how many rounds one reviewer gets. The default is 5, and 0 turns the loop off. The count starts again whenever a different agent takes the review over.
+In the loop, one agent reviews a PR and the task's own agent fixes what the review found, until a review passes. It works on any open PR you can push to, which includes a contributor's PR that allows edits from maintainers. Fixes to a contributor's PR are added as new commits, and the agent is told never to rewrite their branch.
+
+Each round is one review. `work.reviewRounds` sets how many rounds one reviewer gets. The default is 5, and 0 turns the loop off.
 
 ![A reviewer at work in the second tab of the task](../docs-site/public/pictures/review-loop.jpg)
 
 ### How it starts
 
-- **work it** on an issue or a Linear ticket starts a loop, and so does a new task started from the board. The loop takes its first step when the agent hands back a PR.
+- **work it** on an issue or a ticket starts a loop, and so does a new task started from the board. The loop takes its first step when the agent hands back a PR.
 - For a PR that already exists, right-click the card and pick **review and fix until it passes**.
 
 The menu item is offered for a task that is `pr-open` or `triaged` and has an open PR you can push to.
@@ -87,7 +85,7 @@ The menu item is offered for a task that is `pr-open` or `triaged` and has an op
 1. The board starts a review of the PR once the task's agent has stopped working.
 2. The reviewer records a verdict.
 3. On `changes-needed`, the board sends the task's lead agent a `fix` brief. The brief points at the review draft and tells the agent to check each blocking finding against the code, fix the ones that hold, push, and set the task back to `pr-open`.
-4. That `pr-open` starts the next review. An agent that has not started on the fix within a minute of being sent it counts as stopped, and the next review starts then.
+4. The next review starts.
 
 A `passed` verdict ends the loop. So does a `changes-needed` in the last round, and the card then goes to **your move** and says the review found changes needed.
 
@@ -95,9 +93,8 @@ The card's chip says which step the loop is on. It reads `review loop next`, dra
 
 To stop a loop, right-click the card and pick **stop review loop**. Stopping a loop leaves the agent and the PR as they are.
 
-Three more rules apply inside a loop:
+Two more rules apply inside a loop:
 
-- A loop's review counts against the three reviews allowed at once. A fix does not, because it goes to the task's lead agent.
 - The reviewer is told that nobody is watching. Where the review skill would ask a question, it takes the stricter answer and says so in the draft.
 - An agent that sets `needs-input` pauses the loop. It picks up again when the task is next `pr-open`, so a fix that was held up is still reviewed. An agent that sets `failed` ends the loop.
 
@@ -115,15 +112,13 @@ After the first `passed`, another agent reviews the PR once more. `work.secondRe
 | an agent's name  | that agent, unless it is the one that did the work                              |
 | `off`            | nobody. The first `passed` ends the loop                                        |
 
-The second reviewer is added to the end of the task's list of agents, as an extra agent in a terminal labelled `<task>-review`. The task's lead agent keeps its place and gets the fixes. The card shows the lead's state chip and one more for the second reviewer. While the second reviewer has the PR the card's chip reads `codex reviewing 1/5`, the task sits in **in motion**, and the first review's verdict chip is hidden until the loop ends.
+The second reviewer runs in a terminal of its own, as an extra agent on the task. The card's chip reads `codex reviewing 1/5` while it has the PR.
 
-The round count starts again for the second reviewer, so it gets the same `work.reviewRounds` rounds the first reviewer had. Its `passed` ends the loop. Its `changes-needed` goes back to the task's lead agent as a `fix`, and the second reviewer reviews again. A `changes-needed` in its last round ends the loop and leaves the card in **your move**.
-
-The second reviewer's terminal stays open while its review is in progress. Once the review is over and the agent has stopped, its terminal is closed and its entry is dropped from the list. A second reviewer of the same kind left from an earlier round is closed before the next one opens.
+It gets as many rounds as the first reviewer had. A pass ends the loop. Anything it finds goes back to the task's lead agent to fix. If its last round still needs changes, the loop ends and the card goes to **your move**. Its terminal closes once the review is over.
 
 ### When the loop runs
 
-The app drives the loop. It runs only while the board is open and a multiplexer is reachable. With the board closed, a task stays where its last step left it, and the loop continues when you open the board again. Multiplexers are covered in [Agents](./agents.md).
+The app drives the loop. It runs only while the board is open and a multiplexer is reachable. With the board closed, a task stays where its last step left it, and the loop continues when you open the board again. [Terminals](./terminals.md) covers multiplexers.
 
 ## Merge
 
@@ -133,7 +128,7 @@ Skeinboard squash-merges the PR. The commit message is the PR's title with its n
 
 ## Feedback from human reviewers
 
-Comments that arrive on your PR after its last push are tracked apart from verdicts. The card gains an **address feedback** button, and the task's details list the comments under **FEEDBACK** with **address feedback** and **dismiss feedback**. The sweep collects them, so the details are in [The sweep](./scan.md#review-feedback).
+Comments that arrive on your PR after its last push are tracked apart from verdicts. The card gains an **address feedback** button, and the task's details list the comments under **FEEDBACK** with **address feedback** and **dismiss feedback**. The sweep collects them, so the details are in [Sweeps](./scan.md#review-feedback).
 
 ## Ask for review in Slack
 

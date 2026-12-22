@@ -1,4 +1,5 @@
 import { Link } from '../../components/Link';
+import { REPO_URL } from '../../site';
 import { applyBaseUrl } from '../../utils/base-url';
 
 const LANES = [
@@ -27,19 +28,22 @@ const LINK = 'text-accent no-underline hover:underline';
 export default function LandingPage() {
   return (
     <div className="mx-auto max-w-6xl px-5 sm:px-8">
-      <section className="pt-14 pb-10 sm:pt-20">
-        <h1 className="t-display max-w-[18ch]">One card per job.</h1>
-        <p className="t-lede mt-5 max-w-[56ch]">
-          A macOS board for the issues, tickets and pull requests you own, and for the coding agents
-          working on them.
-        </p>
-        <div className="mt-7 flex flex-wrap gap-3">
-          <Link href="/docs/install" className="btn btn-primary no-underline">
-            Install
-          </Link>
-          <Link href="/docs/getting-started" className="btn btn-quiet no-underline">
-            Take the tour
-          </Link>
+      <section className="grid items-end gap-x-14 gap-y-6 pt-12 pb-10 sm:pt-16 lg:grid-cols-[1fr_1fr]">
+        <h1 className="t-display">See which pull request needs you next</h1>
+        <div>
+          <p className="t-lede max-w-[52ch]">
+            Skeinboard is a macOS board for your GitHub issues and pull requests, and for the coding
+            agents working on them. Each job is one card, in a column that says who it is waiting
+            on.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Link href="/docs/install" className="btn btn-primary">
+              Install
+            </Link>
+            <Link href="/docs/getting-started" className="btn btn-quiet">
+              Follow one task through
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -51,15 +55,15 @@ export default function LandingPage() {
         alt="The board with a day of sample tasks in six columns, from to start to ready to merge."
       />
 
-      <section className="grid gap-x-14 gap-y-10 pt-16 pb-16 md:grid-cols-[1fr_1.15fr]">
+      <section className="grid gap-x-14 gap-y-8 pt-20 md:grid-cols-[1fr_1.15fr]">
         <div>
-          <h2 className="t-heading mb-4">Sorted by who it is waiting on</h2>
-          <p className="text-text-2 leading-relaxed mb-4">
-            Skeinboard reads your issues, tickets and pull requests from GitHub and Linear, and puts
-            the ones that link to each other on one card. The column comes from the state of the
-            pull request and the agent, so a card moves by itself when either one changes.
+          <h2 className="t-heading mb-3">The cards move themselves</h2>
+          <p className="leading-relaxed mb-4">
+            A card&apos;s column comes from its pull request and its agent. When a check fails or a
+            reviewer approves, the card moves without you touching it. Start with{' '}
+            <strong>your move</strong> and work to the right.
           </p>
-          <p className="text-text-2 leading-relaxed">
+          <p>
             <Link href="/docs/board" className={LINK}>
               How the columns are decided
             </Link>
@@ -75,42 +79,56 @@ export default function LandingPage() {
         </dl>
       </section>
 
-      <section className="pb-16 max-w-[68ch]">
-        <h2 className="t-heading mb-4">Agents work from the cards</h2>
-        <p className="text-text-2 leading-relaxed mb-4">
-          Press a card&apos;s button to put Claude Code or Codex on the task, in a git worktree of
-          its own. Its terminal runs inside the board, or in herdr, tmux or Orca if you use one.
-          When the agent has a question, the card moves to <strong>your move</strong> and you answer
-          it there.
-        </p>
-        <p className="text-text-2 leading-relaxed mb-4">
-          The board can also review the pull request with a second agent, send back what it found
-          and review again until it passes. Merging stays with you.
-        </p>
-        <p className="text-text-2 leading-relaxed">
-          <Link href="/docs/agents" className={LINK}>
-            Agents
-          </Link>{' '}
-          and{' '}
-          <Link href="/docs/reviews" className={LINK}>
-            the review loop
-          </Link>
-        </p>
+      <section className="grid items-center gap-x-14 gap-y-8 pt-20 lg:grid-cols-[1.6fr_1fr]">
+        <img
+          className="shot"
+          src={applyBaseUrl('/pictures/agent-asks.jpg')}
+          width={1800}
+          height={1133}
+          loading="lazy"
+          alt="An agent's terminal, with a form under it that asks whether to fix a second export too."
+        />
+        <div className="max-lg:order-first">
+          <h2 className="t-heading mb-3">Put an agent on a card</h2>
+          <p className="leading-relaxed mb-4">
+            <strong>work it</strong> starts Claude Code or Codex on the issue, in a git worktree of
+            its own. When the agent needs a decision, it asks you on the board and waits.
+          </p>
+          <p className="leading-relaxed mb-4">
+            A second agent reviews the draft, and the first one fixes what it finds. You read the
+            result and decide whether to merge.
+          </p>
+          <p>
+            <Link href="/docs/agents" className={LINK}>
+              Working with agents
+            </Link>
+          </p>
+        </div>
       </section>
 
-      <section className="pb-24 max-w-[68ch]">
-        <h2 className="t-heading mb-4">Install</h2>
-        <pre className="start-code">
+      <section className="pt-20 pb-20">
+        <h2 className="t-heading mb-3">Install</h2>
+        <p className="leading-relaxed mb-4 max-w-[62ch]">
+          You need macOS 12 or later, Xcode, and the GitHub CLI signed in. Homebrew builds the app
+          on your machine in about five minutes.
+        </p>
+        <pre className="start-code max-w-3xl">
           <code>{START}</code>
         </pre>
-        <p className="mt-4 text-text-2 leading-relaxed">
-          The board needs macOS 12 or later, Xcode, and <code>gh</code> signed in. Homebrew builds
-          it from source, which takes about five minutes.{' '}
-          <Link href="/docs/install" className={LINK}>
-            Linear and other setup
-          </Link>
-        </p>
       </section>
+
+      <footer className="flex flex-wrap gap-x-8 gap-y-2 border-t border-hairline py-8 text-sm text-text-3">
+        <Link href="/docs" className="hover:text-text">
+          Docs
+        </Link>
+        <a href={REPO_URL} className="hover:text-text">
+          GitHub
+        </a>
+        <a href={`${REPO_URL}/issues`} className="hover:text-text">
+          Report a problem
+        </a>
+        <span className="sm:ml-auto">MIT license</span>
+      </footer>
     </div>
   );
 }

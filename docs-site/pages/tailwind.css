@@ -1,16 +1,14 @@
 @import 'tailwindcss' source('../');
 
 /* ════════════════════════════════════════════════════════════════════
-   Skeinboard docs — theme
+   Skeinboard docs
 
-   The palette is sampled from the board itself: the deep navy of its
-   default theme, its amber accent, and the colour each lane carries.
-   A lane diagram on a page then reads as the board, not a drawing of it.
+   The palette is the skein theme pack's, from `themes/skein/theme.json`, so a
+   page sits with the pictures of the board on it. The light palette is the
+   same plum and amber, taken to the other end.
 
-   One rule governs colour: A COLOUR OTHER THAN AMBER IS A LANE. Green is
-   to do, pink is the community's move, purple is an agent at work, orange
-   is your move, blue is in review. If a swatch on this site is coloured,
-   it is saying who a task is waiting on.
+   A colour other than amber is a lane. If something on this site is coloured,
+   it says who a task is waiting on.
    ════════════════════════════════════════════════════════════════════ */
 
 :root {
@@ -20,72 +18,69 @@
      the rail's sticky offset all read this one value. */
   --sk-header-h: 56px;
 
-  /* Surfaces — the board's navy, from `Palette::default` in app/src/theme.rs. */
-  --sk-bg: #0a0e1a;
-  --sk-panel: #121a2e;
-  --sk-well: #1a2340;
-  --sk-raised: #212c4e;
-  --sk-hairline: #232d4a;
-  --sk-hairline-strong: #2b3759;
+  /* Surfaces */
+  --sk-bg: #16131b;
+  --sk-panel: #1e1a25;
+  --sk-well: #221d2b;
+  --sk-raised: #30293c;
+  --sk-hairline: #322b3d;
+  --sk-hairline-strong: #4a4059;
 
   /* Text */
-  --sk-text: #e9edf7;
-  --sk-text-2: #b3bdd3;
-  --sk-text-3: #7a86a3;
+  --sk-text: #f1ebe4;
+  --sk-text-2: #cbc1c8;
+  --sk-text-3: #a59aa8;
 
-  /* Accent — the board's amber. Navigation and links only. */
-  --sk-accent: #ffcf3f;
-  --sk-accent-hi: #ffe9a0;
-  --sk-accent-wash: rgba(255, 207, 63, 0.12);
+  /* Navigation, links and the one button that matters. */
+  --sk-accent: #e8a35a;
+  --sk-accent-hi: #f6cf9d;
+  --sk-accent-wash: rgba(232, 163, 90, 0.12);
 
-  /* Lanes. Reserved. */
-  --sk-todo: #52e07a;
-  --sk-community: #ff6b9a;
-  --sk-active: #b06bf0;
-  --sk-mine: #ff8a4a;
-  --sk-review: #5ab0ff;
-  --sk-ready: #ffcf3f;
-  --sk-broken: #ff5f52;
+  /* Lanes */
+  --sk-todo: #7fc8a9;
+  --sk-community: #e88aa8;
+  --sk-active: #c89bf0;
+  --sk-mine: #f08a5d;
+  --sk-review: #6fb1e8;
+  --sk-ready: #7fc8a9;
+  --sk-broken: #ec6a5e;
 
   /* What the prose styles call the three alert colours. */
   --sk-approve: var(--sk-todo);
   --sk-deny: var(--sk-broken);
   --sk-pending: var(--sk-mine);
 
-  --sk-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -8px rgb(0 0 0 / 0.55);
   --sk-shadow-lift: 0 2px 4px rgb(0 0 0 / 0.4), 0 24px 60px -12px rgb(0 0 0 / 0.7);
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
 
-  --sk-bg: #f5f6fa;
+  --sk-bg: #faf9fb;
   --sk-panel: #ffffff;
-  --sk-well: #eef0f6;
-  --sk-raised: #e3e7f0;
-  --sk-hairline: #dde1ec;
-  --sk-hairline-strong: #c3c9da;
+  --sk-well: #f2eff5;
+  --sk-raised: #e9e4ee;
+  --sk-hairline: #e2dce8;
+  --sk-hairline-strong: #c9c0d2;
 
-  --sk-text: #131a2e;
-  --sk-text-2: #434d68;
-  --sk-text-3: #6b7590;
+  --sk-text: #231c2c;
+  --sk-text-2: #4a4154;
+  --sk-text-3: #6d6278;
 
-  /* Amber on white fails contrast as text, so the light accent is the
-     board's dark amber. */
-  --sk-accent: #8a5f08;
-  --sk-accent-hi: #5f4104;
-  --sk-accent-wash: rgba(154, 111, 16, 0.12);
+  /* The pack's `accent-dk`, since its amber is too pale to read on white. */
+  --sk-accent: #8a5a22;
+  --sk-accent-hi: #6b4313;
+  --sk-accent-wash: rgba(138, 90, 34, 0.1);
 
-  --sk-todo: #1f8a43;
-  --sk-community: #c2315f;
-  --sk-active: #7a3fc0;
-  --sk-mine: #c2551a;
-  --sk-review: #1f6fc2;
-  --sk-ready: #8a5f08;
-  --sk-broken: #c0392b;
+  --sk-todo: #2c7a5b;
+  --sk-community: #b03e63;
+  --sk-active: #7c46b0;
+  --sk-mine: #b4501f;
+  --sk-review: #2a6da6;
+  --sk-ready: #2c7a5b;
+  --sk-broken: #b83a2f;
 
-  --sk-shadow: 0 1px 2px rgb(16 20 46 / 0.06), 0 12px 28px -10px rgb(16 20 46 / 0.14);
-  --sk-shadow-lift: 0 2px 6px rgb(16 20 46 / 0.08), 0 24px 56px -14px rgb(16 20 46 / 0.22);
+  --sk-shadow-lift: 0 2px 6px rgb(35 28 44 / 0.08), 0 24px 56px -14px rgb(35 28 44 / 0.22);
 }
 
 /* `inline` keeps the var() reference in every generated utility, so the
@@ -114,7 +109,6 @@
   --color-lane-ready: var(--sk-ready);
   --color-lane-broken: var(--sk-broken);
 
-  --font-display: 'Martian Mono', ui-monospace, monospace;
   --font-sans: 'Instrument Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', monospace;
 
@@ -199,55 +193,46 @@ pre,
 /* ════════════════════════════════════════════════════════════════════
    TYPE ROLES
 
-   The display face is a monospace, the same voice as the commands the
-   pages describe. It is tightened hard, because mono tracking that reads
-   well at 13px falls apart at 60px.
+   Headings are heavy and close-set, as the lettering on the board is. Mono
+   is for what somebody types or reads in a terminal.
    ════════════════════════════════════════════════════════════════════ */
 
-.t-display {
-  font-family: 'Martian Mono', ui-monospace, monospace;
-  font-weight: 600;
-  letter-spacing: -0.055em;
-  line-height: 0.98;
-  color: var(--sk-text);
-  font-size: clamp(2.1rem, 5.4vw, 3.9rem);
-}
-
-.t-title {
-  font-family: 'Martian Mono', ui-monospace, monospace;
-  font-weight: 600;
-  letter-spacing: -0.045em;
-  line-height: 1.08;
-  color: var(--sk-text);
-  font-size: clamp(1.6rem, 3.2vw, 2.3rem);
-}
-
+.t-display,
+.t-title,
 .t-heading {
-  font-family: 'Martian Mono', ui-monospace, monospace;
-  font-weight: 600;
-  letter-spacing: -0.035em;
-  line-height: 1.25;
   color: var(--sk-text);
-  font-size: 1.05rem;
+  font-weight: 700;
+  text-wrap: balance;
+}
+.t-display {
+  font-size: clamp(2.4rem, 5vw, 3.6rem);
+  letter-spacing: -0.022em;
+  line-height: 1.04;
+}
+.t-title {
+  font-size: clamp(1.85rem, 3.2vw, 2.4rem);
+  letter-spacing: -0.014em;
+  line-height: 1.12;
+}
+.t-heading {
+  font-size: 1.35rem;
+  letter-spacing: -0.014em;
+  line-height: 1.3;
 }
 
-/* Eyebrow — the site's smallest structural label. */
-.t-eyebrow {
-  font-family: 'Martian Mono', ui-monospace, monospace;
-  font-size: 0.6rem;
-  font-weight: 500;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--sk-text-3);
-  line-height: 1;
+/* A link in a lede reads as a link. Every other class sets its own. */
+.t-lede a {
+  color: var(--sk-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-/* The rule that runs out from an eyebrow to the end of its row. It is the
-   one hairline drawn straight onto the page, so it takes the strong token. */
-.section-rule {
-  flex: 1;
-  height: 1px;
-  background: var(--sk-hairline-strong);
+/* The name over a group of links. */
+.t-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--sk-text);
 }
 
 .t-lede {
@@ -331,7 +316,6 @@ pre,
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  font-family: 'Instrument Sans', system-ui, sans-serif;
   font-size: 0.88rem;
   font-weight: 600;
   letter-spacing: 0.005em;
@@ -353,12 +337,8 @@ pre,
 .btn-primary {
   background: var(--sk-accent);
   color: var(--sk-bg);
-  box-shadow: var(--sk-shadow);
 }
 .btn-primary:hover {
-  background: var(--sk-accent-hi);
-}
-:root[data-theme='light'] .btn-primary:hover {
   background: var(--sk-accent-hi);
 }
 
@@ -371,29 +351,89 @@ pre,
   border-color: var(--sk-text-3);
 }
 
-/* Index cards. The accent edge appears on hover only, so a grid of them
-   reads as a list at rest rather than a wall of decorated boxes. */
-.doc-card {
-  position: relative;
-  transition: background-color 0.15s ease;
+/* The docs index. One row for each guide, its name beside what it covers. */
+.guide-row {
+  display: grid;
+  gap: 0.15rem 1.5rem;
+  padding: 0.7rem 0;
+  text-decoration: none;
+  border-top: 1px solid var(--sk-hairline);
 }
-.doc-card::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--sk-accent);
-  transform: scaleY(0);
-  transform-origin: top;
-  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+@media (min-width: 640px) {
+  .guide-row {
+    grid-template-columns: 12.5rem 1fr;
+    align-items: baseline;
+  }
 }
-.doc-card:hover {
-  background: var(--sk-well);
+.guide-row > :first-child {
+  font-weight: 600;
+  color: var(--sk-accent);
 }
-.doc-card:hover::before {
-  transform: scaleY(1);
+.guide-row > :last-child {
+  font-size: 0.92rem;
+  color: var(--sk-text-2);
+}
+.guide-row:hover > :first-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The guides before and after this one. */
+.pager {
+  display: grid;
+  gap: 1rem;
+  margin-top: 4rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--sk-hairline);
+}
+@media (min-width: 640px) {
+  .pager {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.pager a {
+  text-decoration: none;
+}
+.pager [rel='next'] {
+  grid-column: -2 / -1;
+}
+@media (min-width: 640px) {
+  .pager [rel='next'] {
+    text-align: right;
+  }
+}
+.pager span {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--sk-text-3);
+}
+.pager strong {
+  font-weight: 600;
+  color: var(--sk-accent);
+}
+.pager a:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The contents list on a screen with no room for a column of it. */
+.toc-fold {
+  margin-bottom: 2rem;
+  border: 1px solid var(--sk-hairline);
+  border-radius: var(--radius-sk);
+  background: var(--sk-panel);
+}
+.toc-fold summary {
+  padding: 0.65rem 1rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--sk-text);
+  cursor: pointer;
+}
+.toc-fold nav {
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 0 1rem 0.75rem;
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -438,10 +478,9 @@ pre,
   align-items: center;
   gap: 0.55rem;
   text-decoration: none;
-  font-family: 'Martian Mono', ui-monospace, monospace;
   font-weight: 700;
-  font-size: 0.98rem;
-  letter-spacing: -0.05em;
+  font-size: 1.08rem;
+  letter-spacing: -0.025em;
   color: var(--sk-text);
 }
 
@@ -558,13 +597,10 @@ pre,
 }
 .rail-group-label {
   display: block;
-  padding: 0 1.5rem 0.5rem;
-  font-family: 'Martian Mono', ui-monospace, monospace;
-  font-size: 0.56rem;
-  font-weight: 500;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--sk-text-3);
+  padding: 0 1.5rem 0.35rem;
+  font-size: 0.855rem;
+  font-weight: 600;
+  color: var(--sk-text);
 }
 .rail-link {
   position: relative;
@@ -604,11 +640,13 @@ pre,
   border: 1px solid var(--sk-hairline);
   border-radius: var(--radius-sk, 8px);
   color: var(--sk-text);
-  font-family: 'Instrument Sans', system-ui, sans-serif;
   font-size: 0.82rem;
   padding: 0.36rem 2.6rem 0.36rem 2rem;
   outline: none;
   transition: border-color 0.15s ease;
+}
+.search-input::-webkit-search-cancel-button {
+  display: none;
 }
 .search-input::placeholder {
   color: var(--sk-text-3);
@@ -676,9 +714,12 @@ kbd.key {
 
 .prose-content {
   color: var(--sk-text-2);
-  line-height: 1.78;
-  font-size: 0.955rem;
-  max-width: 70ch;
+  line-height: 1.7;
+  font-size: 1rem;
+}
+/* Text keeps a line that is easy to read. Pictures, tables and code take the whole column. */
+.prose-content > :is(p, ul, ol, blockquote, .markdown-alert):not(:has(> a > img)) {
+  max-width: 68ch;
 }
 .prose-content > * + * {
   margin-top: 1.1em;
@@ -686,25 +727,23 @@ kbd.key {
 .prose-content h2,
 .prose-content h3,
 .prose-content h4 {
-  font-family: 'Martian Mono', ui-monospace, monospace;
   color: var(--sk-text);
-  font-weight: 600;
-  letter-spacing: -0.035em;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   line-height: 1.3;
-  margin-top: 2.4em;
-  margin-bottom: 0.8em;
+  max-width: 34em;
+  margin-top: 2.1em;
+  margin-bottom: 0.6em;
   scroll-margin-top: 5.5rem;
 }
 .prose-content h2 {
-  font-size: 1.12rem;
-  padding-bottom: 0.5em;
-  border-bottom: 1px solid var(--sk-hairline);
+  font-size: 1.45rem;
 }
 .prose-content h3 {
-  font-size: 0.95rem;
+  font-size: 1.12rem;
 }
 .prose-content h4 {
-  font-size: 0.86rem;
+  font-size: 0.98rem;
   color: var(--sk-text-2);
 }
 .prose-content > :is(h2, h3, h4):first-child {
@@ -725,7 +764,10 @@ kbd.key {
   color: var(--sk-text);
   font-weight: 600;
 }
-.prose-content code:not(pre code) {
+.prose-content :is(h2, h3) code {
+  font-weight: 600;
+}
+.prose-content code:not(:is(pre, h2, h3) code) {
   font-size: 0.86em;
   background: var(--sk-well);
   border: 1px solid var(--sk-hairline);
@@ -785,8 +827,8 @@ kbd.key {
   background: var(--sk-well);
   border: 1px solid var(--sk-hairline);
   border-radius: var(--radius-sk, 8px);
-  padding: 1.15em 1.25em;
-  font-size: 0.83rem;
+  padding: 0.85em 1.1em;
+  font-size: 0.85rem;
   line-height: 1.7;
   overflow: hidden;
 }
@@ -794,7 +836,6 @@ kbd.key {
   display: block;
   overflow-x: auto;
   white-space: pre;
-  padding-bottom: 0.2em;
 }
 
 /* Shiki emits both palettes as custom properties; the theme attribute
@@ -860,7 +901,7 @@ kbd.key {
   display: grid;
   grid-template-columns: repeat(var(--cols, 3), minmax(min-content, auto));
   width: 100%;
-  font-size: 0.85rem;
+  font-size: 0.9rem;
   background: var(--sk-panel);
 }
 .prose-content thead,
@@ -877,11 +918,8 @@ kbd.key {
   text-align: left;
   color: var(--sk-text-3);
   padding: 0.5rem 0.9rem;
-  font-family: 'Martian Mono', ui-monospace, monospace;
-  font-weight: 500;
-  font-size: 0.58rem;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
+  font-weight: 600;
+  font-size: 0.8rem;
   border-bottom: 1px solid var(--sk-hairline);
 }
 .prose-content td {
@@ -913,11 +951,8 @@ kbd.key {
   margin-top: 0;
 }
 .prose-content .markdown-alert-title {
-  font-family: 'Martian Mono', ui-monospace, monospace;
-  font-weight: 500;
-  font-size: 0.58rem;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
+  font-weight: 600;
+  font-size: 0.85rem;
   margin-bottom: 0.5em;
   display: flex;
   align-items: center;
@@ -950,9 +985,17 @@ kbd.key {
 
 /* ── Table of contents ── */
 
+/* A long list scrolls by itself, so its end can be reached. */
+.toc-column {
+  position: sticky;
+  top: calc(var(--sk-header-h) + 2rem);
+  max-height: calc(100vh - var(--sk-header-h) - 4rem);
+  overflow-y: auto;
+}
+
 .toc-link {
   display: block;
-  font-size: 0.79rem;
+  font-size: 0.82rem;
   line-height: 1.45;
   padding: 0.3rem 0 0.3rem 0.85rem;
   color: var(--sk-text-3);
@@ -972,7 +1015,6 @@ kbd.key {
 }
 .toc-link[data-level='3'] {
   padding-left: 1.7rem;
-  font-size: 0.76rem;
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -1045,8 +1087,7 @@ kbd.key {
 /* ════════════════════════════════════════════════════════════════════
    LANDING PAGE
 
-   The board's own picture, and its lanes under their colours. This is the
-   one place the lane colours appear.
+   The board's own pictures, and its lanes under their colours.
    ════════════════════════════════════════════════════════════════════ */
 
 .shot {
@@ -1055,6 +1096,11 @@ kbd.key {
   height: auto;
   border: 1px solid var(--sk-hairline);
   border-radius: var(--radius-sk-lg);
+}
+
+.shell strong {
+  color: var(--sk-text);
+  font-weight: 600;
 }
 
 .lanes {

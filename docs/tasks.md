@@ -1,8 +1,8 @@
-# Tasks and records
+# Tasks
 
 A task is one job, however many issues, tickets and pull requests it spans. On the board a task is one card. On disk it is one markdown file in the store. The sweep, the agents and the board all read and write those files.
 
-[The sweep](./scan.md) explains how records are made from GitHub and Linear, and [The board](./board.md) explains how a record becomes a card in a column.
+[Sweeps](./scan.md) explains how records are made, and [The board](./board.md) explains how a record becomes a card in a column.
 
 ## See a task
 
@@ -12,18 +12,18 @@ A finished task leaves the columns. Press `d`, or **done N** in the footer, to o
 
 ## Change a task from the board
 
-| To                                     | Do this                                                                                               |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| rename a task                          | press the title in its details, or right-click the card and pick **rename…**                          |
-| mark a task done, dismissed or triaged | right-click the card and pick **mark done**, **mark dismissed** or **mark triaged**                   |
-| set the same statuses from the details | press the status pill, then **done**, **dismissed** or **triaged**                                    |
-| say a task waits on somebody else      | pick **hand to the community** in the card menu or the details                                        |
-| take a held task back                  | pick **take back** in the card menu or the details                                                    |
-| bring one task up to date              | pick **refetch** in the card menu, or press **refetch** at the foot of the details                    |
-| start a task with no issue behind it   | press **+ new task** in the header. See [Worktrees and new tasks](./worktrees.md)                     |
-| make a task for somebody's PR          | press **review PRs** in the header and paste the link. See [Reviews](./reviews.md)                    |
-| put an agent on a task                 | press the card's job button, such as **work it**. See [Agents](./agents.md#start-an-agent-on-a-task)  |
-| set aside waiting review comments      | pick **dismiss feedback** in the card menu or the details. See [The sweep](./scan.md#review-feedback) |
+| To                                     | Do this                                                                                              |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| rename a task                          | press the title in its details, or right-click the card and pick **rename…**                         |
+| mark a task done, dismissed or triaged | right-click the card and pick **mark done**, **mark dismissed** or **mark triaged**                  |
+| set the same statuses from the details | press the status pill, then **done**, **dismissed** or **triaged**                                   |
+| say a task waits on somebody else      | pick **hand to the community** in the card menu or the details                                       |
+| take a held task back                  | pick **take back** in the card menu or the details                                                   |
+| bring one task up to date              | pick **refetch** in the card menu, or press **refetch** at the foot of the details                   |
+| start a task with no issue behind it   | press **+ new task** in the header. See [Worktrees](./worktrees.md)                                  |
+| make a task for somebody's PR          | press **review PRs** in the header and paste the link. See [Reviews](./reviews.md)                   |
+| put an agent on a task                 | press the card's job button, such as **work it**. See [Agents](./agents.md#start-an-agent-on-a-task) |
+| set aside waiting review comments      | pick **dismiss feedback** in the card menu or the details. See [Sweeps](./scan.md#review-feedback)   |
 
 Marking a task done or dismissed also closes its agent's terminal, as a sweep would.
 
@@ -87,7 +87,7 @@ Reproduced on the latest release. The daemon drops the watcher.
 | `status`                          | where the work stands, from the list below                                         |
 | `created`, `updated`              | timestamps. `updated` moves only when something changed                            |
 | `refs`                            | the issues, tickets and PRs the task holds, each with the state the last sweep saw |
-| `branch`, `worktree`, `worktrees` | where the work happens on disk. See [Worktrees and new tasks](./worktrees.md)      |
+| `branch`, `worktree`, `worktrees` | where the work happens on disk. See [Worktrees](./worktrees.md)                    |
 | `agents`                          | the task's agents in order, lead first. See [Agents](./agents.md#a-tasks-agents)   |
 | `note`                            | one line shown on the card and in the details                                      |
 | `confidence`                      | `high`, `medium` or `low`. The **to start** column sorts by it                     |
@@ -95,13 +95,11 @@ Reproduced on the latest release. The daemon drops the watcher.
 | `hold`                            | a manual hold                                                                      |
 | `reviews`, `loop`                 | review verdicts and the review loop. See [Reviews](./reviews.md)                   |
 
-`agents` is an ordered list. Each entry has a `name`, a `mux` block for the agent's terminal and a `session` to resume. The first entry is the task's lead agent. A record that has `mux`, `agent`, `agentSession` or `reviewer` is read as the same list, and is written back with `agents:` only.
-
 A record whose YAML does not parse is not dropped. The board lists it in a red banner across the top, and you fix the file by hand.
 
 ## Task ids
 
-A task id is `t-` followed by a slug of the ref the task is named after. `github:owner/repo#123` gives `t-owner-repo-123`, and `linear:ENG-42` gives `t-eng-42`. An issue outranks a pull request when both are on the task, because the issue outlives the attempts at it. A second PR on the same issue gets a task named after the PR.
+A task id is `t-` followed by a slug of the ref the task is named after. `github:owner/repo#123` gives `t-owner-repo-123`. An issue outranks a pull request when both are on the task, because the issue outlives the attempts at it. A second PR on the same issue gets a task named after the PR.
 
 An id is assigned once and never recomputed. A branch, a worktree and an agent's tab are named after it, so an issue's task keeps its id when a PR joins it.
 
@@ -151,7 +149,7 @@ Every write that changes a record appends one line of JSON to `<store>/events.js
 }
 ```
 
-A removed record appends `{"task": "<id>", "removed": true}`. A write that leaves the file's bytes unchanged appends nothing. A record write never fails because the journal cannot be written.
+A removed record appends `{"task": "<id>", "removed": true}`.
 
 ## From the command line
 
@@ -166,7 +164,7 @@ skbd show t-owner-repo-123                          # the task id
 skbd show https://github.com/owner/repo/pull/130    # a URL
 skbd show owner/repo#130                            # a ref
 skbd show 123                                       # a bare number
-skbd show ENG-42                                    # a Linear key
+skbd show ENG-42                                    # a Linear ticket
 ```
 
 A bare number needs `github.defaultRepo`, and is refused without it. A PR and the issue it closes resolve to the same task. A ref that two tasks hold is refused, and the message names both. `skbd spawn` is stricter and takes a task id only.
@@ -200,7 +198,7 @@ skbd detach 123 github:owner/repo#130
 A sweep puts a ref back when GitHub or Linear still links it to the task. That happens when a follow-up ticket cites the PR that exposed it, because Linear records the citation as a link to the PR. `split` moves the ref to a task of its own and remembers the link in `<store>/apart.json`, so no sweep follows it again.
 
 ```sh
-skbd split t-nxc-5002 linear:NXC-5503
+skbd split t-eng-42 linear:ENG-57
 ```
 
 ### Change status, fields and notes

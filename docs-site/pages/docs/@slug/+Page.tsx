@@ -4,10 +4,11 @@ import { Breadcrumb } from '../../../components/Breadcrumb';
 import { Link } from '../../../components/Link';
 import { sectionAnchor } from '../../../docs.nav';
 import { REPO_BRANCH, REPO_URL } from '../../../site';
+import type { TocEntry } from '../../../server/utils/docs';
 import type { DocDetailData } from './+data';
 
 export default function DocDetailPage() {
-  const { doc } = useData<DocDetailData>();
+  const { doc, previous, next } = useData<DocDetailData>();
 
   const activeHeading = useScrollSpy(doc?.headings.map((h) => h.id) ?? []);
 
@@ -27,9 +28,12 @@ export default function DocDetailPage() {
 
   return (
     <div className="flex gap-12">
-      <article className="flex-1 min-w-0" style={{ viewTransitionName: 'doc-article' }}>
+      <article
+        className="flex-1 min-w-0 max-w-[54rem]"
+        style={{ viewTransitionName: 'doc-article' }}
+      >
         <Breadcrumb
-          className="mb-7"
+          className="mb-4"
           trail={[
             { label: 'Docs', href: '/docs' },
             { label: doc.section, href: `/docs#${sectionAnchor(doc.section)}` },
@@ -37,49 +41,70 @@ export default function DocDetailPage() {
           ]}
         />
 
-        <h1 className="t-title mb-8">{doc.title}</h1>
+        <h1 className="t-title mb-7">{doc.title}</h1>
+
+        {doc.headings.length > 1 && (
+          <details className="toc-fold xl:hidden" data-pagefind-ignore>
+            <summary>On this page</summary>
+            <Contents headings={doc.headings} active={null} />
+          </details>
+        )}
 
         <ProseContent html={doc.renderedHtml} />
 
-        <div
-          data-pagefind-ignore
-          className="mt-16 pt-7 border-t border-hairline flex items-center justify-between gap-4"
-        >
-          <Link href="/docs" className="text-sm text-text-3 no-underline hover:text-text">
-            ← All documentation
-          </Link>
+        <footer data-pagefind-ignore>
+          <nav className="pager" aria-label="More guides">
+            {previous && (
+              <Link href={`/docs/${previous.slug}`} rel="prev">
+                <span>Previous</span>
+                <strong>{previous.label}</strong>
+              </Link>
+            )}
+            {next && (
+              <Link href={`/docs/${next.slug}`} rel="next">
+                <span>Next</span>
+                <strong>{next.label}</strong>
+              </Link>
+            )}
+          </nav>
           <a
             href={`${REPO_URL}/edit/${REPO_BRANCH}/docs/${doc.slug}.md`}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sm text-text-3 no-underline hover:text-text"
+            className="mt-8 inline-block text-sm text-text-3 no-underline hover:text-text"
           >
-            Edit this page
+            Edit this page on GitHub
           </a>
-        </div>
+        </footer>
       </article>
 
-      {doc.headings.length > 0 && (
-        <aside data-pagefind-ignore className="hidden xl:block w-52 shrink-0">
-          <div className="sticky top-24">
-            <p className="t-eyebrow mb-3">On this page</p>
-            <nav>
-              {doc.headings.map((heading) => (
-                <a
-                  key={heading.id}
-                  href={`#${heading.id}`}
-                  className="toc-link"
-                  data-level={heading.level}
-                  data-active={activeHeading === heading.id}
-                >
-                  {heading.text}
-                </a>
-              ))}
-            </nav>
+      {doc.headings.length > 1 && (
+        <aside data-pagefind-ignore className="hidden xl:block w-56 shrink-0">
+          <div className="toc-column">
+            <p className="t-label mb-2">On this page</p>
+            <Contents headings={doc.headings} active={activeHeading} />
           </div>
         </aside>
       )}
     </div>
+  );
+}
+
+function Contents({ headings, active }: { headings: TocEntry[]; active: string | null }) {
+  return (
+    <nav>
+      {headings.map((heading) => (
+        <a
+          key={heading.id}
+          href={`#${heading.id}`}
+          className="toc-link"
+          data-level={heading.level}
+          data-active={active === heading.id}
+        >
+          {heading.text}
+        </a>
+      ))}
+    </nav>
   );
 }
 

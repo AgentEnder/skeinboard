@@ -182,7 +182,7 @@ export function PagefindSearch() {
           onChange={(e) => handleSearch(e.target.value)}
           onFocus={() => query && setIsOpen(true)}
           onKeyDown={handleKeyDown}
-          placeholder="Search the docs"
+          placeholder="Search"
           aria-label="Search the docs"
           className="search-input"
         />
@@ -201,7 +201,7 @@ export function PagefindSearch() {
             <p className="p-6 text-center text-sm text-text-3">Searching…</p>
           ) : results.length > 0 ? (
             <>
-              <p className="t-eyebrow px-3 py-2 border-b border-hairline">
+              <p className="t-label px-3 py-2 border-b border-hairline">
                 {results.length} result{results.length !== 1 ? 's' : ''}
               </p>
               <div ref={resultsRef}>

@@ -3,7 +3,7 @@
 export const SITE_NAME = 'Skeinboard';
 
 export const SITE_TAGLINE =
-  'One card for the issues, tickets and pull requests that make up one job, sorted by who it is waiting on.';
+  'A macOS board for your GitHub issues and pull requests, and the agents working on them.';
 
 /** Where the source lives. The edit links and the header icon are built from it. */
 export const REPO_URL = 'https://github.com/AgentEnder/skeinboard';

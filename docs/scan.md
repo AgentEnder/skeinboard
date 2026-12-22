@@ -1,20 +1,20 @@
-# The sweep
+# Sweeps
 
-A sweep reads your open work from GitHub and Linear, works out which issues, tickets and pull requests belong to the same job, and writes the result into the task store. The board runs sweeps for you.
+A sweep reads your open work from GitHub, works out which issues and pull requests belong to the same job, and writes the result into the task store. If you have [connected Linear](./linear.md), it reads your tickets too. The board runs sweeps for you.
 
 ## Sweep from the board
 
-The board sweeps once as it opens and every five minutes after. To sweep now, press `g`, press the **scan** button in the header, or pick **Board > Scan GitHub and Linear** (`shift-cmd-r`).
+The board sweeps once as it opens and every five minutes after. To sweep now, press `g`, press the **scan** button in the header, or pick **Board > Scan Every Provider** (`shift-cmd-r`).
 
-The **scan** button shows a spinner while a sweep runs. When a sweep you asked for ends, the board shows one line with what changed.
+The **scan** button shows three pulsing dots while a sweep runs. When a sweep you asked for ends, the board shows one line with what changed.
 
 ```text
 new 1 updated 37 merged 0 files written 3
 ```
 
-The button's tooltip says when the last sweep ran and what it read. **⚠ no Linear** beside the button means the last sweep skipped Linear. A sweep that fails shows its error in a bar at the foot of the window until a later sweep works or you dismiss it.
+The button's tooltip says when the last sweep ran. A sweep that fails shows its error in a bar at the foot of the window until a later sweep works or you dismiss it.
 
-The board asks the daemon for each sweep, and the daemon runs sweeps one at a time in the order they were asked for. [Agents](./agents.md#the-daemon) covers the daemon.
+The board asks the daemon for each sweep, and the daemon runs sweeps one at a time in the order they were asked for. [Terminals](./terminals.md#the-daemon) covers the daemon.
 
 ### How often it sweeps
 
@@ -39,29 +39,15 @@ The sweep reads GitHub through the `gh` program, so `gh` must be logged in. One 
 
 For each issue it also reads the pull requests GitHub says close it, whoever opened them. A PR that somebody else opened is marked as theirs.
 
-From Linear it reads the unfinished tickets assigned to you, with their attachments.
+With a Linear token it also reads the unfinished tickets assigned to you, with their attachments.
 
-A few smaller queries follow, each for the handful of PRs it matters to. They find workflow runs that are held for approval, date a change request that a later comment hid, count the review threads still waiting on the author, and check whether a failed check is a required one. A PR whose only failed checks are optional reads as passing.
+Optional checks do not count against a PR. One whose only failed checks are optional reads as passing.
 
 ## Limit the sweep to one org
 
 With no scope set, the sweep covers everything of yours on GitHub. Set `github.org` under the GitHub plugin, in the **Plugins** section of the settings window, to cover one organization.
 
 `SKBD_SCAN_ORG` overrides it for one run. `github.limit` and `linear.limit` are in the same section, each under its plugin. They set how many items each query asks for, and both default to 100.
-
-## Linear and `LINEAR_TOKEN`
-
-Linear is read only when `LINEAR_TOKEN` is in the environment the board was opened from. A personal API key and an OAuth access token both work.
-
-```bash
-LINEAR_TOKEN=lin_api_... skbd
-```
-
-Without the token the sweep covers GitHub only, and the header shows **⚠ no Linear**. Its tooltip reads `linear skipped: LINEAR_TOKEN not set, so tickets are missing`. A Linear outage or a rejected token gives the same badge with its own reason, and the GitHub half still runs.
-
-A value that starts with `secret://` is a secret reference that nothing resolved. The sweep fails on it, because a broken secret setup that degrades quietly would leave tickets off the board for weeks.
-
-The token is never written to the settings file. The board takes it from its own environment and hands it to the sweeps it asks for. No agent inherits it.
 
 ## How correlation works
 
@@ -81,8 +67,6 @@ From those links the sweep builds tasks by fixed rules:
 
 - It does not read `Fixes #123` out of a PR body, a title or a branch name. A wrong link would merge two unrelated jobs into one card.
 - It does not decide whether a bare `owner/repo#123` is an issue or a PR. The kind comes from the URL.
-- A Linear attachment that came from the GitHub integration is the ticket's work. A GitHub link attached from anywhere else is recorded as background the ticket cites, and that PR does not become part of the ticket's task.
-- A ref that a link names and the sweep did not fetch is looked up by name. It rides along as a reference and links nothing further. One that cannot be read is kept and marked `unresolved`.
 
 ## How results reach the store
 
@@ -96,10 +80,6 @@ A sweep leaves a status alone once an agent or a person has set it. It moves a s
 - `pr-open` goes back to `triaged` when the last PR closes without merging.
 - `running` or `reproduced` is released when nothing on the task is open any more, or when a rebase job's PRs are no longer behind or conflicting.
 - A `triaged` or `pr-open` task is set to `dismissed`, with the note `handed to <name>`, when its issue or ticket was assigned to somebody else and nothing of yours is still open on it. It comes back when the issue is assigned to you again.
-
-### Records are written only when the bytes change
-
-The store compares the rendered file with what is on disk and skips the write when they match. The sweep stamps `updated` only when a title, a status or a ref moved. A sweep that found nothing new therefore touches no file, the board's file watcher stays quiet, and the summary reads `files written 0`.
 
 ### Folding tasks together
 
@@ -116,7 +96,7 @@ Only the full sweep folds. A single-task refetch leaves a ref that another task 
 
 ## What falls out of scope
 
-The queries ask for open items that are yours. A PR that merges, an issue that closes and a ticket that is reassigned all stop matching, and the stored copy would say `open` for good. After each sweep, every open ref in the store that the sweep did not return is asked about by name.
+A sweep asks for open items that are yours, so a PR that merged or an issue that was reassigned is missing from the answer. The sweep then looks each of those up by name, and the card catches up.
 
 ## Refetch one task
 
@@ -133,7 +113,7 @@ skbd hooks git            # name the hook in git's global config
 skbd hooks git --remove   # take it out
 ```
 
-The hook is a `pre-push` hook named `skeinboard` in git's global config, which takes git 2.54 or newer. `skbd hooks git` checks the `git` on your `PATH` first. If that git is too old, the command changes nothing and tells you which git it found and how to fix it. An older git ignores the hook and gives no warning, so the command also lists any older git later in your `PATH`, such as Apple's `/usr/bin/git`. It runs beside a repo's own hooks and replaces none of them. Git has no hook for after a push, so this one starts a process of its own that waits for the push to end and then asks the daemon for the refetch. It adds a fraction of a second to a push and cannot fail one.
+The hook needs git 2.54 or newer, and the command tells you if yours is too old. An older git ignores the hook without a warning, so the command also lists any older git on your `PATH`, such as Apple's `/usr/bin/git`. The hook runs beside a repo's own hooks. It cannot make a push fail.
 
 A push concerns a task in three cases:
 
@@ -141,11 +121,9 @@ A push concerns a task in three cases:
 - the push ran in one of the task's worktrees
 - the branch pushed is the head of one of the task's PRs, on a repo of the same name, so a push to a fork counts
 
-Each refetch is an `action` entry in `board.log`. With no daemon running the push is logged and nothing is fetched. A push that failed is refetched too, since the hook cannot tell.
-
 ## Review feedback
 
-The sweep saves what other people said on each ref that can carry feedback, in `<store>/feedback/`. It reads a ref again only when the ref's `updatedAt` has moved, so a quiet board costs no extra calls.
+The sweep saves what other people said on each ref that can carry feedback, in `<store>/feedback/`. It rereads a ref only when something on it changed.
 
 A comment waits on a task when all of these hold:
 
@@ -184,25 +162,23 @@ The header shows **rebase N** when N of your PRs conflict with their base or are
 
 Every sweep and every refetch asks GitHub to price its GraphQL queries. The footer shows the share of the hourly allowance that is left, such as `github 87%`, and its tooltip has the detail.
 
-Each run also adds a `quota` entry to `<store>/board.log`. The entry says what the run cost, how much of the allowance is left and until when, and how much other tools on the same account spent since the last reading. The line under it lists the cost of each step.
-
-The latest reading is kept in `<store>/cache/rate.json`. The sweep runs three searches (issues assigned to you, PRs you opened and PRs assigned to you) and reads each 25 items at a time, because GitHub often answers a heavier query with a 502. A call that GitHub answers with a gateway error, or cuts off, is retried twice before the sweep fails.
+Each run also adds a `quota` entry to `<store>/board.log`, which says what the run cost and what other tools on the same account spent.
 
 ## Plan usage
 
 Next to the GitHub percentage the footer shows what is left of your coding plans, such as `claude 87%`, `codex 99%` and `copilot 98%`. A chip changes colour under 20% and says when the plan is back once it is spent. Its tooltip has the detail.
 
-| Chip      | Where the number comes from                                                                                                                                                                                                                                                               |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claude`  | the limits Claude Code prints for `claude -p /usage --no-session-persistence`. A full sweep runs it and keeps the answer in `<store>/cache/claude.json`. Claude Code answers this itself, so the read uses none of the plan. The chip shows the tightest of the session and weekly limits |
-| `codex`   | the limits Codex writes into its own session files, read from the most recent session. It is as fresh as the last time Codex ran, and it shows the tighter of Codex's windows                                                                                                             |
-| `copilot` | the premium requests left on your Copilot plan. A full sweep asks GitHub with `gh api copilot_internal/user` and keeps the answer in `<store>/cache/copilot.json`                                                                                                                         |
+| Chip      | What it shows                                                                  |
+| --------- | ------------------------------------------------------------------------------ |
+| `claude`  | the tighter of the session and weekly limits. Reading it uses none of the plan |
+| `codex`   | the tighter of Codex's limits, as of the last time Codex ran                   |
+| `copilot` | the premium requests left                                                      |
 
 A plan with no reading has no chip. That covers a machine Codex has never run on, an account with no Copilot plan, and a Claude Code that is signed in with an API key.
 
 ## Cleanup after a sweep
 
-Once the records are written, the sweep closes the agent terminals of finished tasks, closes lead agents that have idled past `agents.idleClose`, closes extra agents that have stopped, and removes the worktrees of finished tasks. [Worktrees and new tasks](./worktrees.md#clean-up-finished-tasks) describes what is kept.
+Once the records are written, the sweep closes the agent terminals of finished tasks, closes lead agents that have idled past `agents.idleClose`, closes extra agents that have stopped, and removes the worktrees of finished tasks. [Worktrees](./worktrees.md#clean-up-finished-tasks) describes what is kept.
 
 When a sweep fails, the message names the step that failed and what `gh` returned. [Troubleshooting](./troubleshooting.md) lists the common causes.
 
@@ -222,7 +198,7 @@ correlated into 38 task(s)
   ! rechecked 2 ref(s) that left the sweep's scope
 ```
 
-Lines that start with `!` are notes. A sweep that skipped Linear says so in a note every time. A fold prints `= <from> folded into <into>`.
+Lines that start with `!` are notes. A sweep with no Linear token says so in a note, which you can ignore if you do not use Linear. A fold prints `= <from> folded into <into>`.
 
 | Flag           | What it does                                               |
 | -------------- | ---------------------------------------------------------- |
