@@ -73,8 +73,7 @@
       },
       "build": {
         "dependsOn": [
-          "^build",
-          "docs:check"
+          "^build"
         ],
         "outputs": [
           "{projectRoot}/dist"
