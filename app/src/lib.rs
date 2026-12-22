@@ -800,53 +800,53 @@ impl BoardView {
         if !self.backdrop_on {
             return;
         }
+        let shown = video.frame().map(|frame| frame.soft.clone());
         let changed = video.tick();
         if video.ended {
             self.video = None;
             cx.notify();
         } else if changed {
+            // Each frame is a new picture, so the one it replaces gives its texture back.
+            if let Some(shown) = shown {
+                cx.drop_image(shown, None);
+            }
             self.ticker.update(cx, |_, cx| cx.notify());
         }
     }
 
     /// The layers behind a piece of chrome that sits over the picture: its own
-    /// slice of the blurred copy, the dim, then the tint. `origin` is where the
-    /// chrome sits in the window, so the slice lines up with the picture.
+    /// slice of the blurred copy, the dim, then the tint. `strong` is the
+    /// header's blur, and a playing video has it only without rounded corners.
     fn glass(
         &self,
         tint: gpui::Rgba,
         strong: bool,
         radius: f32,
-        origin: (f32, f32),
         viewport: gpui::Size<gpui::Pixels>,
     ) -> Vec<gpui::AnyElement> {
         let p = &self.palette;
         let layer = || div().absolute().top_0().left_0().size_full();
-        // gpui clips a child to a rectangle, so a picture behind rounded chrome
-        // is drawn as bars, each a little shorter and wider than the last, whose
-        // ends step round the corners. A moving picture gets fewer, wider steps.
-        let bars = |steps: usize| derive::rounded_bars(radius, steps);
-        let bar = |(dx, dy): (f32, f32), picture: gpui::AnyElement| {
-            let whole = div()
-                .absolute()
-                .left(px(-origin.0 - dx))
-                .top(px(-origin.1 - dy))
-                .w(viewport.width)
-                .h(viewport.height)
-                .child(picture);
-            let held = div().absolute().left(px(dx)).right(px(dx)).top(px(dy)).bottom(px(dy)).overflow_hidden();
-            held.child(whole).into_any_element()
+        let slice = |picture: &std::sync::Arc<gpui::RenderImage>| {
+            let picture = picture.clone();
+            let paint = move |bounds, _, window: &mut Window, _: &mut gpui::App| {
+                // The whole picture covers the window, and only the part in `bounds` shows.
+                let window_bounds = gpui::Bounds::new(gpui::Point::default(), viewport);
+                let whole = gpui::ObjectFit::Cover.get_bounds(window_bounds, picture.size(0));
+                let _ = window.paint_image(bounds, whole, gpui::Corners::all(px(radius)), picture, 0, false);
+            };
+            layer().child(gpui::canvas(|_, _, _| (), paint).size_full()).into_any_element()
         };
         let mut layers = Vec::new();
         if let Some(frame) = self.playing() {
-            let picture = if strong { frame.strong.clone() } else { frame.soft.clone() };
-            let drawn =
-                || surface(video::shown(&picture)).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element();
-            layers.extend(bars(4).into_iter().map(|at| bar(at, drawn())));
+            layers.push(if strong {
+                let whole = surface(video::shown(&frame.strong)).size_full().object_fit(gpui::ObjectFit::Cover);
+                let held = div().absolute().top_0().left_0().w(viewport.width).h(viewport.height).child(whole);
+                layer().overflow_hidden().child(held).into_any_element()
+            } else {
+                slice(&frame.soft)
+            });
         } else if let Some(blurred) = &self.blurred {
-            let picture = if strong { blurred.strong.clone() } else { blurred.soft.clone() };
-            let drawn = || img(picture.clone()).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element();
-            layers.extend(bars(radius.ceil() as usize).into_iter().map(|at| bar(at, drawn())));
+            layers.push(slice(if strong { &blurred.strong } else { &blurred.soft }));
         }
         if !layers.is_empty() {
             layers.push(layer().rounded(px(radius)).bg(mix(p.bg, CLEAR, self.scene_dim)).into_any_element());
@@ -2060,7 +2060,7 @@ impl BoardView {
             .when(!showing, |h| {
                 h.bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
             })
-            .when(showing, |h| h.children(self.glass(mix(p.panel, CLEAR, 0.72), true, 0., (0., 0.), viewport)))
+            .when(showing, |h| h.children(self.glass(mix(p.panel, CLEAR, 0.72), true, 0., viewport)))
             .border_b_1()
             .border_color(BLACK)
             .child(
@@ -2702,7 +2702,7 @@ impl BoardView {
         (out, shows_start.get())
     }
 
-    fn column(&self, lane: &'static str, origin: (f32, f32), viewport: gpui::Size<gpui::Pixels>) -> impl IntoElement {
+    fn column(&self, lane: &'static str, viewport: gpui::Size<gpui::Pixels>) -> impl IntoElement {
         let showing = self.showing();
         let p = &self.palette;
         let count = self.visible.get(lane).map_or(0, Vec::len);
@@ -2733,9 +2733,7 @@ impl BoardView {
                 blur_radius: px(10.),
                 spread_radius: px(0.),
             }])
-            .when(showing, |col| {
-                col.children(self.glass(mix(p.panel, CLEAR, 0.46), false, p.radius + 2., origin, viewport))
-            })
+            .when(showing, |col| col.children(self.glass(mix(p.panel, CLEAR, 0.46), false, p.radius + 1., viewport)))
             .border_1()
             .border_color(if lane == "ready" {
                 p.good
@@ -3031,14 +3029,7 @@ impl Render for BoardView {
         let p = self.palette;
         let viewport = window.viewport_size();
         let lanes = state::columns(&self.board);
-        // The columns share the width evenly, so where each one sits is known
-        // without asking the layout: 10px of padding and 10px between them.
-        let width = (f32::from(viewport.width) - 20. - 10. * (lanes.len() as f32 - 1.)) / lanes.len() as f32;
-        let columns: Vec<_> = lanes
-            .into_iter()
-            .enumerate()
-            .map(|(at, lane)| self.column(lane, (10. + at as f32 * (width + 10.), 60.), viewport).into_any_element())
-            .collect();
+        let columns: Vec<_> = lanes.into_iter().map(|lane| self.column(lane, viewport).into_any_element()).collect();
         let main = if self.inbox {
             self.inbox_view(cx)
         } else {

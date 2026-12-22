@@ -3,8 +3,8 @@
 //! An MP4 is decoded by AVFoundation straight into CoreVideo pixel buffers,
 //! which gpui draws without a copy. AVFoundation does not read WebM, so a
 //! WebM is decoded in software (see `webm.rs`) and written into pixel buffers
-//! of the same kind. Either way, the blurred copies the header and columns
-//! sit on are made by Core Image into pixel buffers of their own.
+//! of the same kind. Either way, Core Image makes the blurred copies: a pixel
+//! buffer for the header, and a picture for the columns.
 //!
 //! Everything here runs on the main thread.
 
@@ -12,6 +12,7 @@
 
 use std::ffi::c_void;
 use std::path::Path;
+use std::sync::Arc;
 
 use core_foundation::base::{CFType, TCFType};
 use core_foundation::boolean::CFBoolean;
@@ -22,6 +23,7 @@ use core_video::pixel_buffer::{
     CVPixelBuffer, CVPixelBufferRef, kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey,
     kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
 };
+use gpui::RenderImage;
 use objc::rc::autoreleasepool;
 use objc::runtime::{BOOL, NO, Object, YES};
 use objc::{class, msg_send, sel, sel_impl};
@@ -61,7 +63,16 @@ struct CGAffineTransform {
 unsafe extern "C" {}
 
 #[link(name = "CoreImage", kind = "framework")]
-unsafe extern "C" {}
+unsafe extern "C" {
+    static kCIFormatBGRA8: i32;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    static kCGColorSpaceSRGB: *const c_void;
+    fn CGColorSpaceCreateWithName(name: *const c_void) -> *mut c_void;
+    fn CGColorSpaceRelease(space: *mut c_void);
+}
 
 #[link(name = "CoreMedia", kind = "framework")]
 unsafe extern "C" {
@@ -104,7 +115,7 @@ fn buffer_attributes() -> CFDictionary<CFString, CFType> {
 pub struct Frame {
     pub sharp: CVPixelBuffer,
     /// Behind the columns: CSS `blur(3px)`.
-    pub soft: CVPixelBuffer,
+    pub soft: Arc<RenderImage>,
     /// Behind the header: CSS `blur(8px)`.
     pub strong: CVPixelBuffer,
 }
@@ -124,9 +135,9 @@ pub struct Video {
     /// A video that plays once has reached its end.
     pub ended: bool,
     frame: Option<Frame>,
-    /// Two buffers per blur, used in turn, so the one gpui is still showing
+    /// Two buffers for the header's blur, used in turn, so the one gpui is still showing
     /// is never the one being drawn into.
-    scratch: [[Option<CVPixelBuffer>; 2]; 2],
+    scratch: [Option<CVPixelBuffer>; 2],
     /// The buffers software-decoded frames are written into, used in turn.
     canvas: [Option<CVPixelBuffer>; 2],
     turn: usize,
@@ -207,7 +218,7 @@ impl Video {
             };
             let mut changed = false;
             if let Some(sharp) = fresh
-                && let (Some(soft), Some(strong)) = (self.blur(&sharp, 0, 3.0), self.blur(&sharp, 1, 8.0))
+                && let (Some(soft), Some(strong)) = (self.soften(&sharp), self.blur(&sharp))
             {
                 self.frame = Some(Frame { sharp, soft, strong });
                 self.turn ^= 1;
@@ -235,38 +246,68 @@ impl Video {
         })
     }
 
-    /// A blurred, smaller copy of a frame, drawn into this turn's buffer.
-    unsafe fn blur(&mut self, frame: &CVPixelBuffer, level: usize, css_px: f64) -> Option<CVPixelBuffer> {
+    /// The blurred copy the columns sit on, as a picture, because gpui rounds
+    /// the corners of a picture and not of a video surface.
+    unsafe fn soften(&self, frame: &CVPixelBuffer) -> Option<Arc<RenderImage>> {
         unsafe {
-            let (width, height) = (frame.get_width() as f64, frame.get_height() as f64);
-            let scale = (SKBD_WIDTH / width).min(1.0);
-            // The format is 4:2:0, so both sides have to be even.
-            let even = |v: f64| ((v * scale / 2.0).round() as usize * 2).max(2);
-            let (w, h) = (even(width), even(height));
+            let (w, h) = blurred_size(frame);
+            let extent = CGRect { x: 0.0, y: 0.0, width: w as f64, height: h as f64 };
+            let mut pixels = vec![0u8; w * h * 4];
+            let colors = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            let _: () = msg_send![self.context, render: blurred(frame, 3.0)
+                                               toBitmap: pixels.as_mut_ptr() as *mut c_void
+                                               rowBytes: (w * 4) as isize
+                                               bounds: extent
+                                               format: kCIFormatBGRA8
+                                               colorSpace: colors];
+            CGColorSpaceRelease(colors);
+            // gpui wants BGRA, which is what Core Image was asked for.
+            let pixels = image::RgbaImage::from_raw(w as u32, h as u32, pixels)?;
+            Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
+        }
+    }
 
-            let slot = &mut self.scratch[level][self.turn];
+    /// The blurred copy the header sits on, drawn into this turn's buffer.
+    unsafe fn blur(&mut self, frame: &CVPixelBuffer) -> Option<CVPixelBuffer> {
+        unsafe {
+            let (w, h) = blurred_size(frame);
+            let slot = &mut self.scratch[self.turn];
             if slot.as_ref().is_none_or(|b| b.get_width() != w || b.get_height() != h) {
                 let attributes = buffer_attributes();
                 *slot =
                     CVPixelBuffer::new(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, w, h, Some(&attributes)).ok();
             }
             let target = slot.clone()?;
-
-            let image: Id =
-                msg_send![class!(CIImage), imageWithCVPixelBuffer: frame.as_concrete_TypeRef() as *mut c_void];
-            let shrink =
-                CGAffineTransform { a: w as f64 / width, b: 0.0, c: 0.0, d: h as f64 / height, tx: 0.0, ty: 0.0 };
-            let small: Id = msg_send![image, imageByApplyingTransform: shrink];
-            let extent = CGRect { x: 0.0, y: 0.0, width: w as f64, height: h as f64 };
-            // Clamped first, so the blur does not fade to black at the edges.
-            let clamped: Id = msg_send![small, imageByClampingToExtent];
-            let sigma = css_px * SKBD_WIDTH / REFERENCE_WIDTH;
-            let blurred: Id = msg_send![clamped, imageByApplyingGaussianBlurWithSigma: sigma];
-            let cropped: Id = msg_send![blurred, imageByCroppingToRect: extent];
-            let _: () =
-                msg_send![self.context, render: cropped toCVPixelBuffer: target.as_concrete_TypeRef() as *mut c_void];
+            let _: () = msg_send![self.context, render: blurred(frame, 8.0)
+                                               toCVPixelBuffer: target.as_concrete_TypeRef() as *mut c_void];
             Some(target)
         }
+    }
+}
+
+/// The size blurred copies of a frame are made at. The video format is 4:2:0,
+/// so both sides have to be even.
+fn blurred_size(frame: &CVPixelBuffer) -> (usize, usize) {
+    let (width, height) = (frame.get_width() as f64, frame.get_height() as f64);
+    let scale = (SKBD_WIDTH / width).min(1.0);
+    let even = |v: f64| ((v * scale / 2.0).round() as usize * 2).max(2);
+    (even(width), even(height))
+}
+
+/// A frame shrunk and blurred by Core Image, not yet drawn anywhere.
+unsafe fn blurred(frame: &CVPixelBuffer, css_px: f64) -> Id {
+    unsafe {
+        let (width, height) = (frame.get_width() as f64, frame.get_height() as f64);
+        let (w, h) = blurred_size(frame);
+        let image: Id = msg_send![class!(CIImage), imageWithCVPixelBuffer: frame.as_concrete_TypeRef() as *mut c_void];
+        let shrink = CGAffineTransform { a: w as f64 / width, b: 0.0, c: 0.0, d: h as f64 / height, tx: 0.0, ty: 0.0 };
+        let small: Id = msg_send![image, imageByApplyingTransform: shrink];
+        // Clamped first, so the blur does not fade to black at the edges.
+        let clamped: Id = msg_send![small, imageByClampingToExtent];
+        let sigma = css_px * SKBD_WIDTH / REFERENCE_WIDTH;
+        let blurred: Id = msg_send![clamped, imageByApplyingGaussianBlurWithSigma: sigma];
+        let extent = CGRect { x: 0.0, y: 0.0, width: w as f64, height: h as f64 };
+        msg_send![blurred, imageByCroppingToRect: extent]
     }
 }
 
