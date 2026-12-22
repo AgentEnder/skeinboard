@@ -30,6 +30,14 @@ _Avoid_: Fixed, done
 The state of a **comment** that you have closed.
 _Avoid_: Dismissed, addressed
 
+**Verdict**:
+A reviewing agent's judgement of one pull request, which is either passed or changes needed.
+_Avoid_: Review, approval
+
+**Pending review**:
+The **comments** and **findings** you have added for a pull request and not posted yet.
+_Avoid_: Draft, draft review
+
 ## Relationships
 
 - A **Task** has **pushed changes** once it has a pull request, and **local changes** once it has a worktree. It can have both, either or neither.
@@ -37,3 +45,11 @@ _Avoid_: Dismissed, addressed
 - A **finding** follows every rule a **comment** does.
 - A **comment** belongs to one task, and is the same comment on its **pushed changes** and its **local changes**.
 - An agent can mark a **comment** **addressed**. Only you can make it **resolved**.
+- A **finding** joins the **pending review** only when you add it.
+- Posting sends the whole **pending review** to GitHub as one review.
+- A **verdict** stays on the board. It is never posted.
+
+## Flagged ambiguities
+
+- "draft" was used for a GitHub draft PR, a review not posted yet and prose an agent shows you. A review not posted yet is a **pending review**. "Draft" alone is one of the other two, so say **draft PR** or **draft text**.
+- "review" was used for what an agent concludes and for what you post. The first is a **verdict**.
