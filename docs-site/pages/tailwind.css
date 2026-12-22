@@ -80,7 +80,7 @@
   --sk-ready: #2c7a5b;
   --sk-broken: #b83a2f;
 
-  --sk-shadow-lift: 0 2px 6px rgb(35 28 44 / 0.08), 0 24px 56px -14px rgb(35 28 44 / 0.22);
+  --sk-shadow-lift: 0 2px 6px rgb(35 28 44 / 0.08), 0 24px 56px -14px rgb(35 28 44 / 0.16);
 }
 
 /* `inline` keeps the var() reference in every generated utility, so the
@@ -823,20 +823,35 @@ kbd.key {
 
 /* ── Code blocks ── */
 
+:root {
+  --sk-code-edge: rgb(255 255 255 / 0.16);
+}
+:root[data-theme='light'] {
+  --sk-code-edge: rgb(40 30 60 / 0.16);
+}
+
 .prose-content pre {
   position: relative;
   background: var(--sk-well);
   border: 1px solid var(--sk-hairline);
   border-radius: var(--radius-sk, 8px);
-  padding: 0.85em 1.1em;
   font-size: 0.85rem;
   line-height: 1.7;
   overflow: hidden;
 }
 .prose-content pre code {
   display: block;
+  padding: 0.85em 1.1em;
   overflow-x: auto;
   white-space: pre;
+
+  /* A shade at the edge that has more to scroll to. The covers move with the
+     text and hide the shade once that end is reached. */
+  background:
+    linear-gradient(to right, var(--sk-well) 40%, transparent) left / 40px 100% no-repeat local,
+    linear-gradient(to left, var(--sk-well) 40%, transparent) right / 40px 100% no-repeat local,
+    linear-gradient(to right, var(--sk-code-edge), transparent) left / 18px 100% no-repeat scroll,
+    linear-gradient(to left, var(--sk-code-edge), transparent) right / 18px 100% no-repeat scroll;
 }
 
 /* Shiki emits both palettes as custom properties; the theme attribute
