@@ -17,14 +17,6 @@ fn text(s: impl Into<String>) -> SharedString {
     SharedString::from(s.into())
 }
 
-/// The lit top edge and shadowed bottom edge the web board drew with inset
-/// shadows, which gpui does not have. `inset` keeps the lines inside the
-/// corners. The element they go in has to be `relative`.
-pub fn bevel(inset: f32, light: f32, dark: f32) -> [gpui::Div; 2] {
-    let line = || div().absolute().left(px(inset)).right(px(inset));
-    [line().top_0().h(px(1.)).bg(alpha(WHITE, light)), line().bottom_0().h(px(2.)).bg(alpha(BLACK, dark))]
-}
-
 /// Beveled cartridge-era lettering: the text over a darker copy of itself a
 /// pixel down, and a black one under that.
 pub fn lettering(text: impl Into<SharedString>, size: f32, p: &Palette) -> gpui::Div {
@@ -92,7 +84,6 @@ pub fn card(
         .rounded(px(p.radius))
         .when(stacked, |card| card.border_dashed())
         .relative()
-        .children(bevel(p.radius, 0.08, 0.4))
         .hover(|card| {
             // Lit, and lifted a pixel.
             card.top(px(-1.)).bg(linear_gradient(

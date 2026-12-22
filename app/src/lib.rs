@@ -1960,7 +1960,7 @@ impl BoardView {
 
     // --- pieces -------------------------------------------------------------
 
-    /// The board's button: a small beveled key that lifts under the pointer
+    /// The board's button: a small key that lifts under the pointer
     /// and sinks when pressed. `lit` is the text colour it takes on hover.
     fn key(&self, id: impl Into<SharedString>, label: impl Into<SharedString>, lit: gpui::Rgba) -> gpui::base::Button {
         let p = &self.palette;
@@ -1991,7 +1991,6 @@ impl BoardView {
                     view.update(cx, |view, _| view.audio.play("press")).ok();
                 }
             })
-            .children(card::bevel(4., 0.09, 0.4))
             .child(div().relative().child(label.into()))
     }
 

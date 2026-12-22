@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::BoardView;
-use crate::card::{MONO, bevel, lettering};
+use crate::card::{MONO, lettering};
 use crate::menubar::Command;
 use crate::overlay::tip;
 use crate::theme::{BLACK, CLEAR, Pack, Variation, WHITE, alpha, mix};
@@ -33,7 +33,6 @@ impl BoardView {
             .cursor_pointer()
             .hover(|row| row.text_color(p.ink).top(px(-1.)))
             .active(|row| row.top(px(1.)))
-            .children(bevel(4., 0.09, 0.4))
             .on_hover(self.hover_sound())
     }
 
