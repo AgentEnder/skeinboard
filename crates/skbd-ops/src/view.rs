@@ -3,9 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 use skbd_board::board::{self, Options};
@@ -32,7 +30,7 @@ pub fn list(ops: &Ops, args: &List) -> Result<Vec<Summary>> {
     let mut rows = ops.store.list(args.all);
     if let Some(lane) = &args.lane {
         if !store::LANES.contains(&lane.as_str()) {
-            bail!("unknown lane {lane} — one of {}", store::LANES.join(", "));
+            bail!("unknown lane {lane}. Use one of {}", store::LANES.join(", "));
         }
         let stack = ops.stack();
         rows.retain(|r| store::lane_of(r.front.as_ref(), &stack) == lane);
@@ -85,8 +83,13 @@ pub struct Stale {
     pub head: Option<String>,
 }
 
-/// The PRs whose base has moved under them, which is the input the rebase
-/// workflow takes. Kept here so the board and the rebase sweep cannot
+/// What to tell an agent so it rebases these PRs.
+pub fn rebase_request(prs: &[impl AsRef<str>]) -> String {
+    let prs: Vec<&str> = prs.iter().map(AsRef::as_ref).collect();
+    format!("Rebase these pull requests onto their bases and push them: {}", prs.join(" "))
+}
+
+/// The PRs whose base has moved under them. Kept here so the board and the rebase sweep cannot
 /// disagree about which PRs are stale. `all` adds other people's.
 pub fn needs_rebase(ops: &Ops, all: bool) -> Vec<Stale> {
     let mut out = Vec::new();
@@ -138,28 +141,6 @@ pub(crate) fn pending(ops: &Ops) -> Vec<Record> {
 /// What the board has asked for and nobody has taken, oldest first.
 pub fn requests(ops: &Ops) -> Vec<Summary> {
     pending(ops).iter().map(|r| ops.summary(r)).collect()
-}
-
-static TICKET_REF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^linear:([A-Z][A-Z0-9]*-[0-9]+)$").unwrap());
-
-/// A task that holds no Linear ticket, so there are no links to show.
-#[derive(Clone, Debug, Serialize)]
-pub struct NoTickets {
-    pub id: String,
-}
-
-/// The GitHub links each of a task's Linear tickets holds.
-///
-/// Only a sweep keeps the Linear token, so with a ticket to ask about this
-/// ends saying the token is absent.
-pub fn links(ops: &Ops, id: Option<&str>) -> Result<NoTickets> {
-    let Some(token) = id else { bail!("links needs <id>") };
-    let task = ops.must_read(Some(token))?;
-    let tickets = task.front.refs.iter().filter(|r| TICKET_REF.is_match(&r.r#ref)).count();
-    if tickets == 0 {
-        return Ok(NoTickets { id: task.id });
-    }
-    bail!("LINEAR_TOKEN is absent here, so Linear cannot be asked")
 }
 
 /// The comments waiting on a task.

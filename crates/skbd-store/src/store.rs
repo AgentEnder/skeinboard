@@ -1132,7 +1132,7 @@ pub fn reasons_of(front: Option<&Front>, stack: &Stack, beyond_rows: bool) -> Ve
     let Some(front) = front else { return vec!["unparseable record".to_string()] };
     let mut out = Vec::new();
     if let Some(hold) = hold_of(front) {
-        let note = hold.note.as_deref().filter(|n| !n.is_empty()).map(|n| format!(" — {n}")).unwrap_or_default();
+        let note = hold.note.as_deref().filter(|n| !n.is_empty()).map(|n| format!(" ({n})")).unwrap_or_default();
         out.push(format!("held: waiting on the community{note}"));
     } else if front.hold.is_some() {
         out.push("the hold lapsed: the branch moved".to_string());
@@ -1163,7 +1163,7 @@ pub fn reasons_of(front: Option<&Front>, stack: &Stack, beyond_rows: bool) -> Ve
         out.push("agent is waiting on you".to_string());
     }
     if front.status == "failed" {
-        let note = front.note.as_deref().filter(|n| !n.is_empty()).map(|n| format!(" — {n}")).unwrap_or_default();
+        let note = front.note.as_deref().filter(|n| !n.is_empty()).map(|n| format!(" ({n})")).unwrap_or_default();
         out.push(format!("agent failed{note}"));
     }
     for r in front.open_prs() {
@@ -1176,7 +1176,7 @@ pub fn reasons_of(front: Option<&Front>, stack: &Stack, beyond_rows: bool) -> Ve
             // A row shows "changes · pushed" but not whose review it was. That it
             // was yours is the whole reason the card came back to you.
             if rereview_pr(r) {
-                out.push(format!("{at} pushed since your review — look again"));
+                out.push(format!("{at} pushed since your review, so look again"));
             }
             continue;
         }
@@ -1233,7 +1233,7 @@ pub fn reasons_of(front: Option<&Front>, stack: &Stack, beyond_rows: bool) -> Ve
             } else if !r.theirs {
                 format!("{at} changes pushed, waiting on a re-review")
             } else if r.changes_requested_by_me {
-                format!("{at} pushed since your review — look again")
+                format!("{at} pushed since your review, so look again")
             } else {
                 format!("{at} pushed since review, waiting on the reviewer")
             });

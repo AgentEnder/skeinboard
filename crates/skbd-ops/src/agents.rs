@@ -319,7 +319,7 @@ pub enum Launched {
 pub fn launch(ops: &Ops, args: &Launch) -> Result<Launched> {
     let say = args.say.trim().to_string();
     if say.is_empty() {
-        bail!("launch needs what to do — skbd launch \"what to do\" [--repos owner/a,owner/b]");
+        bail!("launch needs what to do, as in skbd launch \"what to do\" [--repos owner/a,owner/b]");
     }
     let title = clip(args.title.as_deref().unwrap_or_else(|| say.split('\n').next().unwrap_or_default()).trim(), 90);
     let slug = NOT_SLUG.replace_all(&title.to_lowercase(), "-").trim_matches('-').to_string();
@@ -1442,7 +1442,7 @@ pub fn adopt(ops: &Ops, args: &Adopt) -> Result<Adopted> {
     let had = task.front.agents.get(at).and_then(|agent| agent.mux.clone());
     if ops.status_of(had.as_ref()).is_some() && !args.force {
         let at = had.as_ref().map(|had| where_of(ops, had)).transpose()?.unwrap_or_default();
-        bail!("{id} already has a live agent in {at} — pass --force to point it here instead");
+        bail!("{id} already has a live agent in {at}. Pass --force to point it here instead");
     }
     let action = had.and_then(|m| m.action).unwrap_or_else(|| "work".to_string());
     let mut next =
@@ -1579,7 +1579,7 @@ pub fn focus(ops: &Ops, id: &str, agent: Option<&str>) -> Result<Focused> {
     let id = &task.id;
     let agents = &task.front.agents;
     let Some(first) = agents.iter().position(|agent| agent.terminal().is_some()) else {
-        bail!("{id} has no agent — start one with `skbd spawn {id}`");
+        bail!("{id} has no agent. Start one with `skbd spawn {id}`");
     };
     let at = match agent_at(agent, &task)? {
         Some(at) => at,
@@ -1589,11 +1589,11 @@ pub fn focus(ops: &Ops, id: &str, agent: Option<&str>) -> Result<Focused> {
         bail!("{id}'s agent {} has no terminal to bring up", at + 1);
     };
     let Some(status) = ops.status_of(Some(block)) else {
-        bail!("{id}'s agent in {} is gone — `skbd spawn {id} --force` starts a new one", where_of(ops, block)?);
+        bail!("{id}'s agent in {} is gone. `skbd spawn {id} --force` starts a new one", where_of(ops, block)?);
     };
     if !ops.mux.focus(block)? {
         bail!(
-            "{} would not bring up {} — open it by hand",
+            "{} would not bring up {}. Open it by hand",
             block.driver.as_deref().unwrap_or_default(),
             where_of(ops, block)?
         );

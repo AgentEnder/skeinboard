@@ -220,7 +220,7 @@ fn lane_of_checks() {
             pr("github:o/r#2", json!({ "ci": "failing" })),
         ] }))),
         "mine",
-        "red beats pending — the worst answer wins"
+        "red beats pending, because the worst answer wins"
     );
     assert_eq!(lane_of(None, &Stack::default()), "broken", "a broken record is its own lane");
 }
@@ -259,7 +259,7 @@ fn urgency_of_and_sort_lane() {
     assert_eq!(
         ids(&sort_lane("review", review, &stack)),
         "ignored,fresh",
-        "review sorts oldest first — the ignored pr rises"
+        "review sorts oldest first, so the ignored pr rises"
     );
 
     let todo =
@@ -773,7 +773,7 @@ fn badges_the_board_shows() {
     );
     assert_eq!(
         brief(front(json!({ "refs": [came_back] }))),
-        ["o/r#1 (@c) pushed since your review — look again"],
+        ["o/r#1 (@c) pushed since your review, so look again"],
         "so does a pr that came back after your review"
     );
     assert_eq!(
@@ -792,7 +792,7 @@ fn a_manual_hold() {
 
     let held = Front { hold: Some(hold_for(&mine, Some("asked for a repro"))), ..mine.clone() };
     assert_eq!(lane(&held), "community", "a held task waits with the community");
-    assert_eq!(reasons(&held)[0], "held: waiting on the community — asked for a repro", "and says why");
+    assert_eq!(reasons(&held)[0], "held: waiting on the community (asked for a repro)", "and says why");
 
     let moved = Front { refs: refs_of(json!([commit("2026-11-09T00:00:00Z")])), ..held.clone() };
     assert_eq!(lane(&moved), "mine", "the hold lapses when the branch moves");

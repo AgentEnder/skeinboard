@@ -2,7 +2,7 @@ Task {{task}}: get these pull requests rebased and pushed.
 
 {{prs}}
 
-Use plain git and gh for all of it. Do not run brain, /rebase-pr, /rebase-conflicting-prs, a babysit scan or a workflow. Do the work yourself in this session.
+Use plain git and gh for all of it. Do the work yourself in this session, without handing it to another skill or workflow.
 
 ## 1. Map the stack
 

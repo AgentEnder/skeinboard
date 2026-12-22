@@ -38,7 +38,7 @@ fn built_app() -> Option<PathBuf> {
     .find(|bin| bin.exists())
 }
 
-const HELP: &str = "skbd ui — open the board.
+const HELP: &str = "skbd ui opens the board.
 
   --theme <id>   start on this theme pack
   --rescan 10m   sweep every provider this often instead (60s at least)
@@ -97,8 +97,7 @@ impl Follow {
 
 /// Open the board.
 ///
-/// It inherits this environment. Run under a secreq wrap, that hands it the
-/// Linear token. Attached, it follows the board's log until the board closes
+/// It inherits this environment, so a Linear token set here reaches it. Attached, it follows the board's log until the board closes
 /// and ends with the board's exit status.
 pub(super) fn ui(ctx: &Ops, argv: &[String]) -> Result<i32> {
     let f = Flags::parse(argv);
@@ -110,7 +109,7 @@ pub(super) fn ui(ctx: &Ops, argv: &[String]) -> Result<i32> {
         bail!("the board is a macOS app. `skbd help` lists the commands that work here.");
     }
     let Some(built) = built_app() else {
-        bail!("the app is not built yet — run: {}", app_dir().join("bundle").display());
+        bail!("the app is not built yet. Run: {}", app_dir().join("bundle").display());
     };
     let mut app = Command::new(&built);
     if let Some(theme) = f.text("theme") {

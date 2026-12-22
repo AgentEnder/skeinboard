@@ -390,16 +390,6 @@ impl Ref {
         matches!(self.state.as_deref(), Some("open" | "draft"))
     }
 
-    /// `owner/repo`, when it is on GitHub.
-    pub fn repo(&self) -> Option<&str> {
-        self.label.rsplit_once('#').filter(|_| self.provider == "github").map(|(repo, _)| repo)
-    }
-
-    /// The team key of a ticket, which is `NXC` in `NXC-9`.
-    pub fn team(&self) -> Option<&str> {
-        self.label.rsplit_once('-').filter(|_| self.provider != "github").map(|(team, _)| team)
-    }
-
     /// The part after `#`, which is how a card names its own refs.
     pub fn number(&self) -> &str {
         self.label.rsplit('#').next().unwrap_or(&self.label)

@@ -61,7 +61,7 @@ impl<H: Host> Linear<H> {
             Some(value) if value.is_empty() => Ok(None),
             Some(value) if value.starts_with("secret://") => {
                 // Skipping Linear would hide a broken setup, so this stops the sweep.
-                let message = format!("{TOKEN} is an unresolved secret:// ref — run this under `secreq wrap`");
+                let message = format!("{TOKEN} holds a secret:// reference and not a token, so Linear cannot be read");
                 Err(failure("", message, Vec::new()).into())
             }
             Some(value) => Ok(Some(value)),

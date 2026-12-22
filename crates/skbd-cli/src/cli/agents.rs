@@ -127,7 +127,7 @@ pub(super) fn launch(ops: &Ops, argv: &[String]) -> Result<()> {
         }
         Launched::Created { agent: LaunchAgent::Skipped, .. } => {}
         Launched::Created { id, agent: LaunchAgent::Unreachable { driver }, .. } => println!(
-            "{driver} is not reachable, so no agent was started — `skbd spawn {id} --action start --say \"...\"` starts one"
+            "{driver} is not reachable, so no agent was started. `skbd spawn {id} --action start --say \"...\"` starts one"
         ),
         Launched::Created { agent: LaunchAgent::Started(started), .. } => println!("{}", said(&started)),
     }
@@ -344,7 +344,7 @@ pub(super) fn agents(ops: &Ops, argv: &[String]) -> Result<()> {
         );
     }
     if rows.iter().any(|r| r.needs_look) {
-        println!("\nblocked and idle both mean a tab needs a look — neither says it finished.");
+        println!("\nblocked and idle both mean a tab needs a look. Neither says it finished.");
     }
     Ok(())
 }

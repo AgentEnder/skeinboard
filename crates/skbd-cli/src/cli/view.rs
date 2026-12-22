@@ -76,8 +76,8 @@ pub(super) fn needs_rebase(ops: &Ops, argv: &[String]) -> Result<()> {
     for r in &out {
         println!("{}  {}  ({})", r.pr, r.why, r.task);
     }
-    println!("\n{} PR(s). Rebase them with:", out.len());
-    println!("  /rebase-conflicting-prs {}", out.iter().map(|r| r.pr.as_str()).collect::<Vec<_>>().join(" "));
+    println!("\nTo hand them to an agent:");
+    println!("  {}", view::rebase_request(&out.iter().map(|r| r.pr.as_str()).collect::<Vec<_>>()));
     Ok(())
 }
 
@@ -108,13 +108,6 @@ pub(super) fn requests(ops: &Ops, argv: &[String]) -> Result<()> {
         let action = r.request.as_ref().map(|q| q.action.as_str()).unwrap_or_default();
         println!("{} {}  {}", pad(action, 8), r.id, r.title);
     }
-    Ok(())
-}
-
-pub(super) fn links(ops: &Ops, argv: &[String]) -> Result<()> {
-    let f = Flags::parse(argv);
-    let none = view::links(ops, f.words.first().map(String::as_str))?;
-    println!("{} holds no Linear ticket", none.id);
     Ok(())
 }
 

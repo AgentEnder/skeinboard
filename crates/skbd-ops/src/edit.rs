@@ -53,7 +53,7 @@ pub(crate) fn set_field(front: &mut Front, key: &str, value: &str) {
 
 fn check_status(status: &str) -> Result<()> {
     if !store::statuses().contains(&status) {
-        bail!("unknown status {status} — one of {}", store::statuses().join(", "));
+        bail!("unknown status {status}. Use one of {}", store::statuses().join(", "));
     }
     Ok(())
 }
@@ -328,7 +328,7 @@ pub fn set_fields(ops: &Ops, id: &str, fields: &[(String, String)]) -> Result<Fi
         count += 1;
     }
     if count == 0 {
-        bail!("no known field given — one of {}", FIELDS.join(", "));
+        bail!("no known field given. Use one of {}", FIELDS.join(", "));
     }
     ops.save(&mut task)?;
     Ok(FieldsSet { id: task.id, count })
@@ -393,7 +393,7 @@ pub fn detach(ops: &Ops, id: &str, named: &str) -> Result<Detached> {
         bail!("{} does not hold {named}", task.id);
     }
     if task.front.refs.is_empty() {
-        bail!("refusing to leave {} with no refs — rm it instead", task.id);
+        bail!("refusing to leave {} with no refs. Use `skbd rm {}` instead", task.id, task.id);
     }
     ops.save(&mut task)?;
     Ok(Detached { id: task.id, r#ref: named.to_string() })
@@ -573,7 +573,7 @@ pub(crate) fn reopen(ops: &Ops, task: &mut Task) -> Result<()> {
 
 pub fn request(ops: &Ops, id: &str, action: &str, by: &str) -> Result<Requested> {
     if !QUEUED.contains(&action) {
-        bail!("request needs an action — one of {}", QUEUED.join(", "));
+        bail!("request needs an action. Use one of {}", QUEUED.join(", "));
     }
     let mut task = ops.must_read(Some(id))?;
     reopen(ops, &mut task)?;
@@ -749,7 +749,7 @@ pub fn set_prompt(repo: &str, brief: &str, change: Option<&PromptChange>, replac
         bail!("{repo} is not owner/repo or \"*\"");
     }
     if !jobs::PROMPT_KEYS.contains(&brief) {
-        bail!("prompt needs a brief — one of {}", jobs::PROMPT_KEYS.join(", "));
+        bail!("prompt needs a brief. Use one of {}", jobs::PROMPT_KEYS.join(", "));
     }
     if repo == "*" && replace == Some(true) {
         bail!("an entry for every repo is the brief's template already, so only a repo's entry can replace");

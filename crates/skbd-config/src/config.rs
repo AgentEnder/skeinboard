@@ -315,7 +315,7 @@ pub fn seconds(text: &str) -> Option<f64> {
 /// What can go wrong reading or changing a setting.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("no setting {key} — one of {}", keys().join(", "))]
+    #[error("no setting {key}. Use one of {}", keys().join(", "))]
     UnknownKey { key: String },
     /// The text given is not a value of the setting's kind. `given` is left
     /// out where the sentence does not repeat it.

@@ -878,10 +878,10 @@ pub fn note_ci_fix(front: &mut Front, at: &str) {
 /// wide: each is added to several briefs and has no template of its own.
 pub const PROMPT_BRIEFS: &[(&str, &str)] = &[
     ("all", "added to every brief"),
-    ("work", "added to \"work it\" and \"look at it\""),
+    ("work", "added to \"work it\" and \"look at PR\""),
     ("issue", "\"work it\" on an issue"),
     ("ticket", "\"work it\" on a ticket"),
-    ("pr", "\"look at it\" on a PR"),
+    ("pr", "\"look at PR\" on a PR"),
     ("ci", "\"fix CI\""),
     ("rebase", "PRs behind or in conflict with their base"),
     ("restack", "new commits on the PR below"),
@@ -1072,7 +1072,7 @@ pub fn brief_for(action: &str, ask: &Ask) -> Result<Filled> {
 pub fn brief_for_in(places: &Places, action: &str, ask: &Ask) -> Result<Filled> {
     let id = ask.id;
     if !ACTIONS.contains(&action) {
-        bail!("unknown action {action} — one of {}", ACTIONS.join(", "));
+        bail!("unknown action {action}. Use one of {}", ACTIONS.join(", "));
     }
     if !is_task_id(id) {
         bail!("not a task id: {}", if id.is_empty() { "(none)" } else { id });

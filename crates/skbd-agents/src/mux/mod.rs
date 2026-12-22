@@ -61,16 +61,16 @@ use skbd_store::store::{self, Record, Stack, Store};
 /// What can go wrong reaching a multiplexer or an agent in one.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("unknown multiplexer {name} — one of {}", .known.join(", "))]
+    #[error("unknown multiplexer {name}. Use one of {}", .known.join(", "))]
     UnknownDriver { name: String, known: Vec<String> },
     /// The chosen multiplexer is not running. `by_hand` is the command that
     /// does the same job without it, when there is one.
-    #[error("{driver} is not reachable — start it, or run {}", instead(.by_hand.as_ref()))]
+    #[error("{driver} is not reachable. Start it, or run {}", instead(.by_hand.as_ref()))]
     NotReachable { driver: String, by_hand: Option<ByHand> },
     #[error("agents are off here (SKBD_NO_SPAWN is set)")]
     SpawningOff,
     /// A resume was refused, because the agent is still in its terminal.
-    #[error("{task} still has a live agent in {at} — `skbd focus {task}` brings it up")]
+    #[error("{task} still has a live agent in {at}. `skbd focus {task}` brings it up")]
     AgentAlive { task: String, at: String },
     /// No session of the task's agent was found to resume.
     #[error("{task} has no agent session on record")]
@@ -78,7 +78,7 @@ pub enum Error {
     #[error("not a session id: {0}")]
     BadSession(String),
     #[error(
-        "this is not a built-in terminal, a herdr pane, a tmux pane or an Orca terminal — pass --driver to say which"
+        "this is not a built-in terminal, a herdr pane, a tmux pane or an Orca terminal. Pass --driver to say which"
     )]
     NotInTerminal,
     #[error(transparent)]
@@ -1149,7 +1149,7 @@ esac"#,
         let dir = tempfile::tempdir().unwrap();
         let err = plain(dir.path()).driver("screen").err().unwrap();
         assert!(matches!(&err, Error::UnknownDriver { name, .. } if name == "screen"));
-        assert_eq!(err.to_string(), "unknown multiplexer screen — one of builtin, herdr, tmux, orca");
+        assert_eq!(err.to_string(), "unknown multiplexer screen. Use one of builtin, herdr, tmux, orca");
     }
 
     #[test]

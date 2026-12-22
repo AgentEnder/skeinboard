@@ -21,7 +21,6 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
 tempfile = "3"
 thiserror = "2"
-ureq = { version = "3", default-features = false, features = ["rustls"] }
 windows-sys = "0.61"
 
 skbd-agents = { version = "0.1.0", path = "crates/skbd-agents" }

@@ -171,7 +171,7 @@ pub fn ready(ops: &Ops, id: &str, pr: Option<&str>) -> Result<Pr> {
         drafts,
         pr,
         |want| format!("{want} is not a draft of yours on {id}"),
-        |n| format!("{id} has {n} drafts — say which with --pr owner/repo#N"),
+        |n| format!("{id} has {n} drafts, so say which with --pr owner/repo#N"),
     )?;
     take(ops, &mut task, &target, &Action::Ready { r#ref: target.r#ref.clone() })?;
     let (repo, number) = repo_and_number(&target);
@@ -199,7 +199,7 @@ pub fn approve_ci(ops: &Ops, id: &str, pr: Option<&str>) -> Result<Approved> {
         held,
         pr,
         |want| format!("{want} is not waiting for approval on {id}"),
-        |n| format!("{id} has {n} held PRs — say which with --pr owner/repo#N"),
+        |n| format!("{id} has {n} held PRs, so say which with --pr owner/repo#N"),
     )?;
     let done = take(ops, &mut task, &target, &Action::ApproveCi { r#ref: target.r#ref.clone() })?;
     let (repo, number) = repo_and_number(&target);
@@ -231,7 +231,7 @@ pub fn merge(ops: &Ops, args: &Merge) -> Result<Merged> {
         ready,
         args.pr.as_deref(),
         |want| format!("{want} is not ready to merge on {id}"),
-        |n| format!("{id} has {n} PRs ready — say which with --pr owner/repo#N"),
+        |n| format!("{id} has {n} PRs ready, so say which with --pr owner/repo#N"),
     )?;
     let action = Action::Merge { r#ref: target.r#ref.clone(), dry_run: args.dry_run };
     let done = take(ops, &mut task, &target, &action)?;
@@ -268,7 +268,7 @@ pub fn close_issue(ops: &Ops, args: &CloseIssue) -> Result<Closed> {
         open,
         args.issue.as_deref(),
         |want| format!("{want} is not an open issue to close on {id}"),
-        |n| format!("{id} has {n} open issues — say which with --issue owner/repo#N"),
+        |n| format!("{id} has {n} open issues, so say which with --issue owner/repo#N"),
     )?;
 
     let comment = args.comment.trim();

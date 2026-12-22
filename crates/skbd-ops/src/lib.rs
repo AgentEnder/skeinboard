@@ -53,7 +53,7 @@ pub enum Error {
     Config(#[from] config::Error),
     #[error("no task {0}")]
     NoTask(String),
-    #[error("{id} has unreadable frontmatter — fix {} by hand", .file.display())]
+    #[error("{id} has unreadable frontmatter. Fix {} by hand", .file.display())]
     Unreadable { id: String, file: PathBuf },
     #[error("not a task id: {0}")]
     NotATaskId(String),
@@ -67,7 +67,7 @@ pub enum Error {
     Repo { repo: String, source: worktrees::Error },
     /// The task's agent has asked something, and a new job would answer it.
     #[error(
-        "{id}'s agent is waiting on you in {at} — answer it first (`skbd focus {id}`), or pass --force for a new agent"
+        "{id}'s agent is waiting on you in {at}. Answer it first (`skbd focus {id}`), or pass --force for a new agent"
     )]
     AgentWaiting { id: String, at: String },
     #[error(transparent)]
@@ -416,7 +416,7 @@ fn numbered(number: &str) -> Result<String> {
     let usual = |prefix: &str| config::text(&format!("{prefix}.defaultRepo")).filter(|repo| !repo.is_empty());
     let named = prefixes.filter_map(|prefix| Some(format!("{prefix}:{}#{number}", usual(prefix)?))).next();
     let Some(named) = named else {
-        bail!("{number} names no repo — use owner/repo#{number}, or `skbd config set github.defaultRepo owner/repo`");
+        bail!("{number} names no repo. Use owner/repo#{number}, or `skbd config set github.defaultRepo owner/repo`");
     };
     Ok(named)
 }

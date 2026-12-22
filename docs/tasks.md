@@ -203,8 +203,6 @@ A sweep puts a ref back when GitHub or Linear still links it to the task. That h
 skbd split t-nxc-5002 linear:NXC-5503
 ```
 
-`skbd links <id>` lists what each of a task's Linear tickets links to and whether a sweep reads each link as the ticket's work or as a citation. It needs `LINEAR_TOKEN`.
-
 ### Change status, fields and notes
 
 The board sets `done`, `dismissed` and `triaged`. A command sets any status, writes a field and adds a note.

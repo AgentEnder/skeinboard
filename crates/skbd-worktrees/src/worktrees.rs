@@ -86,7 +86,7 @@ pub enum Error {
     #[error("{}", no_checkout(.slug, .looked_at.as_deref()))]
     NoCheckout { slug: String, looked_at: Option<PathBuf> },
     /// The task names no repo and the settings name no default.
-    #[error("this task names no repo — set github.defaultRepo with `skbd config set`")]
+    #[error("this task names no repo. Set github.defaultRepo with `skbd config set`")]
     NoRepo,
     /// The `checkouts` setting cannot be read.
     #[error("{0}")]
@@ -108,10 +108,10 @@ pub enum Error {
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 fn no_checkout(slug: &str, looked_at: Option<&Path>) -> String {
-    let fix = format!("choose it on the board, or run `skbd config checkout {slug} <dir>`");
+    let fix = format!("Choose it on the board, or run `skbd config checkout {slug} <dir>`");
     match looked_at {
-        Some(dir) => format!("no checkout of {slug} at {} — {fix}", dir.display()),
-        None => format!("no checkout is configured for {slug} — {fix}"),
+        Some(dir) => format!("no checkout of {slug} at {}. {fix}", dir.display()),
+        None => format!("no checkout is configured for {slug}. {fix}"),
     }
 }
 
@@ -1185,7 +1185,7 @@ mod tests {
         assert_eq!(
             nowhere.why.as_deref(),
             Some(
-                "no checkout is configured for o/demo — choose it on the board, or run `skbd config checkout o/demo <dir>`"
+                "no checkout is configured for o/demo. Choose it on the board, or run `skbd config checkout o/demo <dir>`"
             )
         );
         let beside = Repos { repos_dir: Some(fx.tmp.clone()), ..Repos::default() };
@@ -1197,13 +1197,13 @@ mod tests {
         assert_eq!(
             checkout_for_in(&beside, Some("o/absent")).problem.map(|problem| problem.to_string()),
             Some(format!(
-                "no checkout of o/absent at {} — choose it on the board, or run `skbd config checkout o/absent <dir>`",
+                "no checkout of o/absent at {}. Choose it on the board, or run `skbd config checkout o/absent <dir>`",
                 fx.tmp.join("absent").display()
             ))
         );
         assert_eq!(
             checkout_of_in(&beside, Some(&Front::default())).problem.map(|problem| problem.to_string()).as_deref(),
-            Some("this task names no repo — set github.defaultRepo with `skbd config set`")
+            Some("this task names no repo. Set github.defaultRepo with `skbd config set`")
         );
         let launched = Front { repos: vec!["o/demo".into()], ..Front::default() };
         assert_eq!(checkout_of_in(&beside, Some(&launched)).slug.as_deref(), Some("o/demo"));

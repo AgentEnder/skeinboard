@@ -68,7 +68,7 @@ fn load(name: &str, root: Option<&Path>) -> Result<Plugged> {
     }
     let known = names();
     if !known.iter().any(|known| known == name) {
-        bail!("unknown agent {name} — one of {}", known.join(", "));
+        bail!("unknown agent {name}. Use one of {}", known.join(", "));
     }
     let listed = config::manifests().into_iter().find(|manifest| manifest.name == name);
     let mut setup = config::plugin_setup();
@@ -486,7 +486,7 @@ mod tests {
     #[test]
     fn an_agent_nobody_knows_is_refused() {
         let err = named("hal").err().map(|e| e.to_string());
-        assert_eq!(err.as_deref(), Some("unknown agent hal — one of claude, codex"));
+        assert_eq!(err.as_deref(), Some("unknown agent hal. Use one of claude, codex"));
     }
 
     #[test]

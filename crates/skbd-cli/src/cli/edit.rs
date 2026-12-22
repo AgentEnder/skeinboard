@@ -197,7 +197,7 @@ pub(super) fn prompt(argv: &[String]) -> Result<()> {
         }
         if !listed {
             println!(
-                "no instructions of your own yet — skbd prompt <owner/repo|*> <{}> \"text\"",
+                "no instructions of your own yet. Add some with skbd prompt <owner/repo|*> <{}> \"text\"",
                 jobs::PROMPT_KEYS.join("|")
             );
         }

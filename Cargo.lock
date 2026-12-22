@@ -8043,6 +8043,7 @@ dependencies = [
  "objc",
  "objc2-core-foundation",
  "objc2-core-video",
+ "regex",
  "rodio",
  "serde",
  "serde_json",

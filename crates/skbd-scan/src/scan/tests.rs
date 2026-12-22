@@ -250,7 +250,7 @@ fn help_names_the_scope_and_asks_github_nothing() {
     let mut fx = fixture(&[]);
     let out = fx.run(&["--help"]);
     assert_eq!(out.code, 0);
-    assert!(out.stdout.starts_with("skbd scan — refresh the task store from every provider.\n"));
+    assert!(out.stdout.starts_with("skbd scan refreshes the task store from every provider.\n"));
     assert!(out.stdout.contains("Scope: everything of yours (`skbd config set github.org <org>`)."));
     assert_eq!(fx.calls(), "");
     fx.env.org = Some("nrwl".into());
@@ -395,7 +395,10 @@ fn an_unresolved_token_stops_the_sweep() {
     fx.linear(Some("secret://op/linear"), |_, _, _| panic!("an unresolved token is never sent"));
     let out = fx.run(&[]);
     assert_eq!(out.code, 1);
-    assert_eq!(out.stderr, "skbd scan: LINEAR_TOKEN is an unresolved secret:// ref — run this under `secreq wrap`\n");
+    assert_eq!(
+        out.stderr,
+        "skbd scan: LINEAR_TOKEN holds a secret:// reference and not a token, so Linear cannot be read\n"
+    );
     assert_eq!(fx.run(&["--no-linear", "--no-cleanup"]).code, 0, "unless Linear is skipped outright");
 }
 

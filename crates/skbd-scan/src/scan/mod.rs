@@ -211,7 +211,7 @@ impl Flags {
 fn help(org: Option<&str>) -> String {
     let scope = org.map_or_else(|| "everything of yours".to_string(), |org| format!("org:{org}"));
     format!(
-        "skbd scan — refresh the task store from every provider.
+        "skbd scan refreshes the task store from every provider.
 
   --dry-run      report what would change, write nothing
   --json         machine-readable summary

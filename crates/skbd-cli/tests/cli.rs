@@ -168,7 +168,7 @@ fn the_help_lists_every_command_and_an_unknown_one_is_refused() {
     let s = Sandbox::new();
     let help = s.work(&["--help"]);
     assert_eq!(help.code, 0);
-    assert!(help.out.starts_with("skbd — Skeinboard: one card for the issues, tickets and PRs that make up one job."));
+    assert!(help.out.starts_with("Skeinboard keeps one card for the issues, tickets and PRs that make up one job."));
     assert!(
         help.out.contains("  list   [--json] [--all] [--lane todo|community|active|mine|review|ready|done|broken]")
     );
@@ -177,8 +177,23 @@ fn the_help_lists_every_command_and_an_unknown_one_is_refused() {
     let unknown = s.work(&["nope"]);
     assert_eq!((unknown.code, unknown.err.as_str()), (1, "skbd: unknown command nope"));
     assert_eq!(unknown.out, help.out);
-    assert!(s.work(&["ui", "--help"]).out.starts_with("skbd ui — open the board."));
+    assert!(s.work(&["ui", "--help"]).out.starts_with("skbd ui opens the board."));
     assert_eq!(s.work(&["scan"]).code, 1);
+}
+
+#[test]
+fn help_on_a_command_prints_its_entry_and_runs_nothing() {
+    let s = Sandbox::new();
+    s.work(&["new", "https://github.com/nrwl/nx/issues/36629", "--title", "one"]);
+    s.work(&["request", "36629", "work"]);
+    for asked in [&["take", "--help"][..], &["take", "-h"], &["take", "36629", "--help"]] {
+        let help = s.work(asked);
+        assert_eq!(help.code, 0);
+        assert!(help.out.trim_start().starts_with("take   [<id>] [--json]"), "{}", help.out);
+        assert_eq!(help.out.lines().count(), 1, "nothing else is printed: {}", help.out);
+    }
+    assert!(s.work(&["requests"]).out.contains("36629"), "the request is still there to take");
+    assert!(s.work(&["worktree", "--help"]).out.contains("worktree list [--json]"), "every form is shown");
 }
 
 #[test]
@@ -597,7 +612,9 @@ fn a_task_is_held_checked_out_and_rebased() {
     assert_eq!(s.json(&["needs-rebase"])[0]["pr"], "nrwl/nx#37730", "and names the pr");
     let text = s.work(&["needs-rebase"]).out;
     assert!(text.starts_with("nrwl/nx#37730  behind  (t-nrwl-nx-36629)"));
-    assert!(text.ends_with("1 PR(s). Rebase them with:\n  /rebase-conflicting-prs nrwl/nx#37730"));
+    assert!(text.ends_with(
+        "To hand them to an agent:\n  Rebase these pull requests onto their bases and push them: nrwl/nx#37730"
+    ));
     s.edit("t-nrwl-nx-36629", |text| {
         text.replace("  mergeStateStatus: BEHIND", "  mergeStateStatus: BEHIND\n  readOnly: true")
     });
@@ -662,7 +679,9 @@ fn a_ref_is_split_off_and_a_repo_gets_instructions_of_its_own() {
     s.work(&["new", "https://github.com/nrwl/nx/issues/40030", "--title", "prompted"]);
     s.work(&["attach", "t-nrwl-nx-40030", "https://github.com/nrwl/nx/pull/40031"]);
     assert!(
-        s.work(&["prompt"]).out.starts_with("no instructions of your own yet — skbd prompt <owner/repo|*> <all|work|")
+        s.work(&["prompt"])
+            .out
+            .starts_with("no instructions of your own yet. Add some with skbd prompt <owner/repo|*> <all|work|")
     );
     let set = s.work(&["prompt", "nrwl/nx", "review-mine", "check", "the", "changelog"]);
     assert_eq!(
@@ -1334,7 +1353,7 @@ fn a_pane_opened_by_hand_is_adopted() {
     assert_eq!(focused.out, "t-nrwl-nx-41009 focused  herdr tab w1:t1  [idle]");
     let listed = in_pane(&[], &["agents"]).out;
     assert!(listed.starts_with("idle     t-nrwl-nx-41009        work    herdr tab w1:t1"));
-    assert!(listed.ends_with("blocked and idle both mean a tab needs a look — neither says it finished."));
+    assert!(listed.ends_with("blocked and idle both mean a tab needs a look. Neither says it finished."));
 }
 
 #[cfg(unix)]
@@ -1830,7 +1849,7 @@ fn agents_are_listed_and_a_broken_record_is_survived() {
     assert_eq!(board.code, 0, "a bad record does not take the board down");
     assert!(board.out.contains("UNREADABLE RECORDS (1)\nt-broken  [null]\n  \n  no refs\n  -> unparseable record"));
     assert_eq!(s.json(&["board"])["broken"].as_array().unwrap().len(), 1, "it is reported as broken");
-    assert!(s.work(&["show", "t-broken"]).err.contains("t-broken has unreadable frontmatter — fix "));
+    assert!(s.work(&["show", "t-broken"]).err.contains("t-broken has unreadable frontmatter. Fix "));
 
     // rm
     assert_eq!(s.work(&["rm", "t-broken"]).code, 0, "rm removes it");
@@ -2106,10 +2125,6 @@ fn records_are_watched_pruned_and_recovered() {
     std::fs::write(&archived, s.read(&archived).replace("status: done", "status: pr-open")).unwrap();
     assert_eq!(s.work(&["recover"]).out, "relocated 1 record(s) to match their status");
     assert!(s.task_file("t-nrwl-nx-36629").exists());
-    assert_eq!(s.work(&["links", "36629"]).out, "t-nrwl-nx-36629 holds no Linear ticket");
-    s.work(&["attach", "36629", TICKET]);
-    assert_eq!(s.work(&["links", "36629"]).err, "skbd: LINEAR_TOKEN is absent here, so Linear cannot be asked");
-    assert_eq!(s.work(&["links"]).err, "skbd: links needs <id>");
     assert_eq!(s.work(&["theme"]).err, "skbd: theme needs: install <dir>");
     assert!(
         s.work(&["theme", "install", "/nonexistent"])

@@ -22,30 +22,31 @@ use skbd_store::store::{self, Store};
 /// here even though the columns put it third.
 const LANE_ORDER: &[&str] = &["ready", "mine", "active", "review", "community", "todo", "done", "broken"];
 
+/// A lane's heading in a terminal, which is its name on the board.
 fn heading(lane: &str) -> &'static str {
     match lane {
-        "mine" => "WAITING ON YOU",
-        "active" => "IN FLIGHT",
+        "mine" => "YOUR MOVE",
+        "active" => "IN MOTION",
         "ready" => "READY TO MERGE",
-        "review" => "WAITING ON A REVIEWER",
-        "community" => "WITH THE COMMUNITY",
-        "todo" => "READY TO START",
+        "review" => "IN REVIEW",
+        "community" => "WITH OTHERS",
+        "todo" => "TO START",
         "done" => "DONE",
         _ => "UNREADABLE RECORDS",
     }
 }
 
-fn usage(store: &Store) {
-    println!(
-        r#"skbd — Skeinboard: one card for the issues, tickets and PRs that make up one job.
+fn usage(store: &Store) -> String {
+    format!(
+        r#"Skeinboard keeps one card for the issues, tickets and PRs that make up one job.
 
-  skbd                                  open the board; `skbd ui --help` for its flags
+  skbd                                  open the board; `skbd <command> --help` shows one command
 
   list   [--json] [--all] [--lane {lanes}]
   board  [--json [--full]]              grouped into the board's columns; --full is the app's view
   needs-rebase [--json] [--all]         your PRs whose base moved; --all adds others'
   show   <id> [--json]
-  new    <url> [--title T] [--status S] [--confidence C]
+  new    <url> [--title T] [--status S] [--confidence C] [--fixLocation F] [--rationale R]
   set    <id> <status> [--note "..."]   {statuses}
   field  <id> --<key> <value> ...       title, confidence, branch, worktree,
                                         session, sessionUrl, agent, note, fixLocation
@@ -58,16 +59,17 @@ fn usage(store: &Store) {
                                         claim it: status running, stamped now
   finish <id> [--pr <url>] [--status S] [--note "..."]
                                         attach the PR and leave the lane
-  request <id> <work|rebase> [--by W]   queue it for whoever is draining
+  request <id> <work|rebase|review|address> [--by W]
+                                        queue it for whoever is draining
   request <id> --clear                  take a queued request back
   requests [--json]                     what the board has asked for
   take   [<id>] [--json]                claim the next request, clearing it
 
-  launch "what to do" [--repos owner/a,owner/b] [--title "..."] [--no-spawn] [--dry-run]
+  launch "what to do" [--repos owner/a,owner/b] [--title "..."] [--agent claude|codex] [--focus] [--no-spawn] [--dry-run]
                                         a new task with no issue or ticket behind it, a worktree in
                                         each repo named, and an agent told what to do
   spawn  <id> [--action work|rebase|review|ask|address|fix|start] [--agent claude|codex] [--say=<text>] [--repos owner/a,owner/b] [--focus] [--force] [--dry-run]
-                                        put a Claude on it, in a tab or session of its own;
+                                        put an agent on it, in a tab or session of its own;
                                         a live agent of the task is sent the job, and --force
                                         starts a fresh agent beside it; --role <name> names
                                         that agent and its tab <id>-<name>
@@ -128,10 +130,10 @@ fn usage(store: &Store) {
   release <id>                          take a held task back
   feedback <id> [--json] [--dismiss]    the comments that arrived after the PR's last push;
                                         --dismiss sets them aside as not review feedback
-  prompt [<owner/repo|*> <brief> ["text" | --file <path> | --clear]]
-                                        your own instructions added to a repo's briefs; alone, lists them
+  prompt [<owner/repo|*> <brief> ["text" | --file <path> | --clear] [--extend | --replace]] [--json]
+                                        your own instructions added to a repo's briefs; alone, lists them;
+                                        --replace sends them in place of the brief, and --extend undoes that
   loop <id> on|off                      put an open PR you can push to through the review loop, or stop it
-  links <id>                            show what each of a task's Linear tickets links to, and how a sweep reads each link
   verdict <id> <passed|changes-needed> [--pr owner/repo#N] [--note "..."] [--draft <path>]
                                         what a review of its PR found, shown on the card
   ready  <id> [--pr owner/repo#N]       mark your draft PR ready for review on GitHub
@@ -185,7 +187,30 @@ Terminal statuses are {terminal}; everything else is live."#,
         tasks = store.tasks().display(),
         events = store.events().display(),
         terminal = store::TERMINAL.join(", "),
-    );
+    )
+}
+
+/// What the usage text says about one command: each line that starts with it, and the deeper lines under those.
+fn usage_of(usage: &str, cmd: &str) -> Option<String> {
+    let mut found = Vec::new();
+    let mut inside = false;
+    for line in usage.lines() {
+        if let Some(entry) = line.strip_prefix("  ").filter(|entry| !entry.starts_with(' ')) {
+            inside = entry.split([' ', '|']).next() == Some(cmd);
+        } else if line.trim().is_empty() || !line.starts_with(' ') {
+            inside = false;
+        }
+        if inside {
+            found.push(line);
+        }
+    }
+    (!found.is_empty()).then(|| found.join("\n"))
+}
+
+/// Whether help was asked for. A command that prints its own is left to it.
+fn wants_help(cmd: &str, rest: &[String]) -> bool {
+    !matches!(cmd, "ui" | "scan" | "hooks")
+        && (rest.iter().any(|word| word == "--help") || rest.first().is_some_and(|word| word == "-h"))
 }
 
 /// One `--flag` as it was given.
@@ -363,7 +388,6 @@ fn dispatch(ctx: &Ops, cmd: &str, rest: &[String]) -> Option<Result<i32>> {
         "needs-rebase" => done(view::needs_rebase(ctx, rest)),
         "show" => done(view::show(ctx, rest)),
         "requests" => done(view::requests(ctx, rest)),
-        "links" => done(view::links(ctx, rest)),
         "feedback" => done(view::feedback(ctx, rest)),
         "themes" => done(view::themes(rest)),
         "theme" => done(view::theme(rest)),
@@ -421,7 +445,14 @@ pub fn run(args: &[String]) -> i32 {
     let ctx = Ops::open();
     let cmd = args.first().map(String::as_str).filter(|c| !c.is_empty());
     if matches!(cmd, Some("--help" | "-h" | "help")) {
-        usage(&ctx.store);
+        println!("{}", usage(&ctx.store));
+        return 0;
+    }
+    // A command never runs when it was only asked about.
+    if let Some(cmd) = cmd.filter(|cmd| wants_help(cmd, &args[1..]))
+        && let Some(about) = usage_of(&usage(&ctx.store), cmd)
+    {
+        println!("{about}");
         return 0;
     }
     // With no command, or only flags, it opens the board.
@@ -438,7 +469,7 @@ pub fn run(args: &[String]) -> i32 {
         }
         None => {
             eprintln!("skbd: unknown command {}", cmd.unwrap_or_default());
-            usage(&ctx.store);
+            println!("{}", usage(&ctx.store));
             1
         }
     }

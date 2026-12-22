@@ -10,7 +10,7 @@ Every `skbd` command, in the order `skbd help` prints them. The guides explain w
 skbd
 ```
 
-Open the board; `skbd ui --help` for its flags.
+Open the board; `skbd <command> --help` shows one command.
 
 ## `skbd list`
 
@@ -43,7 +43,7 @@ skbd show <id> [--json]
 ## `skbd new`
 
 ```text
-skbd new <url> [--title T] [--status S] [--confidence C]
+skbd new <url> [--title T] [--status S] [--confidence C] [--fixLocation F] [--rationale R]
 ```
 
 ## `skbd set`
@@ -109,7 +109,7 @@ Attach the PR and leave the lane.
 ## `skbd request`
 
 ```text
-skbd request <id> <work|rebase> [--by W]
+skbd request <id> <work|rebase|review|address> [--by W]
 skbd request <id> --clear
 ```
 
@@ -136,7 +136,7 @@ Claim the next request, clearing it.
 ## `skbd launch`
 
 ```text
-skbd launch "what to do" [--repos owner/a,owner/b] [--title "..."] [--no-spawn] [--dry-run]
+skbd launch "what to do" [--repos owner/a,owner/b] [--title "..."] [--agent claude|codex] [--focus] [--no-spawn] [--dry-run]
 ```
 
 A new task with no issue or ticket behind it, a worktree in each repo named, and an agent told what to do.
@@ -148,7 +148,7 @@ skbd spawn <id> [--action work|rebase|review|ask|address|fix|start] [--agent cla
 skbd spawn <id> --resume [--focus] [--dry-run]
 ```
 
-Put a Claude on it, in a tab or session of its own; a live agent of the task is sent the job, and --force starts a fresh agent beside it; --role <name> names that agent and its tab <id>-<name>.
+Put an agent on it, in a tab or session of its own; a live agent of the task is sent the job, and --force starts a fresh agent beside it; --role <name> names that agent and its tab <id>-<name>.
 
 Reopen its agent in the session it had; with none on record a fresh agent picks the task up.
 
@@ -290,10 +290,10 @@ The comments that arrived after the PR's last push; --dismiss sets them aside as
 ## `skbd prompt`
 
 ```text
-skbd prompt [<owner/repo|*> <brief> ["text" | --file <path> | --clear]]
+skbd prompt [<owner/repo|*> <brief> ["text" | --file <path> | --clear] [--extend | --replace]] [--json]
 ```
 
-Your own instructions added to a repo's briefs; alone, lists them.
+Your own instructions added to a repo's briefs; alone, lists them; --replace sends them in place of the brief, and --extend undoes that.
 
 ## `skbd loop`
 
@@ -302,14 +302,6 @@ skbd loop <id> on|off
 ```
 
 Put an open PR you can push to through the review loop, or stop it.
-
-## `skbd links`
-
-```text
-skbd links <id>
-```
-
-Show what each of a task's Linear tickets links to, and how a sweep reads each link.
 
 ## `skbd verdict`
 
@@ -465,7 +457,7 @@ skbd watch [--interval=N] [--once] | monitor [--interval=N]
 ## The flags of `skbd scan`
 
 ```text
-skbd scan — refresh the task store from every provider.
+skbd scan refreshes the task store from every provider.
 
   --dry-run      report what would change, write nothing
   --json         machine-readable summary

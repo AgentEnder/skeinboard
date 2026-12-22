@@ -2,7 +2,7 @@ Task {{task}}: the pull request under each of these has new commits. Move each o
 
 {{prs}}
 
-Use plain git and gh for all of it. Do not run brain, /rebase-pr, /rebase-conflicting-prs, a babysit scan or a workflow. Do the work yourself in this session.
+Use plain git and gh for all of it. Do the work yourself in this session, without handing it to another skill or workflow.
 Move only the branches of the pull requests listed. The branch under each belongs to another task and its agent. Do not rebase it, push it or move it onto the default branch.
 
 ## 1. Find the base and its old tip
