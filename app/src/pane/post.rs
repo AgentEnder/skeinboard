@@ -102,13 +102,14 @@ impl ReviewPane {
         let (event, summary) = (*event, summary.read(cx).value().to_string());
         let job = move || cli::run(|ops| posting::post(ops, &subject, event, &summary));
         self.act("post", cx, job, |pane, _, cx| {
-            pane.sheet = None;
+            (pane.sheet, pane.left_box) = (None, true);
             pane.refresh(cx);
         });
     }
 
     /// Close whatever covers the pane. A summary that was not posted is kept.
     fn close_sheet(&mut self, cx: &mut Context<Self>) {
+        self.left_box = true;
         if let Some(Sheet::Look { summary, .. }) = self.sheet.take() {
             let (task, words) = (self.task.clone(), summary.read(cx).value().to_string());
             let job = move || {
@@ -190,7 +191,7 @@ impl ReviewPane {
         let title = new.title.read(cx).value().split_whitespace().collect::<Vec<_>>().join(" ");
         let (body, draft) = (new.body.read(cx).value().to_string(), new.draft);
         let job = move || cli::run(|ops| posting::create_pr(ops, &subject, &title, &body, draft));
-        self.act("create", cx, job, |pane, _, _| pane.sheet = None);
+        self.act("create", cx, job, |pane, _, _| (pane.sheet, pane.left_box) = (None, true));
     }
 
     // --- one commit ---------------------------------------------------------

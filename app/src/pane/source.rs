@@ -301,7 +301,7 @@ impl ReviewPane {
         let (Some(state), Ok(file)) = (&shown.state, &shown.page.file) else { return };
         shown.moved = true;
         // The line above stays in sight, so it is plain where the line sits.
-        let near = [line.saturating_sub(3).max(1), line]
+        let near = [load::lead(&shown.page, side, line), line]
             .map(|line| DiffLinePosition::new(file.path().clone(), diff_side(side), line));
         state.update(cx, |state, cx| {
             // The line itself comes out of its fold before the view settles above it.
@@ -554,6 +554,7 @@ impl ReviewPane {
         };
         self.act(&format!("writing-{id}"), cx, job, move |pane, (), cx| {
             pane.writing.retain(|writing| writing.id != id);
+            pane.left_box = true;
             if way == Way::Ask {
                 pane.send(cx);
             }

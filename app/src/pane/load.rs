@@ -198,9 +198,51 @@ pub fn moved(then: &str, now: &str, line: usize) -> usize {
     line
 }
 
+/// The line to put at the top so that `line` shows a little below it. Lines
+/// of the other side between the two take up room as well, and a long run of
+/// them would push `line` off the screen.
+pub fn lead(page: &Page, side: Side, line: usize) -> usize {
+    use similar::ChangeTag;
+    const ABOVE: usize = 3;
+    let other = if side == Side::New { ChangeTag::Delete } else { ChangeTag::Insert };
+    let (mut at, mut rows) = (0, Vec::new());
+    for (row, (tag, _)) in comments::between(&page.old, &page.new).into_iter().enumerate() {
+        if tag == other {
+            continue;
+        }
+        at += 1;
+        if at + ABOVE >= line {
+            rows.push((at, row));
+        }
+        if at >= line {
+            break;
+        }
+    }
+    let last = rows.last().map_or(0, |(_, row)| *row);
+    rows.iter().find(|(_, row)| row + ABOVE >= last).map_or(line, |(at, _)| *at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lines_above_are_left_out_when_removed_ones_would_fill_the_screen() {
+        let page = |old: &str, new: &str| Page {
+            path: "a".into(),
+            stamp: String::new(),
+            file: Err(""),
+            old: old.into(),
+            new: new.into(),
+        };
+        let same = "1\n2\n3\n4\n5\n6\n";
+        assert_eq!(lead(&page(same, same), Side::New, 5), 2);
+        assert_eq!(lead(&page(same, same), Side::New, 1), 1);
+        let long: String = (0..80).map(|at| format!("gone {at}\n")).collect();
+        let cut = page(&format!("1\n2\n3\n{long}4\n"), "1\n2\n3\nnew\n4\n");
+        assert_eq!(lead(&cut, Side::New, 4), 4);
+        assert_eq!(lead(&cut, Side::Old, 4), 1);
+    }
 
     #[test]
     fn a_line_is_found_again_after_an_edit_above_it() {

@@ -99,6 +99,8 @@ pub struct ReviewPane {
     source: source::Pointer,
     writing: Vec<Writing>,
     given: usize,
+    /// A box that had the keyboard may be gone, so the pane takes it back.
+    left_box: bool,
     /// The box a message to the agent is typed in.
     say: Entity<TextareaState>,
     said: Vec<Entry>,
@@ -167,6 +169,7 @@ impl ReviewPane {
             source: source::Pointer::default(),
             writing: Vec::new(),
             given: 0,
+            left_box: false,
             say,
             said_at: None,
             whole: HashSet::new(),
@@ -1025,6 +1028,9 @@ impl Focusable for ReviewPane {
 impl Render for ReviewPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.tend_sheet(window, cx);
+        if std::mem::take(&mut self.left_box) && !self.typing(window, cx) {
+            window.focus(&self.focus.clone(), cx);
+        }
         let p = self.palette;
         let panes = h_resizable("pane-panes")
             .child(resizable_panel().size(px(260.)).size_range(px(150.)..px(520.)).child(self.tree_view(cx)))

@@ -10,6 +10,7 @@ use gpui::{AppContext as _, Entity, Modifiers, MouseButton, TestAppContext, Visu
 use serde_json::{Value, json};
 use skbd_ops::changes::Version;
 use skbd_ops::comments::{self, Asked, By, Comment, Place, Reply, Side};
+use skbd_ops::edit::Verdict;
 use skbd_ops::{Ops, Store};
 
 use super::ReviewPane;
@@ -207,6 +208,14 @@ fn here(pane: &Entity<ReviewPane>, cx: &mut VisualTestContext) -> String {
     pane.read_with(cx, |pane, _| pane.here.path.clone().unwrap_or_default())
 }
 
+/// The kit lays its lines out over a few frames.
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+}
+
 /// Where a character of the file on screen is drawn, found by moving the pointer over it.
 fn point_at(
     pane: &Entity<ReviewPane>,
@@ -214,11 +223,7 @@ fn point_at(
     line: usize,
     byte: usize,
 ) -> gpui::Point<gpui::Pixels> {
-    // The kit lays its lines out over a few frames.
-    for _ in 0..3 {
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-    }
+    settle(cx);
     let source = bounds(cx, "pane-source");
     let mut y = source.top() + px(4.);
     while y < source.bottom() {
@@ -391,6 +396,83 @@ fn a_review_of_somebody_elses_pull_request_goes_out_as_one(cx: &mut TestAppConte
     assert!(asked.contains("this call can fail") && asked.contains("REQUEST_CHANGES"), "{asked}");
     assert!(!asked.contains("a name to argue about"));
     assert!(bench.comments().iter().find(|c| c.id == wanted).unwrap().posted_at.is_some());
+}
+
+#[gpui::test]
+fn a_community_review_goes_from_the_review_board_to_a_posted_review(cx: &mut TestAppContext) {
+    let bench = Bench::new(Some(json!({ "theirs": true, "author": "ada" })));
+    let head = sh(&bench.dir.join("origin/r"), &["rev-parse", "work"]);
+    let said = json!({
+        "id": "C5", "body": "is five used?", "createdAt": "2026-01-01T00:00:00Z", "author": { "login": "grace" },
+    });
+    let theirs = json!([{
+        "id": "T5", "isResolved": false, "isOutdated": false, "path": "src/b.rs", "line": 5, "originalLine": 5,
+        "diffSide": "RIGHT", "comments": { "nodes": [said] },
+    }]);
+    bench.threads(&head, theirs);
+
+    // The agent files a finding on its lines and gives a verdict, and the task waits on the review board.
+    let place = Place { path: "src/a.rs".into(), lines: Some((40, 40)), ..Place::default() };
+    let finding = bench.add(Comment {
+        by: By::Agent("claude".into()),
+        finding: true,
+        blocking: true,
+        place,
+        text: "line 40 is zero now".into(),
+        ..Comment::default()
+    });
+    let given = Verdict { id: TASK.into(), verdict: "changes-needed".into(), ..Verdict::default() };
+    skbd_ops::edit::verdict(&bench.ops, &given).unwrap();
+    let waits =
+        || cli::board().unwrap().groups.get("reading:human").is_some_and(|tasks| tasks.iter().any(|t| t.id == TASK));
+    assert!(waits());
+
+    // The person comments on a line of their own choice.
+    let (pane, cx) = bench.open(cx);
+    let (from, to) = (point_at(&pane, cx, 3, 12), point_at(&pane, cx, 3, 18));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(point((from.x + to.x) / 2., from.y), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    press(cx, "c");
+    cx.run_until_parked();
+    cx.simulate_input("name this one");
+    press(cx, "cmd-enter");
+    cx.run_until_parked();
+    let own = bench.comments().into_iter().find(|c| c.text == "name this one").unwrap();
+    assert!(own.in_review && own.asked.is_none(), "on somebody else's pull request the review is the first choice");
+
+    // The finding goes in as the agent wrote it.
+    click(cx, &format!("talk-{finding}"));
+    settle(cx);
+    click(cx, &format!("pane-hold-{finding}"));
+    press(cx, "cmd-enter");
+    cx.run_until_parked();
+
+    // The keys are the pane's again once a box is sent. The thread from GitHub is answered in the same review.
+    let thread = bench.comments().into_iter().find(|c| c.thread.is_some()).expect("the thread was read").id;
+    press(cx, "escape");
+    cx.run_until_parked();
+    click(cx, &format!("talk-{thread}"));
+    settle(cx);
+    click(cx, &format!("pane-reply-{thread}"));
+    cx.simulate_input("only in the tests");
+    press(cx, "cmd-enter");
+    cx.run_until_parked();
+    no_failure(&pane, cx);
+    assert!(!bench.asked().contains("addPullRequestReview("), "nothing goes out before the last look");
+
+    click(cx, "pane-post");
+    click(cx, "pane-event-request-changes");
+    click(cx, "pane-post-now");
+    no_failure(&pane, cx);
+    let asked = bench.asked();
+    for part in ["name this one", "line 40 is zero now", "only in the tests", "T5", "REQUEST_CHANGES", &head] {
+        assert!(asked.contains(part), "{part} did not go out: {asked}");
+    }
+    assert_eq!(asked.matches("submitPullRequestReview(").count(), 1, "the author hears of it once");
+    assert!(!waits(), "the review is no longer the person's to do");
 }
 
 #[gpui::test]
