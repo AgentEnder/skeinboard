@@ -416,7 +416,7 @@ pub fn task_view(
         "loop",
         front.r#loop.as_ref().map_or(Value::Null, |l| json!({ "round": l.round, "max": l.max, "second": l.second, "last": l.last, "lost": store::review_lost(&front) })),
     );
-    let second = || marks.stranded.then(|| jobs::second_opinion_step(&front)).flatten();
+    let second = || marks.stranded.then(|| jobs::stranded_step(&front)).flatten();
     put("next", json!(jobs::loop_step(&front).or_else(second).or_else(|| jobs::ci_step(&front))));
     put("agents", agents_view(&front, &statuses));
     put("startedAt", json!(front.started_at));

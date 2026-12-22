@@ -830,15 +830,16 @@ pub fn loop_step(front: &Front) -> Option<&'static str> {
 }
 
 /// The loop's step for a task that work left in its worktree has put in your
-/// column. Only a second opinion goes ahead: it reviews the PR the first
-/// reviewer already passed, so what sits in the worktree changes nothing for it.
-pub fn second_opinion_step(front: &Front) -> Option<&'static str> {
+/// column. Two steps go ahead. A second opinion reviews the PR the first
+/// reviewer already passed, so what sits in the worktree changes nothing for
+/// it. A fix goes to the agent that works in that worktree, which is where
+/// an agent cut off in the middle of a fix left it. A first review waits,
+/// because it would review a PR that lacks the work.
+pub fn stranded_step(front: &Front) -> Option<&'static str> {
     let active = front.r#loop.as_ref()?;
-    let awaited = active.last.as_deref() == Some("passed") && active.second.as_deref().is_some_and(|s| !s.is_empty());
-    if !awaited {
-        return None;
-    }
-    loop_step(&Front { status: "pr-open".to_string(), ..front.clone() })
+    let step = loop_step(&Front { status: "pr-open".to_string(), ..front.clone() })?;
+    let second = active.last.as_deref() == Some("passed") && active.second.as_deref().is_some_and(|s| !s.is_empty());
+    (second || step == "fix").then_some(step)
 }
 
 /// The PR of yours whose checks are failing, if the task has one.
@@ -1759,9 +1760,14 @@ mod tests {
     }
 
     #[test]
-    fn a_second_opinion_goes_ahead_over_work_left_in_the_worktree() {
-        let step =
-            |l: Value| second_opinion_step(&front(json!({ "status": "needs-input", "refs": [own()], "loop": l })));
+    fn a_second_opinion_and_a_fix_go_ahead_over_work_left_in_the_worktree() {
+        let step = |l: Value| stranded_step(&front(json!({ "status": "needs-input", "refs": [own()], "loop": l })));
+        let asked = json!({ "verdict": "changes-needed", "at": "2026-12-01T03:00:00Z" });
+        let owed = json!({ "round": 1, "max": 5, "last": "review", "sentAt": "2026-12-01T02:00:00Z" });
+        let cut_off = front(json!({
+            "status": "needs-input", "refs": [own()], "loop": owed, "reviews": { own()["ref"].as_str().unwrap(): asked }
+        }));
+        assert_eq!(stranded_step(&cut_off), Some("fix"), "a fix that was cut off is sent again");
         let waiting = json!({ "round": 0, "max": 5, "last": "passed", "second": "codex", "by": "claude" });
         assert_eq!(loop_step(&front(json!({ "status": "needs-input", "refs": [own()], "loop": waiting }))), None);
         assert_eq!(step(waiting), Some("review"));
