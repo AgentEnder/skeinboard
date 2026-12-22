@@ -32,9 +32,9 @@ export default function LandingPage() {
         <h1 className="t-display">See which pull request needs you next</h1>
         <div>
           <p className="t-lede max-w-[52ch]">
-            Skeinboard is a macOS board for your GitHub issues and pull requests, and for the coding
-            agents working on them. Each job is one card, in a column that says who it is waiting
-            on.
+            Skeinboard is a desktop board for your GitHub issues and pull requests, and for the
+            coding agents working on them. Each job is one card, in a column that says who it is
+            waiting on. It runs on macOS, Linux and Windows.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link href="/docs/install" className="btn btn-primary">
@@ -109,12 +109,16 @@ export default function LandingPage() {
       <section className="pt-20 pb-20">
         <h2 className="t-heading mb-3">Install</h2>
         <p className="leading-relaxed mb-4 max-w-[62ch]">
-          You need macOS 12 or later, Xcode, and the GitHub CLI signed in. Homebrew builds the app
-          on your machine in about five minutes. On Linux and Windows, the <code>skbd</code> command{' '}
-          <Link href="/docs/install#on-linux-and-windows" className={LINK}>
-            works without the board
+          On a Mac you need macOS 12 or later, Xcode, and the GitHub CLI signed in. Homebrew builds
+          the app on your machine in about five minutes. On{' '}
+          <Link href="/docs/install#on-linux" className={LINK}>
+            Linux
+          </Link>{' '}
+          and{' '}
+          <Link href="/docs/install#on-windows" className={LINK}>
+            Windows
           </Link>
-          .
+          , you build it from a clone.
         </p>
         <pre className="start-code max-w-3xl">
           <code>{START}</code>

@@ -1,14 +1,12 @@
 # Install
 
-Skeinboard has two parts. The board is a macOS app. The `skbd` command also runs on [Linux and Windows](#on-linux-and-windows), where you work from a terminal instead of the board.
+Skeinboard is a desktop app and a command, `skbd`. Both run on macOS 12 or later, on Linux, and on Windows 10 version 1809 or later. You also need the GitHub CLI, signed in with `gh auth login`.
 
-On a Mac you need:
+There are no releases yet, so every install builds from source. On a Mac, Homebrew does that for you. On [Linux](#on-linux) and [Windows](#on-windows) you build from a clone.
 
-- macOS 12 or later
-- Xcode, because Homebrew builds the app on your machine
-- the GitHub CLI, signed in with `gh auth login`
+## On a Mac
 
-## With Homebrew
+Homebrew needs Xcode to build the app.
 
 ```bash
 brew tap AgentEnder/skeinboard https://github.com/AgentEnder/skeinboard
@@ -24,7 +22,50 @@ mkdir -p ~/.claude/skills
 ln -sfn "$(brew --prefix skbd)/share/skbd/skills/skeinboard" ~/.claude/skills/skeinboard
 ```
 
-There are no releases yet. The formula follows the `main` branch, so `brew upgrade` does not see new commits. Run `brew reinstall skbd` to build the latest.
+The formula follows the `main` branch, so `brew upgrade` does not see new commits. Run `brew reinstall skbd` to build the latest.
+
+## On Linux
+
+Install the libraries the board is built against. These are their names on Debian and Ubuntu.
+
+```bash
+sudo apt install build-essential clang cmake pkg-config libasound2-dev libfontconfig-dev \
+  libwayland-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev
+```
+
+With [Rust](https://rustup.rs) 1.100 or later, build the board from a clone.
+
+```bash
+git clone https://github.com/AgentEnder/skeinboard.git
+cd skeinboard
+rustup target add wasm32-unknown-unknown
+app/bundle
+```
+
+This writes `app/target/Skeinboard`, a folder that holds the board, `skbd` and the built-in themes. Put `skbd` on your `PATH`, and the board in your desktop's menu.
+
+```bash
+mkdir -p ~/.local/bin ~/.local/share/applications
+ln -sfn "$PWD/app/target/Skeinboard/skbd" ~/.local/bin/skbd
+cp app/target/Skeinboard/dev.skeinboard.app.desktop ~/.local/share/applications/
+```
+
+The board runs under Wayland and X11, and draws with Vulkan. If the window does not open, check that `vulkaninfo` finds a driver.
+
+## On Windows
+
+You need [Rust](https://rustup.rs) 1.100 or later, CMake, and the Visual Studio Build Tools with the C++ workload. Build the board from a clone, in PowerShell.
+
+```powershell
+git clone https://github.com/AgentEnder/skeinboard.git
+cd skeinboard
+rustup target add wasm32-unknown-unknown
+powershell -ExecutionPolicy Bypass -File app\bundle.ps1
+```
+
+This writes `app\target\Skeinboard`, a folder that holds `skeinboard.exe`, `skbd.exe` and the built-in themes. Move the folder where you keep programs, and add it to your `PATH`. Pin `skeinboard.exe` to the taskbar to open the board from there.
+
+[Terminals](./terminals.md#on-windows) lists what differs on Windows.
 
 ## Check it
 
@@ -46,13 +87,13 @@ skbd config set github.org <org>
 - `reposDir` is the folder you clone into. The board looks for `owner/repo` at `<reposDir>/repo`, and an agent's worktree is cut from the clone it finds there. A clone that lives somewhere else can be [named by itself](./worktrees.md#tell-skeinboard-where-your-repos-are).
 - `github.org` limits the board to one organization. Without it, the board shows everything of yours on GitHub.
 
-The board's settings window (`cmd-,`) edits the same values. [Settings](./settings.md) lists them all.
+The board's settings window (`cmd-,`, or `ctrl-,` off the Mac) edits the same values. [Settings](./settings.md) lists them all.
 
 If your team plans in Linear, [connect it](./linear.md) as well. Otherwise go on to [Getting started](./getting-started.md).
 
 ## From a checkout
 
-Use a checkout to work on Skeinboard itself. Besides the list above, it needs Rust 1.100 or later with the target the built-in plugins compile to, which `rustup target add wasm32-unknown-unknown` adds.
+Use a checkout to work on Skeinboard itself. On Linux and Windows the steps above already gave you one. On a Mac it needs Xcode, and Rust 1.100 or later with the target the built-in plugins compile to, which `rustup target add wasm32-unknown-unknown` adds.
 
 `mise install` in the repo brings the right Rust. Node and pnpm run only the docs site and the Nx task runner, and you can leave them out if you do not touch those.
 
@@ -69,9 +110,9 @@ cd ~/repos/skeinboard
 app/bundle
 ```
 
-This writes `app/target/Skeinboard.app`, which holds the board, `skbd` and the built-in themes.
+On a Mac this writes `app/target/Skeinboard.app`, which holds the board, `skbd` and the built-in themes.
 
-Run `app/bundle` again after you pull changes. A board that is open during the rebuild shows **↻ relaunch** in its header, and a click restarts it in the new build.
+Run the bundle script again after you pull changes. A board that is open during the rebuild shows **↻ relaunch** in its header, and a click restarts it in the new build.
 
 ### Link the command
 
@@ -88,28 +129,3 @@ ln -sfn "$PWD/app/target/Skeinboard.app/Contents/MacOS/skbd" ~/.local/bin/skbd
 mkdir -p ~/.claude/skills
 ln -sfn "$PWD/skills/skeinboard" ~/.claude/skills/skeinboard
 ```
-
-## On Linux and Windows
-
-`skbd` reads your work, keeps the tasks, starts agents in its built-in terminals and reviews pull requests, as it does on a Mac.
-
-Build it from a clone. You need Rust 1.100 or later, and `gh` signed in. On Windows you need version 1809 of Windows 10 or later.
-
-```bash
-git clone https://github.com/AgentEnder/skeinboard.git
-cd skeinboard
-rustup target add wasm32-unknown-unknown
-cargo build --release -p skbd-cli
-```
-
-This writes `app/target/release/skbd`, or `skbd.exe` on Windows. Put it on your `PATH`, then try the commands that stand in for the board.
-
-| To                              | Run                                         |
-| ------------------------------- | ------------------------------------------- |
-| read your work from GitHub      | `skbd scan`                                 |
-| see the columns                 | `skbd board`                                |
-| put an agent on a task          | `skbd spawn <id>`                           |
-| see every agent and its state   | `skbd agents`                               |
-| list and open agents' terminals | `skbd term list`, `skbd term attach <term>` |
-
-Nothing sweeps on a timer without the board, so run `skbd scan` when you want fresh cards. [Terminals](./terminals.md#on-windows) lists what differs on Windows.

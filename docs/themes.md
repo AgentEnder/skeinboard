@@ -161,7 +161,7 @@ An entry in `music` or `backdrops` is a path, or an object with a `src`.
 }
 ```
 
-A video loops unless `loop` is `false`. A video that plays once settles on the still named by `then`, which must be an image. `dim` and `volume` take 0 to 1.
+An `.mp4` holds H.264 video, and a `.webm` holds VP8 or VP9. macOS also plays HEVC in an `.mp4`, but Linux and Windows do not. A video loops unless `loop` is `false`. A video that plays once settles on the still named by `then`, which must be an image. `dim` and `volume` take 0 to 1.
 
 ### What a pack cannot do
 

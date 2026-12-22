@@ -17,6 +17,7 @@ exceptions:
   - Xcode
   # Platforms and OSes
   - macOS
+  - Mac
   - Linux
   - Windows
   - BSD

@@ -1,7 +1,7 @@
 # Skeinboard
 
 A piece of work often spans an issue, a pull request or two, and sometimes a Linear ticket. Skeinboard
-puts them on **one card per job**, in a native macOS app, in columns by who the job is waiting on.
+puts them on **one card per job**, in a native app for macOS, Linux and Windows, in columns by who the job is waiting on.
 
 ![The board with a day of sample tasks in six columns](docs-site/public/pictures/board.jpg)
 
@@ -16,11 +16,10 @@ brew tap AgentEnder/skeinboard https://github.com/AgentEnder/skeinboard
 brew install AgentEnder/skeinboard/skbd
 ```
 
-This builds from source, so it needs macOS and Xcode. On Linux and Windows the `skbd` command runs
-without the board. `docs/install.md` covers that and the rest of the setup, and `docs/linear.md`
-connects Linear if you use it.
+Homebrew builds the app from source on a Mac, so it needs Xcode. `docs/install.md` has the steps for
+Linux and Windows and the rest of the setup, and `docs/linear.md` connects Linear if you use it.
 
-To run it from a checkout:
+To run it from a checkout on a Mac:
 
 ```bash
 pnpm install
@@ -31,7 +30,7 @@ ln -sfn "$PWD/app/target/Skeinboard.app/Contents/MacOS/skbd" ~/.local/bin/skbd
 ln -sfn "$PWD/skills/skeinboard" ~/.claude/skills/skeinboard
 ```
 
-The `app:bundle` target builds `app/target/Skeinboard.app`, and `skbd` opens it. The bundle holds both programs, `skeinboard` and `skbd`, in `Contents/MacOS/`.
+The `app:bundle` target builds `app/target/Skeinboard.app`, and `skbd` opens it. The bundle holds both programs, `skeinboard` and `skbd`, in `Contents/MacOS/`. On Linux, `app/bundle` writes the same things to the folder `app/target/Skeinboard`, and `app/bundle.ps1` does on Windows.
 
 The product is Rust throughout. pnpm and Node run the docs site, the skill's spec and the Nx task
 runner, and nothing else.
@@ -43,7 +42,7 @@ skbd                             # open the board; it sweeps as it opens and eve
 ```
 
 Everything else happens in the window. Press `?` for the keys, right-click a card for its menu, and
-open the settings with `cmd-,`. The guides in `docs/` start at `docs/getting-started.md`.
+open the settings with `cmd-,` (`ctrl-,` on Linux and Windows). The guides in `docs/` start at `docs/getting-started.md`.
 
 Agents and scripts drive the same tasks from a terminal.
 
@@ -81,7 +80,7 @@ skbd scan                        # one sweep, without the board
 | `crates/skbd-ops`              | what each command does, as typed operations the CLI and the app both call         |
 | `crates/skbd-daemon`           | the daemon, with its server and terminal host                                     |
 | `crates/skbd-cli`              | the `skbd` binary, which turns arguments into `skbd-ops` calls and prints text    |
-| `app/`                         | the board, a native macOS app in Rust, which reads and writes through `skbd-ops`  |
+| `app/`                         | the board, a native app in Rust, which reads and writes through `skbd-ops`        |
 | `themes/`                      | theme packs, each a manifest, images and sounds (see `themes/README.md`)          |
 | `skills/skeinboard/`           | the board skill, symlinked into `~/.claude/skills`                                |
 | `skills/work-assigned-issues/` | an example skill that puts agents on a batch of issues, for `nrwl/nx` maintainers |

@@ -1,6 +1,6 @@
 # The board
 
-The board is a macOS app that shows every live task as a card, in columns by who the task is waiting on. Run `skbd` to open it.
+The board is a desktop app for macOS, Linux and Windows. It shows every live task as a card, in columns by who the task is waiting on. Run `skbd` to open it.
 
 ![The board with sample tasks in all six columns](../docs-site/public/pictures/board.jpg)
 
@@ -55,7 +55,7 @@ When CI or another person pushes to a PR's branch, the card says `its worktree l
 
 ### Notifications
 
-macOS notifies you when a task moves into **your move**, when an agent asks a question, and when an agent shows you a draft. Click the notification to open the task or the draft.
+You get a desktop notification when a task moves into **your move**, when an agent asks a question, and when an agent shows you a draft. Click the notification to open the task or the draft.
 
 Only the open app sends notifications. They are silent while the board's sound is muted. Turn them off with **View > Turn Notifications Off**.
 
@@ -206,7 +206,7 @@ Right-click a tab for its menu, or press the **⋯** that shows when you point a
 
 **+ add agent** under the tabs does the same as the last item. Pick the kind of agent, give it a role, and say what it should do.
 
-On a terminal tab your typing goes to the program, except for these keys.
+On a terminal tab your typing goes to the program, except for these keys. On Linux and Windows, `cmd-j` is `ctrl-shift-j` here, and paste and copy take `shift` too.
 
 | Key                             | Does                               |
 | ------------------------------- | ---------------------------------- |
@@ -259,6 +259,8 @@ A finished task that you mark **triaged** stays in **your move** until you finis
 
 Press `?` for this list in the app.
 
+These guides write shortcuts as a Mac has them. On Linux and Windows, hold `ctrl` where a guide says `cmd`. Inside a terminal, hold `ctrl` and `shift`, because plain `ctrl` belongs to the program running there. `ctrl-shift-c` copies and `ctrl-c` interrupts, for example.
+
 | Key        | Does                                                  |
 | ---------- | ----------------------------------------------------- |
 | `j` `k`    | move down and up the column. The arrow keys also work |
@@ -288,23 +290,23 @@ Press `?` for this list in the app.
 | `?`        | show the keys                                         |
 | `esc`      | close whatever is open                                |
 
-The menu bar adds the standard macOS keys.
+The menus have keys of their own. macOS shows the menus in its menu bar, and on Linux and Windows they are along the top of the window.
 
-| Key           | Does              |
-| ------------- | ----------------- |
-| `cmd-,`       | open the settings |
-| `cmd-n`       | start a new task  |
-| `cmd-f`       | search            |
-| `cmd-r`       | reload            |
-| `shift-cmd-r` | sweep             |
-| `cmd-w`       | close the window  |
-| `cmd-m`       | minimize          |
-| `cmd-h`       | hide              |
-| `cmd-q`       | quit              |
+| Key           | Does               |
+| ------------- | ------------------ |
+| `cmd-,`       | open the settings  |
+| `cmd-n`       | start a new task   |
+| `cmd-f`       | search             |
+| `cmd-r`       | reload             |
+| `shift-cmd-r` | sweep              |
+| `cmd-w`       | close the window   |
+| `cmd-q`       | quit               |
+| `cmd-m`       | minimize, on macOS |
+| `cmd-h`       | hide, on macOS     |
 
 ### The command palette
 
-Press `cmd-k` and type what you want to do. The palette lists the actions of the selected card, then what the menu bar offers, then tasks whose title or id matches. `enter` runs a row.
+Press `cmd-k` and type what you want to do. The palette lists the actions of the selected card, then what the menus offer, then tasks whose title or id matches. `enter` runs a row.
 
 Paste a link to an issue or PR, or an id such as `owner/repo#12`, to act on that. When a task holds it, you get that task's actions. When none does, choose from these.
 
@@ -327,6 +329,8 @@ Shells that belong to no task open in a pane that floats over the board. A **she
 | `cmd-v`            | paste                         |
 | `cmd-c`            | copy what you selected        |
 
+On Linux and Windows, add `shift` to these while a program has the pane. `ctrl-1` to `ctrl-9` work without it.
+
 A terminal whose program ended keeps its last screen until you press the **✕** on its tab. [Terminals and multiplexers](./terminals.md#the-built-in-terminals) covers how they run.
 
 ## The header
@@ -335,16 +339,16 @@ The header holds the **✉ inbox** button, **+ new task**, **review PRs**, the s
 
 Other marks appear only when they apply.
 
-| Mark                      | Means                                                                   | What to do                                                             |
-| ------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| **● N blocked**           | agents have stopped to ask                                              | click to go to the first one                                           |
-| **? 1 question**          | an agent waits on [an answer](./agents.md#an-agent-asks-you-a-question) | click to open the form                                                 |
-| **✎ 1 draft to read**     | an agent waits on [your read](./agents.md#an-agent-shows-you-a-draft)   | click to open the draft beside its task                                |
-| **rebase N**              | PRs of yours conflict or are behind                                     | click to copy a request to rebase them, to paste to an agent           |
-| **ask for review N**      | PRs of yours are in review                                              | click to draft the Slack message, as `s` does                          |
-| **notifications are off** | macOS is blocking the board's notifications                             | click to open System Settings. Relaunch the board after you allow them |
-| **↻ relaunch**            | a newer build of the app is ready                                       | click to restart in it                                                 |
-| **⚠ no Linear**           | you use [Linear](./linear.md), and the last sweep could not read it     | hover for the reason                                                   |
+| Mark                      | Means                                                                   | What to do                                                                                                                                     |
+| ------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| **● N blocked**           | agents have stopped to ask                                              | click to go to the first one                                                                                                                   |
+| **? 1 question**          | an agent waits on [an answer](./agents.md#an-agent-asks-you-a-question) | click to open the form                                                                                                                         |
+| **✎ 1 draft to read**     | an agent waits on [your read](./agents.md#an-agent-shows-you-a-draft)   | click to open the draft beside its task                                                                                                        |
+| **rebase N**              | PRs of yours conflict or are behind                                     | click to copy a request to rebase them, to paste to an agent                                                                                   |
+| **ask for review N**      | PRs of yours are in review                                              | click to draft the Slack message, as `s` does                                                                                                  |
+| **notifications are off** | the system is not showing the board's notifications                     | click to open the notification settings on macOS or Windows, and relaunch the board after you allow them. On Linux, `board.log` has the reason |
+| **↻ relaunch**            | a newer build of the app is ready                                       | click to restart in it                                                                                                                         |
+| **⚠ no Linear**           | you use [Linear](./linear.md), and the last sweep could not read it     | hover for the reason                                                                                                                           |
 
 ## The footer
 

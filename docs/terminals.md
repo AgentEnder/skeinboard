@@ -50,7 +50,7 @@ A block is what `open` answered, as the task's record keeps it. In `status`, `ro
 
 Each agent's terminal is a tab of its task's details. [The board](./board.md#agent-tabs) lists the tabs' keys. Agents keep running when you close the board, because a background process called the daemon owns their terminals.
 
-A terminal that belongs to no task shows in [the terminal pane](./board.md#the-terminal-pane). Press `cmd-t` or **+ shell** there to open a shell of your own.
+A terminal that belongs to no task shows in [the terminal pane](./board.md#the-terminal-pane). Press `cmd-t` (`ctrl-shift-t` in a terminal on Linux and Windows) or **+ shell** there to open a shell of your own.
 
 On macOS and Linux a command runs through your login shell, so it finds the same programs a terminal window does.
 
@@ -86,7 +86,7 @@ The app is separate. When a newer build of it is installed, **↻ relaunch** app
 
 ## On Windows
 
-`skbd`, the daemon, sweeps and the built-in terminals run on Windows 10 version 1809 or later. [Install](./install.md#on-linux-and-windows) has the commands that stand in for the board.
+The built-in terminals need Windows 10 version 1809 or later. A few things differ from macOS and Linux.
 
 - **Programs start directly**, with no login shell in between, so an agent has to be on the daemon's own `PATH`. `skbd term open` starts `pwsh.exe`, or `powershell.exe` when that is missing.
 - **Install agents as an `.exe`.** The daemon refuses to pass a `.cmd` or `.bat` file an argument that holds a line break or any of `& | < > ^ % ! "`, and prompts often do. If an agent fails with a message that names its `.cmd` shim, install the native `.exe` and put it first on `PATH`.

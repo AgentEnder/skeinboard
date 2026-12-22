@@ -3,7 +3,7 @@
 export const SITE_NAME = 'Skeinboard';
 
 export const SITE_TAGLINE =
-  'A macOS board for your GitHub issues and pull requests, and the agents working on them.';
+  'A desktop board for your GitHub issues and pull requests, and the agents working on them.';
 
 /** Where the site is published. A link preview needs a whole URL for its picture. */
 export const SITE_URL = 'https://agentender.github.io/skeinboard';

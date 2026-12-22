@@ -35,7 +35,7 @@ Click a card to open its details. Right-click it for its menu. `j` and `k` move 
 
 ## 4. Put an agent on it
 
-Press `w` on the card, or press its **work it** button. A dialog asks which repos the work needs, with the issue's own repo already picked, and takes any instructions you want to add. Press `cmd-enter` to start.
+Press `w` on the card, or press its **work it** button. A dialog asks which repos the work needs, with the issue's own repo already picked, and takes any instructions you want to add. Press `cmd-enter` to start. On Linux and Windows, hold `ctrl` wherever these guides say `cmd`.
 
 Skeinboard makes a git worktree for the issue, then starts Claude Code or Codex in it with a brief written from the issue. The card moves to **in motion**.
 
