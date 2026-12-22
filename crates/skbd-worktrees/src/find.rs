@@ -139,11 +139,9 @@ fn children(dir: &Path, slug: &str, hidden: bool) -> Vec<Candidate> {
 
 /// A typed path with `~` opened out. Anything not rooted is taken from `home`.
 pub fn expand(typed: &str, home: &Path) -> PathBuf {
-    match typed.strip_prefix('~') {
-        Some(rest) => home.join(rest.trim_start_matches('/')),
-        None if typed.starts_with('/') => PathBuf::from(typed),
-        None => home.join(typed),
-    }
+    let rest = typed.strip_prefix('~').map(|rest| rest.trim_start_matches(std::path::is_separator));
+    // Collected from its parts, so a path typed with `/` on Windows comes back as Windows writes it.
+    home.join(rest.unwrap_or(typed)).components().collect()
 }
 
 /// What to offer for `typed`. A path that ends in `/` lists that directory.
@@ -152,7 +150,7 @@ pub fn expand(typed: &str, home: &Path) -> PathBuf {
 pub fn complete(typed: &str, slug: &str, home: &Path) -> Completion {
     let full = expand(typed, home);
     // Split the text and not the path, which would read a lone `.` as nothing typed.
-    let (dir, narrowed_by) = match typed.rsplit_once('/') {
+    let (dir, narrowed_by) = match typed.rsplit_once(std::path::is_separator) {
         _ if typed.is_empty() || typed == "~" => (full.clone(), String::new()),
         Some((before, last)) => (expand(&format!("{before}/"), home), last.to_string()),
         None => (home.to_path_buf(), typed.to_string()),
