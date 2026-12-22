@@ -1,25 +1,25 @@
+# Written by release/formula for each release.
 class Skbd < Formula
   desc "One board for the issues, tickets and PRs that make up a job"
   homepage "https://github.com/AgentEnder/skeinboard"
-  url "https://github.com/AgentEnder/skeinboard.git", branch: "main"
   version "0.1.0"
   license "MIT"
 
-  # The plugins build for wasm, and Homebrew's own Rust has no wasm target.
-  depends_on "rustup" => :build
   depends_on macos: :monterey
 
-  def install
-    # The toolchain `mise.toml` pins, kept inside the build.
-    ENV["RUSTUP_HOME"] = buildpath/".rustup"
-    ENV["CARGO_HOME"] = buildpath/".cargo"
-    ENV["RUSTUP_TOOLCHAIN"] = "1.100.1"
-    system "rustup", "toolchain", "install", "1.100.1", "--profile", "minimal",
-           "--target", "wasm32-unknown-unknown", "--no-self-update"
+  on_macos do
+    on_arm do
+      url "https://github.com/AgentEnder/skeinboard/releases/download/v0.1.0/skeinboard-aarch64-apple-darwin.tar.gz"
+      sha256 "6154489dbfd041484c14f154e85c2c4509e18a46593820456f599e2f79c0d6a8"
+    end
+    on_intel do
+      url "https://github.com/AgentEnder/skeinboard/releases/download/v0.1.0/skeinboard-x86_64-apple-darwin.tar.gz"
+      sha256 "0f4fedc797e1608d610cf191696db2bdc7b6732505df7156b71b7480095aaee2"
+    end
+  end
 
-    # The script builds the board and `skbd`, wraps them as an app and signs it.
-    system "app/bundle"
-    prefix.install "app/target/Skeinboard.app"
+  def install
+    prefix.install "Skeinboard.app", "licenses"
     bin.install_symlink prefix/"Skeinboard.app/Contents/MacOS/skbd"
   end
 
@@ -33,13 +33,10 @@ class Skbd < Formula
 
       Teach your agents the board with:
         npx skills add AgentEnder/skeinboard --skill skeinboard -g
-
-      The formula follows the main branch. Pick up new commits with:
-        brew reinstall skbd
     EOS
   end
 
   test do
-    assert_match "Skeinboard", shell_output("#{bin}/skbd help")
+    assert_match version.to_s, shell_output("#{bin}/skbd --version")
   end
 end
