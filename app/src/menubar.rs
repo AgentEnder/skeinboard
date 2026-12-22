@@ -359,6 +359,11 @@ impl BoardView {
             self.selected_task().map(|t| (t.id.clone(), t.prs.iter().chain(&t.issues).find_map(|r| r.url.clone())));
         let on_task =
             matches!(command, Command::Open | Command::Work | Command::Rebase | Command::Focus | Command::CopyId);
+        match command {
+            Command::Work if !self.chosen.is_empty() => return self.work_chosen(cx),
+            Command::Rebase if !self.chosen.is_empty() => return self.rebase_chosen(cx),
+            _ => {}
+        }
         if on_task && task.is_none() {
             return self.say("no task is selected", cx);
         }

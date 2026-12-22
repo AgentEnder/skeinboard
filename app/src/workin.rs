@@ -145,7 +145,7 @@ fn name_of(t: &Task) -> String {
 
 /// Whether nobody has started on an issue or a ticket. Only then can it be
 /// started with repos and tasks picked for it, or be merged into another.
-fn unstarted(t: &Task) -> bool {
+pub fn unstarted(t: &Task) -> bool {
     let fresh = t.worktree.is_none() && t.herdr().is_none() && !menu::resumable(t);
     fresh && !t.issues.is_empty() && matches!(t.job.as_str(), "issue" | "ticket")
 }
@@ -301,6 +301,7 @@ impl BoardView {
 
     pub fn start_work_in(&mut self, cx: &mut Context<Self>) {
         let Some(ask) = self.working_in.take() else { return };
+        self.chosen.clear();
         let say = Some(ask.say.text().trim().to_string()).filter(|say| !say.is_empty());
         self.start_work_with(&ask.id, say, ask.repos.picked, ask.related.picked, cx);
     }

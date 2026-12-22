@@ -2530,6 +2530,62 @@ fn work_it_asks_which_repos_the_work_needs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn several_cards_are_chosen_and_acted_on_together(cx: &mut TestAppContext) {
+    let _store = Fixture::new("chosen");
+    let (view, cx) = open(cx);
+    let held = if MAC { Modifiers::command() } else { Modifiers::control() };
+    let chosen = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.chosen.clone());
+    let choose = |cx: &mut VisualTestContext, card: &str| {
+        let at = title_of(cx, card);
+        cx.simulate_click(at, held);
+        cx.run_until_parked();
+    };
+    choose(cx, "card-t-o-r-2");
+    choose(cx, "card-t-o-r-1");
+    assert_eq!(chosen(cx), ["t-o-r-2", "t-o-r-1"], "in the order they were chosen");
+    view.read_with(cx, |v, _| assert!(v.detail.is_none(), "choosing opens nothing"));
+    bounds(cx, "chosen-bar");
+    assert!(cx.debug_bounds("chosen-merge").is_none(), "with no multiplexer no agent can start");
+    choose(cx, "card-t-o-r-1");
+    assert_eq!(chosen(cx), ["t-o-r-2"], "a second press lets go");
+
+    // A press on a card's own link chooses the card too.
+    let row = bounds(cx, "card-t-o-r-3");
+    cx.simulate_click(point(row.center().x, row.bottom() - px(18.)), held);
+    cx.run_until_parked();
+    assert_eq!(chosen(cx), ["t-o-r-2", "t-o-r-3"]);
+    cx.simulate_keystrokes("escape");
+    assert!(chosen(cx).is_empty());
+    assert!(cx.debug_bounds("chosen-bar").is_none());
+
+    // `w` on several opens one dialog, led by the first chosen, with the rest picked.
+    view.update(cx, |v, cx| {
+        v.can_spawn = true;
+        v.selected = Some("t-o-r-3".into());
+        cx.notify();
+    });
+    cx.simulate_keystrokes("x");
+    choose(cx, "card-t-o-r-1");
+    bounds(cx, "chosen-merge");
+    cx.simulate_keystrokes("w");
+    view.read_with(cx, |v, _| {
+        let ask = v.working_in.as_ref().unwrap();
+        assert_eq!((ask.id.as_str(), ask.related.picked.as_slice()), ("t-o-r-3", ["t-o-r-1".to_string()].as_slice()));
+    });
+    cx.simulate_keystrokes("escape");
+    assert_eq!(chosen(cx).len(), 2, "backing out keeps them chosen");
+
+    // A PR of yours cannot join them, and has no first start to offer.
+    choose(cx, "card-t-o-r-4");
+    assert!(cx.debug_bounds("chosen-merge").is_none());
+    choose(cx, "card-t-o-r-4");
+    click(cx, "chosen-mark-dismissed");
+    assert!(chosen(cx).is_empty());
+    let left = view.read_with(cx, |v, _| v.visible_tasks("todo").iter().map(|t| t.id.clone()).collect::<Vec<_>>());
+    assert_eq!(left, ["t-o-r-2"], "both were dismissed");
+}
+
+#[gpui::test]
 fn a_draft_of_the_task_that_is_open_shows_beside_it(cx: &mut TestAppContext) {
     use skbd_ops::preview;
     let store = Fixture::new("draft-beside");

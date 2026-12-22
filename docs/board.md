@@ -255,6 +255,20 @@ Right-click a card for its menu. An item appears only when it applies.
 
 A finished task that you mark **triaged** stays in **your move** until you finish it again.
 
+## Act on several cards
+
+Hold `cmd` and click a card to choose it, or press `x` on the selected card. On Linux and Windows, hold `ctrl`. The same again lets go of it. A click without the key still opens a card's details.
+
+While any card is chosen, a bar above the footer counts them and has a button for each thing all of them can do.
+
+| Button                                        | Does                                                                                                                                                                          |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **merge `N` issues and work on them**, or `w` | opens the **work it** dialog for the first card you chose, with the others as [related tasks](./agents.md#work-several-tasks-in-one-pr). One agent settles them all in one PR |
+| **rebase**, or `b`                            | sends a rebase for each                                                                                                                                                       |
+| **refetch**, **mark done** and the others     | do what they do in the card menu, for each                                                                                                                                    |
+
+The merge button shows when nobody has started any of them. `esc` clears the choice, and so does pressing one of the buttons.
+
 ## Keyboard
 
 Press `?` for this list in the app.
@@ -273,6 +287,7 @@ These guides write shortcuts as a Mac has them. On Linux and Windows, hold `ctrl
 | `cmd-j`    | go to the agent that most needs you                   |
 | `cmd-k`    | open the command palette                              |
 | `c`        | copy the task id                                      |
+| `x`        | [choose the card](#act-on-several-cards), or let go   |
 | `/`        | search                                                |
 | `F`        | open the filter menu                                  |
 | `a`        | show only tasks with a PR of yours                    |

@@ -37,6 +37,8 @@ Work on an issue also starts a review loop on the PR it opens. [Reviews](./revie
 
 Pick the others under **related tasks** in the **work it** dialog. Type words from a title, or a number such as `#123`, and press `enter` to add the match. Issues and tickets that nobody has started are offered, and those in the same repo or project come first.
 
+You can also [choose the cards on the board](./board.md#act-on-several-cards) and press **merge `N` issues and work on them**.
+
 When the work starts, the tasks you picked merge into the one you started. It takes over their links and notes, and their cards leave the board. One agent gets a brief that covers all of them and opens one draft PR that names each. The branch and the repo come from the task you started.
 
 From a terminal, name them with `--with`.

@@ -6,6 +6,7 @@ mod backdrop;
 mod blocks;
 mod card;
 mod checkout;
+mod chosen;
 mod cli;
 mod close;
 mod config;
@@ -275,6 +276,10 @@ struct BoardView {
     offer_seq: u64,
     lane: &'static str,
     selected: Option<String>,
+    /// The cards chosen to act on together, in the order they were chosen.
+    chosen: Vec<String>,
+    /// Held while an agent starts, so git makes one worktree at a time.
+    starts: std::sync::Arc<futures::lock::Mutex<()>>,
     /// Each column's cards after filtering, as indexes into the board's lane.
     /// The lists render from this, so only the cards on screen are laid out.
     visible: HashMap<&'static str, Vec<usize>>,
@@ -485,6 +490,8 @@ impl BoardView {
             offer_seq: 0,
             lane,
             selected: None,
+            chosen: Vec::new(),
+            starts: Default::default(),
             visible: HashMap::new(),
             shown: HashMap::new(),
             lists: COLUMNS.iter().map(|l| (*l, ListState::new(0, ListAlignment::Top, px(600.)))).collect(),
@@ -1140,6 +1147,9 @@ impl BoardView {
 
     /// Bring each column's list in step with the filters and the board.
     fn sync_lists(&mut self) {
+        let mut chosen = std::mem::take(&mut self.chosen);
+        chosen.retain(|id| self.shown_task(id).is_some());
+        self.chosen = chosen;
         for lane in COLUMNS {
             let all = self.board.lane(lane);
             let kept: Vec<usize> = self
@@ -1557,8 +1567,10 @@ impl BoardView {
         self.remeasure = true;
         cx.notify();
         let token = self.linear_token.clone();
+        let starts = self.starts.clone();
         cx.spawn(async move |this, cx| {
             let target = id.clone();
+            let turn = starts.lock().await;
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
@@ -1580,6 +1592,7 @@ impl BoardView {
                     cli::run(|ops| agents::spawn(ops, &job))
                 })
                 .await;
+            drop(turn);
             this.update(cx, |view, cx| {
                 match outcome {
                     Ok(_) => {
@@ -1948,6 +1961,16 @@ impl BoardView {
         }
         // `key_char` carries what was typed, so `?` and `/` work on any layout.
         let command = match stroke.key_char.as_deref().unwrap_or(stroke.key.as_str()) {
+            "escape" if !self.chosen.is_empty() => {
+                self.chosen.clear();
+                return cx.notify();
+            }
+            "x" => {
+                if let Some(id) = self.selected_task().map(|t| t.id.clone()) {
+                    self.toggle_chosen(&id, cx);
+                }
+                return;
+            }
             "escape" => {
                 self.filters.text.clear();
                 self.offer = None;
@@ -1990,7 +2013,7 @@ impl BoardView {
         // A key with no card under it does nothing, and says nothing.
         let on_task =
             matches!(command, Command::Open | Command::Work | Command::Rebase | Command::Focus | Command::CopyId);
-        if on_task && self.selected_task().is_none() {
+        if on_task && self.selected_task().is_none() && self.chosen.is_empty() {
             return;
         }
         self.run(command, cx);
@@ -2868,10 +2891,12 @@ impl BoardView {
         let style = layout.and_then(|l| l.selection.as_deref()).unwrap_or("reticle");
         let compact = layout.and_then(|l| l.density.as_deref()) == Some("compact");
         let selected = self.selected.as_deref() == Some(t.id.as_str());
+        let chosen = self.chosen.contains(&t.id);
         let (buttons, shows_start) = self.card_buttons(t, lane, cx);
         let title = self.selectable(format!("card-title-{}", t.id), t.title.clone(), cx).into_any_element();
         let id = t.id.clone();
         let menu_id = t.id.clone();
+        let choose_id = t.id.clone();
         let entity = cx.entity().downgrade();
         let jump: card::Jump = std::rc::Rc::new(move |id: &str, cx: &mut App| {
             entity.update(cx, |view, cx| view.jump_to(id, cx)).ok();
@@ -2906,6 +2931,15 @@ impl BoardView {
                     })
                     .when(selected && style == "outline", |edge| edge.border_2().border_color(accent))
                     .cursor_pointer()
+                    // Taken before the card's own links and buttons see the press.
+                    .capture_any_mouse_down(cx.listener(move |view, event: &gpui::MouseDownEvent, _, cx| {
+                        if event.button == gpui::MouseButton::Left && keys::held(&event.modifiers) {
+                            cx.stop_propagation();
+                            view.lane = lane;
+                            view.selected = Some(choose_id.clone());
+                            view.toggle_chosen(&choose_id, cx);
+                        }
+                    }))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.lane = lane;
                         view.selected = Some(id.clone());
@@ -2937,6 +2971,7 @@ impl BoardView {
                         self.wait_on(t, shows_start),
                         buttons,
                     )))
+                    .when(chosen, |edge| edge.children(self.chosen_mark()))
                     .when(selected && style == "reticle", |edge| edge.children(reticle(accent))),
             )
             .into_any_element()
@@ -3117,6 +3152,7 @@ impl Render for BoardView {
             .child(header)
             .children(self.broken_banner())
             .child(main)
+            .children(self.chosen_bar(cx))
             .child(self.footer(cx))
             .children(self.detail_layer(None, cx))
             .children(self.prose_layer(None, cx))
