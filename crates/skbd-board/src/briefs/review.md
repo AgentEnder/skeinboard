@@ -33,8 +33,8 @@ Write the draft review to {{draft}}: the verdict, then the blocking findings, th
 
 The board shows the verdict on the task's card. Record exactly one before your last message:
 
-- skbd verdict {{task}} passed --note "<one line on why>" --draft <path of the draft>
-- skbd verdict {{task}} changes-needed --note "<the main blocking finding>" --draft <path of the draft>
+- skbd verdict {{task}} passed --pr {{pr}} --note "<one line on why>" --draft <path of the draft>
+- skbd verdict {{task}} changes-needed --pr {{pr}} --note "<the main blocking finding>" --draft <path of the draft>
 
 passed means you would approve the PR as it stands, suggestions aside. changes-needed means at least one blocking finding.
 If you could not finish the review, run skbd set {{task}} failed --note "<what stopped you>" instead.
