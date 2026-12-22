@@ -9,6 +9,7 @@ use serde_json::Value;
 use skbd_plugin_api::{Action, Done};
 
 use crate::gh::Gh;
+use crate::review;
 
 static SHA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9a-f]{40}$").expect("a valid pattern"));
 static RUN_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9]+$").expect("a valid pattern"));
@@ -16,7 +17,7 @@ static TARGET: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^github:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)$").expect("a valid pattern"));
 
 /// What one run of `gh` said and how it ended.
-struct Ran {
+pub(crate) struct Ran {
     ok: bool,
     stdout: String,
     stderr: String,
@@ -33,7 +34,7 @@ fn run(gh: &Gh, args: &[&str]) -> Ran {
 
 /// What a failed command said. secreq's own progress lines come first on
 /// stderr and say nothing about the failure, so they are left out.
-fn why_failed(done: &Ran, fallback: &str) -> String {
+pub(crate) fn why_failed(done: &Ran, fallback: &str) -> String {
     let said = |text: &str| {
         text.split('\n').filter(|line| !line.starts_with("[secreq ")).collect::<Vec<_>>().join("\n").trim().to_string()
     };
@@ -44,7 +45,7 @@ fn why_failed(done: &Ran, fallback: &str) -> String {
 }
 
 /// Run `gh` and return what it printed, or fail saying which step it was.
-fn gh_step(gh: &Gh, what: &str, args: &[&str]) -> Result<String> {
+pub(crate) fn gh_step(gh: &Gh, what: &str, args: &[&str]) -> Result<String> {
     let done = run(gh, args);
     if !done.ok {
         bail!("{what}: {}", why_failed(&done, "gh failed"));
@@ -61,7 +62,7 @@ fn set(field: &str, to: &str) -> serde_json::Map<String, Value> {
     [(field.to_string(), Value::from(to))].into_iter().collect()
 }
 
-fn refused(why: String) -> Done {
+pub(crate) fn refused(why: String) -> Done {
     Done { refused: Some(why), ..Done::default() }
 }
 
@@ -195,6 +196,9 @@ fn close(gh: &Gh, repo: &str, number: &str, reason: &str, comment: &str) -> Resu
 /// Take one action on the item it names.
 pub fn act(gh: &Gh, action: &Action) -> Result<Done> {
     let target = action.target();
+    if let Action::Open { head, base, title, body, draft, .. } = action {
+        return review::open(gh, target, &review::Opening { head, base, title, body, draft: *draft });
+    }
     let Some(named) = TARGET.captures(target) else { bail!("{target} is not a GitHub issue or pull request") };
     let (repo, number) = (&named[1], &named[2]);
     match action {
@@ -202,5 +206,11 @@ pub fn act(gh: &Gh, action: &Action) -> Result<Done> {
         Action::ApproveCi { .. } => approve_ci(gh, repo, number),
         Action::Merge { dry_run, .. } => merge(gh, repo, number, *dry_run),
         Action::Close { reason, comment, .. } => close(gh, repo, number, reason, comment),
+        Action::Discuss { .. } => review::discuss(gh, repo, number),
+        Action::Review { commit, event, body, threads, replies, .. } => {
+            review::post(gh, repo, number, &review::Posting { commit, event: *event, body, threads, replies })
+        }
+        Action::Resolve { thread, .. } => review::resolve(gh, thread),
+        Action::Open { .. } => unreachable!("opening is done above"),
     }
 }

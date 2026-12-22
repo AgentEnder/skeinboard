@@ -14,6 +14,7 @@
 pub mod agent;
 pub mod hook;
 pub mod item;
+pub mod review;
 pub mod sessions;
 
 use std::collections::BTreeMap;
@@ -367,6 +368,31 @@ pub enum Action {
     ApproveCi { r#ref: String },
     /// Close an issue, with why and a comment for its reporter.
     Close { r#ref: String, reason: String, comment: String },
+    /// Read the threads on a change's code. The answer is a [`review::Discussion`] in the fact `discussion`.
+    Discuss { r#ref: String },
+    /// Post one review with all its comments and replies. It is refused when the
+    /// change is no longer at `commit`. The fact `threads` lists the ids of the
+    /// new threads in the order they were given.
+    Review {
+        r#ref: String,
+        commit: String,
+        event: review::Event,
+        body: String,
+        threads: Vec<review::NewThread>,
+        replies: Vec<review::NewReply>,
+    },
+    /// Resolve a thread on a change.
+    Resolve { r#ref: String, thread: String },
+    /// Open a change from a branch that is pushed. The fact `url` is its page.
+    Open {
+        /// The repository to open it in, such as `github:owner/repo`.
+        r#in: String,
+        head: String,
+        base: String,
+        title: String,
+        body: String,
+        draft: bool,
+    },
 }
 
 impl Action {
@@ -375,7 +401,11 @@ impl Action {
             Action::Merge { r#ref, .. }
             | Action::Ready { r#ref }
             | Action::ApproveCi { r#ref }
-            | Action::Close { r#ref, .. } => r#ref,
+            | Action::Close { r#ref, .. }
+            | Action::Discuss { r#ref }
+            | Action::Review { r#ref, .. }
+            | Action::Resolve { r#ref, .. } => r#ref,
+            Action::Open { r#in, .. } => r#in,
         }
     }
 

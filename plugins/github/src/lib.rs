@@ -9,6 +9,7 @@ mod actions;
 mod comments;
 mod gh;
 mod github;
+mod review;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
