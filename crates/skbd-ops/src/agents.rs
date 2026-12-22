@@ -164,13 +164,31 @@ pub enum TaskTree {
 
 /// A task's worktree, made when there is none. A dry run says what it would make.
 pub fn worktree(ops: &Ops, id: &str, dry_run: bool) -> Result<TaskTree> {
-    let mut task = ops.must_read(Some(id))?;
-    let Some((slug, plan)) = tree_of(&task.front, None)? else {
+    if !dry_run {
+        return worktree_at(ops, id, None);
+    }
+    let task = ops.must_read(Some(id))?;
+    let (_, plan) = planned_tree(&task, None)?;
+    Ok(TaskTree::Would { id: task.id, plan: plan.says() })
+}
+
+fn planned_tree(task: &Task, url: Option<&str>) -> Result<(String, Plan)> {
+    let Some(planned) = tree_of(&task.front, url)? else {
         bail!("{} names no pull request, issue or branch to make a worktree for", task.id);
     };
-    if dry_run {
-        return Ok(TaskTree::Would { id: task.id, plan: plan.says() });
-    }
+    Ok(planned)
+}
+
+/// The worktree a task has for the pull request at `url`, when it is there already.
+pub(crate) fn standing_tree(front: &Front, url: Option<&str>) -> Option<PathBuf> {
+    let (_, plan) = tree_of(front, url).ok()??;
+    (plan.how != worktrees::How::Make && plan.path.is_dir()).then_some(plan.path)
+}
+
+/// A task's worktree for the pull request at `url`, made when there is none.
+pub(crate) fn worktree_at(ops: &Ops, id: &str, url: Option<&str>) -> Result<TaskTree> {
+    let mut task = ops.must_read(Some(id))?;
+    let (slug, plan) = planned_tree(&task, url)?;
     let place = Place { dir: text(&plan.path), tree: Some((slug, plan)) };
     settle(ops, &mut task, &place)?;
     Ok(TaskTree::Ready { dir: place.dir })
@@ -1896,7 +1914,7 @@ enum Route {
 }
 
 /// The place in a task's list of the agent that asked: by the terminal it asked from, or by its session.
-fn place_of_asker(agents: &[Agent], term: Option<&str>, by: Option<&Asker>) -> Option<usize> {
+pub(crate) fn place_of_asker(agents: &[Agent], term: Option<&str>, by: Option<&Asker>) -> Option<usize> {
     let block = by.and_then(|by| by.mux.as_ref());
     let session = by.and_then(|by| by.session.as_ref()).and_then(|session| session.id.as_deref());
     agents.iter().position(|agent| {

@@ -44,7 +44,7 @@ Validate a pack and copy it in.
 
 ```text
 skbd list [--json] [--all]
-    [--lane todo|community|active|mine|review|ready|done|broken]
+    [--lane todo|community|active|mine|review|ready|reading|done|broken]
 ```
 
 Every live task, or one column's; `--all` adds the finished ones.
@@ -52,10 +52,10 @@ Every live task, or one column's; `--all` adds the finished ones.
 ### `skbd board`
 
 ```text
-skbd board [--json [--full]]
+skbd board [--review] [--json [--full]]
 ```
 
-Grouped into the board's columns; `--full` is the app's view.
+Grouped into the main board's columns, or with `--review` into the review board's; `--full` is the app's view.
 
 ### `skbd show`
 
@@ -365,6 +365,40 @@ skbd preview <file> [--title "..."] [--on-accept "..."] [--wait 4h]
 ```
 
 Show the person a draft on the board and wait for their verdict. The first line printed is status=approved, changes, rejected, cancelled or timeout, and their notes follow, each under the lines of the draft it points at. `--on-accept` says what approving lets you do, and they see it as they decide.
+
+### `skbd comment`
+
+```text
+skbd comment <id> <path>[:<line>[-<line>]] "text" [--blocking] [--old]
+    [--local] [--suggest <file>] [--pr owner/repo#N]
+```
+
+File one finding on the lines of the task's PR it is about, for the person to read in the review pane. A path that ends in / is a folder. `--old` counts the lines before the change, `--local` in the worktree, and `--suggest` reads what the lines should be instead from a file.
+
+### `skbd comments`
+
+```text
+skbd comments <id> [--all] [--json]
+```
+
+The open comments on a task's changes; `--all` adds the resolved ones.
+
+### `skbd reply`
+
+```text
+skbd reply <id>/<comment> "text" [--addressed] [--commit <sha>]
+    [--needs-you]
+```
+
+Answer a comment in its thread. `--addressed` says it is dealt with and records the commit made for it; `--needs-you` says you cannot go on without an answer.
+
+### `skbd propose`
+
+```text
+skbd propose <id> --title "..." --body <file>
+```
+
+The title and body for the PR the person is about to open.
 
 ## Checkouts and worktrees
 

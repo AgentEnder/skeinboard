@@ -2,6 +2,7 @@
 
 pub mod model;
 pub mod rate;
+pub mod reading;
 pub mod reconcile;
 pub mod refs;
 pub mod store;

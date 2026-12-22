@@ -12,9 +12,12 @@ macro_rules! bail {
 }
 
 pub mod agents;
+pub mod changes;
+pub mod comments;
 pub mod edit;
 pub mod github;
 pub mod plugins;
+pub mod posting;
 pub mod preview;
 pub mod push;
 pub use skbd_board::asks;
@@ -37,6 +40,7 @@ use skbd_agents::mux::{self, Registry};
 use skbd_board::jobs;
 use skbd_config::config;
 use skbd_store::model::{Agent, AutoReview, Front, Loop, MuxBlock, Ref, Request, Review};
+use skbd_store::reading::{Reading, reading_of};
 use skbd_store::refs;
 pub use skbd_store::store::Store;
 use skbd_store::store::{self, Record, Stack, Written};
@@ -70,6 +74,8 @@ pub enum Error {
         "{id}'s agent is waiting on you in {at}. Answer it first (`skbd focus {id}`), or pass --force for a new agent"
     )]
     AgentWaiting { id: String, at: String },
+    #[error(transparent)]
+    Changes(#[from] skbd_worktrees::changes::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
@@ -164,6 +170,8 @@ pub struct Summary {
     pub title: String,
     pub status: Option<String>,
     pub lane: &'static str,
+    /// Where it is on the review board, when it is there.
+    pub reading: Option<Reading>,
     pub reasons: Vec<String>,
     pub stacked_on: Vec<Link>,
     pub stacked_under: Vec<Link>,
@@ -371,6 +379,7 @@ impl Ops {
             title: front.title,
             status: (!front.status.is_empty()).then_some(front.status),
             lane: store::lane_of(r.front.as_ref(), &stack),
+            reading: r.front.as_ref().and_then(reading_of),
             reasons: store::reasons_of(r.front.as_ref(), &stack, false),
             stacked_on: links(&stack.parents_of),
             stacked_under: links(&stack.children_of),

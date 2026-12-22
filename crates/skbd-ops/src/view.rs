@@ -11,6 +11,7 @@ use skbd_board::jobs;
 use skbd_board::themes::{self, Pack};
 use skbd_config::config;
 use skbd_config::paths;
+use skbd_store::reading;
 use skbd_store::store::{self, FeedbackItem, Record};
 use skbd_worktrees::find;
 use skbd_worktrees::worktrees::{self, Named};
@@ -61,6 +62,14 @@ pub fn lanes(ops: &Ops, all: bool) -> Lanes {
     let groups = store::lanes(rows.clone(), &store::stack_index(&rows));
     let of = |lane: &str| groups.get(lane).map(Vec::as_slice).unwrap_or_default();
     Lanes(store::LANES.iter().map(|lane| (*lane, of(lane).iter().map(|r| ops.summary(r)).collect())).collect())
+}
+
+/// The tasks on the review board, by its columns.
+pub fn review_board(ops: &Ops) -> Lanes {
+    let tasks: Vec<Summary> = ops.store.list(false).iter().map(|r| ops.summary(r)).collect();
+    let at = |t: &Summary, column: &str| t.reading.as_ref().is_some_and(|reading| reading.column == column);
+    let of = |column: &str| tasks.iter().filter(|t| at(t, column)).cloned().collect();
+    Lanes(reading::COLUMNS.iter().map(|column| (*column, of(column))).collect())
 }
 
 /// The whole view model, as the app renders it. `agents` says whether cards

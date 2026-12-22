@@ -110,7 +110,7 @@ const TOPICS: &[(&str, &[&str])] = &[
     ("Change tasks", &["new", "set", "field", "note", "attach", "detach", "split", "hold", "release"]),
     ("Start and reach agents", &["launch", "spawn", "focus", "tell", "agents", "adopt", "move", "mux", "prompt"]),
     ("Review and merge", &["review", "verdict", "loop", "auto-review", "ready", "approve-ci", "merge", "close-issue"]),
-    ("What agents run", &["start", "finish", "ask-user", "preview"]),
+    ("What agents run", &["start", "finish", "ask-user", "preview", "comment", "comments", "reply", "propose"]),
     ("Checkouts and worktrees", &["checkout", "worktree", "cleanup"]),
     ("Queue work for a script", &["request", "requests", "take"]),
     ("Settings and plugins", &["config", "plugins", "plugin", "hooks"]),

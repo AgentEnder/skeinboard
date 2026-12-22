@@ -40,6 +40,10 @@ pub(super) fn board(ops: &Ops, argv: &[String]) -> Result<()> {
         return Ok(());
     }
 
+    if f.on("review") {
+        return review_board(ops, f.on("json"));
+    }
+
     let lanes = view::lanes(ops, f.on("all"));
     if f.on("json") {
         return pretty(&lanes);
@@ -59,6 +63,31 @@ pub(super) fn board(ops: &Ops, argv: &[String]) -> Result<()> {
     }
     if printed == 0 {
         println!("no tasks");
+    }
+    Ok(())
+}
+
+fn review_board(ops: &Ops, json: bool) -> Result<()> {
+    let columns = view::review_board(ops);
+    if json {
+        return pretty(&columns);
+    }
+    let headed = [("queued", "QUEUED FOR REVIEW"), ("agent", "IN AGENT REVIEW"), ("human", "READY FOR HUMAN REVIEW")];
+    let mut printed = 0;
+    for (column, heading) in headed {
+        let items = columns.of(column);
+        if items.is_empty() {
+            continue;
+        }
+        println!("\n{heading} ({})", items.len());
+        for r in items {
+            println!("{}", line(r));
+            println!("  = {}", r.reading.as_ref().map(|reading| reading.why.as_str()).unwrap_or_default());
+        }
+        printed += items.len();
+    }
+    if printed == 0 {
+        println!("nothing to review");
     }
     Ok(())
 }

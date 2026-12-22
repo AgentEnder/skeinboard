@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::model::{Addressing, Extra, Front, Hold, Ref};
+use crate::reading::reading_of;
 use crate::refs::{locale_cmp, same_ref, task_id_of};
 use skbd_config::config;
 pub use skbd_plugin_api::item::FeedbackItem;
@@ -35,12 +36,13 @@ pub fn is_terminal(status: &str) -> bool {
     TERMINAL.contains(&status)
 }
 
-/// The board's columns, left to right, then the two lanes that are not columns.
+/// The main board's columns, left to right, then the lanes that are not columns
+/// of it. `reading` holds the tasks that are only on the review board.
 ///
 /// A lane is computed from the refs, never stored, so a card cannot be dragged
 /// from one to another. The column is a readout of PR and agent state. Moving a
 /// card means changing that state, which the per-card actions do.
-pub const LANES: &[&str] = &["todo", "community", "active", "mine", "review", "ready", "done", "broken"];
+pub const LANES: &[&str] = &["todo", "community", "active", "mine", "review", "ready", "reading", "done", "broken"];
 
 /// The time now, as records write it.
 pub fn now() -> String {
@@ -519,7 +521,7 @@ fn awaits_approval(r: &Ref) -> bool {
 
 /// Somebody else's PR that has come back to you: you asked for changes and
 /// they have pushed since. Their turn ended with that push.
-fn rereview_pr(r: &Ref) -> bool {
+pub(crate) fn rereview_pr(r: &Ref) -> bool {
     r.theirs
         && r.review_decision.as_deref() == Some("CHANGES_REQUESTED")
         && r.pushed_since_review
@@ -765,7 +767,7 @@ pub fn note_addressing(front: &mut Front, at: &str) {
 /// True while a review loop owes the task its next step. Work and a fix are
 /// each followed by a review, and a review that asked for changes by a fix.
 /// A loop waiting on its reviewer's verdict owes nothing.
-fn loop_owes(front: &Front) -> bool {
+pub(crate) fn loop_owes(front: &Front) -> bool {
     let Some(active) = front.r#loop.as_ref() else { return false };
     let from = ["pr-open", "triaged"].contains(&front.status.as_str());
     let pr = front.open_prs().find(|r| !r.theirs).or_else(|| front.open_prs().find(|r| !r.read_only));
@@ -819,7 +821,7 @@ pub fn auto_review_owed(front: &Front) -> Option<&Ref> {
 }
 
 /// The PR whose auto review ended with no verdict. Your own review of the push answers it.
-fn auto_review_lost(front: &Front) -> Option<&Ref> {
+pub(crate) fn auto_review_lost(front: &Front) -> Option<&Ref> {
     auto_review_of(front, true).filter(|r| time(r.my_review_at.as_deref()) <= time(r.last_commit_at.as_deref()))
 }
 
@@ -848,6 +850,10 @@ pub fn lane_of(front: Option<&Front>, stack: &Stack) -> &'static str {
     // An agent that stopped to ask outranks a hold. Nothing else does.
     if !stopped && hold_of(front).is_some() {
         return "community";
+    }
+    // Somebody else's PR is on the review board alone while its review is yours to do.
+    if reading_of(front).is_some_and(|reading| reading.alone) {
+        return "reading";
     }
     let open: Vec<&Ref> = front.open_prs().collect();
 

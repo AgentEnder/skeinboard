@@ -6,6 +6,7 @@
 use serde_json::{Value, json};
 
 use crate::model::*;
+use crate::reading::reading_of;
 use crate::refs::*;
 use crate::store::*;
 
@@ -491,8 +492,8 @@ fn changes_requested_whose_turn() {
     );
     assert_eq!(
         lane(&one(theirs(json!({ "pushedSinceReview": true, "changesRequestedByMe": true })))),
-        "mine",
-        "they pushed after your review, so it is back with you"
+        "reading",
+        "they pushed after your review, so it is yours to read again"
     );
     assert_eq!(
         lane(&one(theirs(json!({ "pushedSinceReview": true, "changesRequestedByMe": false })))),
@@ -949,7 +950,7 @@ fn a_review_verdict_waiting_to_be_delivered() {
         "community",
         "a community PR with no verdict is not yours"
     );
-    assert_eq!(lane(&reviewed(json!({}), "passed")), "mine", "one with a verdict is yours to deliver");
+    assert_eq!(lane(&reviewed(json!({}), "passed")), "reading", "one with a verdict is yours to read");
     assert_eq!(
         reasons(&reviewed(json!({}), "changes-needed")),
         ["o/r#5 review found changes needed: post it or approve on GitHub"],
@@ -967,7 +968,7 @@ fn a_review_verdict_waiting_to_be_delivered() {
     );
     assert_eq!(
         lane(&reviewed(json!({ "myReviewAt": "2026-11-30T00:00:00Z" }), "passed")),
-        "mine",
+        "reading",
         "a review of yours from before the verdict does not"
     );
 }
@@ -1163,7 +1164,8 @@ fn auto_review_owes_one_review_for_each_push_after_changes_were_requested() {
 
     let again = auto(theirs(pushed, json!({})), needed());
     assert!(owed(&again), "pushed after the board's review asked for changes");
-    assert_eq!(lane(&again), "active", "the board is about to review it, so it is not your move");
+    assert_eq!(lane(&again), "reading", "the board is about to review it");
+    assert_eq!(reading_of(&again).unwrap().column, "queued", "so it is not yours to read yet");
     assert!(!owed(&auto(theirs(reviewed, json!({})), needed())), "nothing was pushed");
     assert!(!owed(&auto(theirs(pushed, json!({})), json!({ "reviews": verdict("passed") }))), "it had passed");
     assert!(!owed(&auto(theirs(pushed, json!({ "reviewDecision": "APPROVED" })), needed())), "it was approved since");
@@ -1187,7 +1189,7 @@ fn auto_review_owes_one_review_for_each_push_after_changes_were_requested() {
     let pr = sent.refs[0].clone();
     note_review_sent(&mut sent, &pr);
     assert!(!owed(&sent));
-    assert_eq!(lane(&sent), "mine");
+    assert_eq!(reading_of(&sent).unwrap().column, "human");
     assert!(reasons_of(Some(&sent), &Stack::default(), true).iter().any(|why| why.contains("gave no verdict")));
     sent.refs[0].last_commit_at = Some("2026-12-01T09:00:00Z".into());
     assert!(owed(&sent));

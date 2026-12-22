@@ -5,6 +5,7 @@
 //! reads the same files.
 
 mod agents;
+mod comments;
 mod edit;
 mod github;
 mod plugins;
@@ -20,7 +21,7 @@ use skbd_store::store::{self, Store};
 
 /// The board's reading order. A terminal list is a to-do list, so `mine` leads
 /// here even though the columns put it third.
-const LANE_ORDER: &[&str] = &["ready", "mine", "active", "review", "community", "todo", "done", "broken"];
+const LANE_ORDER: &[&str] = &["ready", "mine", "reading", "active", "review", "community", "todo", "done", "broken"];
 
 /// A lane's heading in a terminal, which is its name on the board.
 fn heading(lane: &str) -> &'static str {
@@ -30,6 +31,7 @@ fn heading(lane: &str) -> &'static str {
         "ready" => "READY TO MERGE",
         "review" => "IN REVIEW",
         "community" => "WITH OTHERS",
+        "reading" => "ON THE REVIEW BOARD",
         "todo" => "TO START",
         "done" => "DONE",
         _ => "UNREADABLE RECORDS",
@@ -44,7 +46,8 @@ fn usage(store: &Store) -> String {
 
   list   [--json] [--all] [--lane {lanes}]
                                         every live task, or one column's; --all adds the finished ones
-  board  [--json [--full]]              grouped into the board's columns; --full is the app's view
+  board  [--review] [--json [--full]]   grouped into the main board's columns, or with --review into the
+                                        review board's; --full is the app's view
   needs-rebase [--json] [--all]         your PRs whose base moved; --all adds others'
   show   <id> [--json]                  one task, with its links, its file and its notes
   new    <url> [--title T] [--status S] [--confidence C] [--fixLocation F] [--rationale R]
@@ -141,6 +144,18 @@ fn usage(store: &Store) -> String {
   auto-review <id> on|off               review its PR again each time it is pushed after changes were requested
   verdict <id> <passed|changes-needed> [--pr owner/repo#N] [--note "..."] [--draft <path>]
                                         what a review of its PR found, shown on the card
+  comment <id> <path>[:<line>[-<line>]] "text" [--blocking] [--old] [--local] [--suggest <file>] [--pr owner/repo#N]
+                                        file one finding on the lines of the task's PR it is about, for the
+                                        person to read in the review pane. A path that ends in / is a folder.
+                                        --old counts the lines before the change, --local in the worktree,
+                                        and --suggest reads what the lines should be instead from a file
+  comments <id> [--all] [--json]        the open comments on a task's changes; --all adds the resolved ones
+  reply  <id>/<comment> "text" [--addressed] [--commit <sha>] [--needs-you]
+                                        answer a comment in its thread. --addressed says it is dealt with and
+                                        records the commit made for it; --needs-you says you cannot go on
+                                        without an answer
+  propose <id> --title "..." --body <file>
+                                        the title and body for the PR the person is about to open
   ready  <id> [--pr owner/repo#N]       mark your draft PR ready for review on GitHub
   approve-ci <id> [--pr owner/repo#N]   approve the workflow runs held on somebody else's PR
   close-issue <id> --comment=<text> [--issue owner/repo#N] [--reason completed|"not planned"] [--dry-run]
@@ -426,6 +441,10 @@ fn dispatch(ctx: &Ops, cmd: &str, rest: &[String]) -> Option<Result<i32>> {
         "rm" => done(edit::rm(ctx, rest)),
         "prune" => done(edit::prune(ctx)),
         "recover" => done(edit::recover(ctx, rest)),
+        "comment" => done(comments::comment(ctx, rest)),
+        "reply" => done(comments::reply(ctx, rest)),
+        "comments" => done(comments::list(ctx, rest)),
+        "propose" => done(comments::propose(ctx, rest)),
         "ready" => done(github::ready(ctx, rest)),
         "approve-ci" => done(github::approve_ci(ctx, rest)),
         "merge" => done(github::merge(ctx, rest)),

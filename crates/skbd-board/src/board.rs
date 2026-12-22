@@ -7,13 +7,16 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
+use crate::comments;
 use crate::jobs;
 use skbd_agents::mux::{self, Live, Registry};
 use skbd_config::config;
 use skbd_store::model::{Agent, Front, MuxBlock, Ref};
 use skbd_store::rate;
+use skbd_store::reading;
 use skbd_store::store::{self, Record, Stack, StackLink, Store};
 use skbd_store::usage;
+use skbd_worktrees::changes::only_unpushed;
 use skbd_worktrees::worktrees;
 
 /// Repos a new task can have a worktree in: each one named in `checkouts`, the
@@ -163,6 +166,13 @@ fn worktree_ask(front: &Front) -> worktrees::Ask {
     };
     let heads = prs.iter().filter_map(head).collect();
     worktrees::Ask { dir: front.worktree.clone().unwrap_or_default(), pushes, on_pr, heads }
+}
+
+/// Whether everything unpushed in the task's worktree is commits made for comments on it.
+fn only_for_comments(store: &Store, front: &Front) -> bool {
+    let made = comments::read(&store.dir, &front.id).map(|book| book.commits).unwrap_or_default();
+    let tree = front.worktree.as_deref().unwrap_or_default();
+    !made.is_empty() && only_unpushed(std::path::Path::new(tree), &made)
 }
 
 /// What a card says of a worktree that lacks commits its PR holds.
@@ -391,7 +401,8 @@ pub fn task_view(
     put("status", or_null(&front.status));
     // A question from its agent is yours to answer, whatever else the task waits on.
     let lane = store::lane_of(rec.front.as_ref(), stack);
-    put("lane", json!(if marks.asking.is_some() && lane != "done" { "mine" } else { lane }));
+    put("lane", json!(if marks.asking.is_some() && !["done", "reading"].contains(&lane) { "mine" } else { lane }));
+    put("reading", json!(rec.front.as_ref().and_then(reading::reading_of)));
     put("urgency", json!(store::urgency_of(rec.front.as_ref(), stack)));
     put("reasons", json!(reasons));
     put("stack", stack_view(rec, stack));
@@ -518,15 +529,19 @@ pub fn board(store: &Store, mux: &Registry, opts: &Options) -> Value {
                 .map(|(pr, _)| behind_reason(pr));
             let statuses = live.zip(rec.front.as_ref()).map(|(live, front)| mux.statuses(front, live));
             let agent = statuses.as_deref().map(mux::overall);
-            let moved = judged.front.as_ref().and_then(|f| local_work_status(f, unpushed.as_deref(), agent));
+            // Commits made for your comments wait for your push, so they strand nothing.
+            let for_comments = unpushed.is_some() && rec.front.as_ref().is_some_and(|f| only_for_comments(store, f));
+            let strands = unpushed.as_deref().filter(|_| !for_comments);
+            let moved = judged.front.as_ref().and_then(|f| local_work_status(f, strands, agent));
             // Stranded: the work is local and no agent is there to be waited on.
             let stranded = moved == Some("needs-input");
             let local_work = match (&unpushed, stranded) {
                 (Some(why), true) if agent == Some(None) => Some(format!("{why}, with no agent on it")),
                 (Some(why), true) => Some(format!("{why}, and its agent has stopped")),
+                (Some(_), _) if for_comments => Some("commits made for your comments wait for a push".to_string()),
                 _ => unpushed.clone(),
             };
-            let stale_claim = if unpushed.is_some() { None } else { judged.stale.map(str::to_string) };
+            let stale_claim = if strands.is_some() { None } else { judged.stale.map(str::to_string) };
             let asking = asked.iter().find(|ask| ask.task == rec.id).map(|ask| ask.questions[0].question.clone());
             marks.insert(rec.id.clone(), Marks { stale_claim, local_work, stranded, outdated, asking });
             let front = match (judged.front, moved) {

@@ -179,7 +179,8 @@ fn the_help_lists_every_command_and_an_unknown_one_is_refused() {
     assert_eq!(help.code, 0);
     assert!(help.out.starts_with("Skeinboard keeps one card for the issues, tickets and PRs that make up one job."));
     assert!(
-        help.out.contains("  list   [--json] [--all] [--lane todo|community|active|mine|review|ready|done|broken]")
+        help.out
+            .contains("  list   [--json] [--all] [--lane todo|community|active|mine|review|ready|reading|done|broken]")
     );
     assert!(help.out.ends_with("Terminal statuses are not-reproducible, done, dismissed; everything else is live."));
     assert_eq!(s.work(&["help"]).out, help.out);
@@ -2166,6 +2167,7 @@ fn the_board_is_the_view_the_app_reads() {
             "title",
             "status",
             "lane",
+            "reading",
             "urgency",
             "reasons",
             "stack",
@@ -2559,4 +2561,74 @@ fn a_plugin_is_added_listed_with_what_it_may_reach_and_removed() {
     let (_, cargo, _) = with("remote", "https://git.example/skeinboard.git");
     assert!(cargo.contains("skbd-plugin-sdk = { git = \"https://git.example/skeinboard.git\" }"), "{cargo}");
     assert!(with("nowhere", "/no/such/sdk").0.err.contains("the SDK is not at /no/such/sdk"));
+}
+
+/// A sandbox whose task has a worktree with one commit on top of `main`, and no pull request.
+#[cfg(unix)]
+fn with_changes() -> (Sandbox, PathBuf) {
+    let s = Sandbox::new();
+    let tree = s.path("home/repos/nx");
+    std::fs::create_dir_all(&tree).unwrap();
+    let git = |args: &[&str]| {
+        let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"];
+        all.extend_from_slice(args);
+        assert!(Command::new("git").args(all).current_dir(&tree).output().unwrap().status.success(), "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(tree.join("a.ts"), "one\ntwo\nthree\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "base"]);
+    git(&["remote", "add", "origin", "https://github.com/nrwl/nx.git"]);
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(&["checkout", "-q", "-b", "fix"]);
+    std::fs::write(tree.join("a.ts"), "one\nTWO\nthree\n").unwrap();
+    git(&["commit", "-q", "-am", "fix"]);
+    s.work(&["new", ISSUE, "--title", "a bug"]);
+    assert_eq!(s.work(&["field", "36629", "--worktree", &tree.to_string_lossy()]).code, 0);
+    (s, tree)
+}
+
+#[cfg(unix)]
+#[test]
+fn an_agent_files_findings_and_answers_comments() {
+    let (s, _tree) = with_changes();
+    let filed = s.work(&["comment", "36629", "a.ts:2", "This shouts.", "--blocking"]);
+    assert_eq!((filed.code, filed.err.as_str()), (0, ""));
+    assert_eq!(filed.out, "t-nrwl-nx-36629/c1");
+    assert!(s.work(&["comment", "36629", "a.ts:9", "Past the end"]).err.contains("has 3 lines"));
+    assert_eq!(s.work(&["comment", "36629", "a.ts:1"]).code, 1, "a finding says something");
+
+    let listed = s.work(&["comments", "36629"]).out;
+    assert!(listed.starts_with("t-nrwl-nx-36629/c1  a.ts:2  "), "{listed}");
+    assert!(listed.contains("[blocking]") && listed.contains("  This shouts."), "{listed}");
+
+    let answered = s.work(&["reply", "t-nrwl-nx-36629/c1", "Lowered.", "--addressed"]);
+    assert_eq!((answered.code, answered.out.as_str()), (0, "t-nrwl-nx-36629/c1 marked addressed"), "{}", answered.err);
+    assert!(s.work(&["comments", "36629"]).out.contains("[addressed]"));
+    let had = s.json(&["comments", "36629"]);
+    assert_eq!((&had[0]["replies"][0]["text"], &had[0]["blocking"]), (&json!("Lowered."), &json!(true)));
+    assert_eq!(s.work(&["reply", "t-nrwl-nx-36629/c7", "What?"]).code, 1, "there is no such comment");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_agent_proposes_the_text_of_a_pull_request() {
+    let (s, _tree) = with_changes();
+    let body = s.path("body.md");
+    std::fs::write(&body, "Because it shouted.").unwrap();
+    let body = body.to_string_lossy().into_owned();
+    assert_eq!(s.work(&["propose", "36629", "--title", "Lower it", "--body", &body]).code, 0);
+    let kept = s.read(&s.store().join("comments/t-nrwl-nx-36629.json"));
+    assert!(kept.contains("Lower it") && kept.contains("Because it shouted."), "{kept}");
+    assert_eq!(s.work(&["propose", "36629", "--title", "Lower it"]).code, 1, "a body is needed");
+}
+
+#[test]
+fn a_review_that_is_queued_is_on_the_review_board() {
+    let s = Sandbox::seeded();
+    assert_eq!(s.work(&["board", "--review"]).out, "nothing to review");
+    s.work(&["request", "36629", "review"]);
+    let shown = s.work(&["board", "--review"]).out;
+    assert!(shown.starts_with("QUEUED FOR REVIEW (1)\nt-nrwl-nx-36629"), "{shown}");
+    assert_eq!(s.json(&["board", "--review"])["queued"].as_array().unwrap().len(), 1);
 }

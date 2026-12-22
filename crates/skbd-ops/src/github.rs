@@ -127,16 +127,25 @@ fn repo_and_number(r: &Ref) -> (String, String) {
     (repo.to_string(), number.to_string())
 }
 
-/// Have the item's provider take an action, and write what it changed onto
-/// the task straight away. The next sweep confirms it. An action the provider
-/// looked at and refused fails with its reason, after what it changed is kept.
-fn take(ops: &Ops, task: &mut Task, target: &Ref, action: &Action) -> Result<Done> {
+/// Have the plugin that answers for an action's target take it.
+pub(crate) fn act(action: &Action) -> Result<Done> {
     // The provider's own words are the failure, with nothing put in front of them.
     let setup = config::plugin_setup();
     let plugins = config::plugins_dir();
     let mut actor = skbd_plugins::actor(&plugins, &config::home_dir(), &setup, action.target(), action.needs())
         .map_err(crate::Error::Other)?;
     let done = actor.act(action).map_err(crate::Error::Other)?;
+    match &done.refused {
+        Some(why) if done.set.is_empty() => bail!("{why}"),
+        _ => Ok(done),
+    }
+}
+
+/// Have the item's provider take an action, and write what it changed onto
+/// the task straight away. The next sweep confirms it. An action the provider
+/// looked at and refused fails with its reason, after what it changed is kept.
+fn take(ops: &Ops, task: &mut Task, target: &Ref, action: &Action) -> Result<Done> {
+    let done = act(action)?;
     if !done.set.is_empty() {
         if let Some(held) = task.front.refs.iter_mut().find(|r| r.r#ref == target.r#ref && r.kind == target.kind) {
             done.reflect(held);
