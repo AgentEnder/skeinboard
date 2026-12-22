@@ -178,7 +178,7 @@ Press **approve CI** on the card, then **confirm?** within six seconds. A task w
 
 The sweep records each PR's merge state. A PR row reads `⚠ conflicts` or `↧ behind`, and the card has a **rebase** button that sends the rebase to an agent.
 
-The header shows **rebase N** when N of your PRs conflict with their base or are behind it. A click copies a ready-made `/rebase-conflicting-prs` line for an agent session that has that skill. A fork branch whose author did not allow maintainer edits is never counted, because you cannot push to it.
+The header shows **rebase N** when N of your PRs conflict with their base or are behind it. A click copies a request that names them, for you to paste to an agent. A fork branch whose author did not allow maintainer edits is never counted, because you cannot push to it.
 
 ## API quota
 
@@ -245,7 +245,7 @@ skbd needs-rebase              # your PRs that conflict or are behind
 skbd needs-rebase --all        # other people's too
 ```
 
-`skbd feedback` and `skbd needs-rebase` take `--json`. The output of `needs-rebase` ends with the `/rebase-conflicting-prs` line.
+`skbd feedback` and `skbd needs-rebase` take `--json`. The output of `needs-rebase` ends with a request to rebase those PRs, for you to hand to an agent.
 
 The sweep settings can be set for one launch of the board.
 

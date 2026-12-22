@@ -2683,7 +2683,7 @@ fn what_an_agent_asks_is_answered_in_its_tasks_details(cx: &mut TestAppContext) 
     view.read_with(cx, |v, _| {
         let card = v.shown_task(&task).unwrap();
         assert_eq!(card.lane, "mine");
-        assert!(card.reasons.iter().any(|why| why.contains("its agent asks: Which base?")), "{:?}", card.reasons);
+        assert!(card.reasons.iter().any(|why| why.contains("agent asks: Which base?")), "{:?}", card.reasons);
     });
     click(cx, "asks");
     let form = bounds(cx, "ask-form");

@@ -31,7 +31,7 @@ The **Checkouts** list shows each repo with its main checkout and the ref its ne
 - Press the ref beside **new work is cut from** to pin one. Saving nothing takes the pin away.
 - **forget** takes the repo out of `checkouts`, with the ref it pins.
 
-A path reads `(under reposDir)` when the repo was found there and is not named in `checkouts`. A repo with no checkout reads `not chosen`.
+A path reads `(from reposDir)` when the repo was found there and is not named in `checkouts`. It reads `(found)` when the only checkout is one found by its remote, and **use** makes that one the main checkout. A repo with no checkout at all reads `not chosen`.
 
 ### When a job finds no checkout
 

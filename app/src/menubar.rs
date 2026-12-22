@@ -179,7 +179,7 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
                 MenuItem::separator(),
                 item("Work It", Command::Work),
                 item("Rebase", Command::Rebase),
-                item("Go to Its Agent", Command::Focus),
+                item("Focus Agent", Command::Focus),
             ],
         },
         Menu {

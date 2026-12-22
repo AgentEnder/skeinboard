@@ -3,6 +3,8 @@
 
 use std::time::Duration;
 
+use gpui::component::Sizable as _;
+use gpui::component::checkbox::Checkbox;
 use gpui::component::scroll::ScrollableElement as _;
 use gpui::{
     AnyElement, AnyView, App, ClipboardItem, Context, Pixels, Point, SharedString, Window, div, linear_color_stop,
@@ -379,58 +381,56 @@ impl BoardView {
         let p = self.palette;
         let lines = composer.draft.lines();
         let now = derive::now();
-        let picks: Vec<AnyElement> = composer
-            .picks
-            .iter()
-            .enumerate()
-            .map(|(at, pick)| {
-                let ink = if pick.on { p.ink } else { p.ink_faint };
-                div()
-                    .id(SharedString::from(format!("pick-{at}")))
-                    .debug_selector(|| format!("pick-{at}"))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .px(px(8.))
-                    .py(px(3.))
-                    .rounded(px(5.))
-                    .cursor_pointer()
-                    .text_size(px(12.))
-                    .text_color(ink)
-                    .hover(|s| s.bg(alpha(p.accent, 0.12)))
-                    .child(
-                        div()
-                            .font_family(MONO)
-                            .text_color(if pick.on { p.accent } else { p.ink_faint })
-                            .child(if pick.on { "[\u{2713}]" } else { "[ ]" }),
-                    )
-                    .child(div().font_family(MONO).child(pick.pr.number()))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .line_clamp(1)
-                            .text_ellipsis()
-                            .child(SharedString::from(pick.pr.title.clone().unwrap_or_default())),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(11.))
-                            .text_color(if pick.asked.is_some() { p.ink_dim } else { p.ink_faint })
-                            .child(slack::asked_label(pick.asked, now)),
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if let Some(composer) = &mut view.composing {
-                            composer.toggle(at);
-                            view.audio.play("press");
-                            cx.notify();
-                        }
-                    }))
-                    .into_any_element()
-            })
-            .collect();
+        let picks: Vec<AnyElement> =
+            composer
+                .picks
+                .iter()
+                .enumerate()
+                .map(|(at, pick)| {
+                    let ink = if pick.on { p.ink } else { p.ink_faint };
+                    div()
+                        .id(SharedString::from(format!("pick-{at}")))
+                        .debug_selector(|| format!("pick-{at}"))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .px(px(8.))
+                        .py(px(3.))
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .text_size(px(12.))
+                        .text_color(ink)
+                        .hover(|s| s.bg(alpha(p.accent, 0.12)))
+                        .child(div().flex_none().child(
+                            Checkbox::new(SharedString::from(format!("pick-check-{at}"))).checked(pick.on).small(),
+                        ))
+                        .child(div().font_family(MONO).child(pick.pr.number()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .overflow_hidden()
+                                .line_clamp(1)
+                                .text_ellipsis()
+                                .child(SharedString::from(pick.pr.title.clone().unwrap_or_default())),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(px(11.))
+                                .text_color(if pick.asked.is_some() { p.ink_dim } else { p.ink_faint })
+                                .child(slack::asked_label(pick.asked, now)),
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if let Some(composer) = &mut view.composing {
+                                composer.toggle(at);
+                                view.audio.play("press");
+                                cx.notify();
+                            }
+                        }))
+                        .into_any_element()
+                })
+                .collect();
         let linking = composer.linking.as_ref().map(|address| address.lines("draft-link-to")).map(|address| {
             div()
                 .flex()
@@ -502,7 +502,7 @@ impl BoardView {
                                 })),
                         )
                         .child(div().flex_1())
-                        .child(self.button("draft-close", "close").on_click(cx.listener(|view, _, _, cx| {
+                        .child(self.button("draft-close", "close  esc").on_click(cx.listener(|view, _, _, cx| {
                             view.composing = None;
                             cx.notify();
                         })))
@@ -696,7 +696,7 @@ impl BoardView {
                             .border_color(p.line)
                             .text_size(px(12.))
                             .text_color(p.ink_faint)
-                            .child("Agents are off, so w and b queue the task for `skbd take`."),
+                            .child("Agents are off, so w and b queue the task for skbd take."),
                     )
                 });
             dialog

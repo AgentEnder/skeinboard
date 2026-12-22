@@ -395,6 +395,7 @@ impl BoardView {
                 .flex_col()
                 .flex_none()
                 .gap(px(9.))
+                .h_auto()
                 .max_h(gpui::relative(0.6))
                 .overflow_y_scrollbar()
                 .px(px(12.))

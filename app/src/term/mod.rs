@@ -22,7 +22,7 @@ use gpui::prelude::*;
 use gpui::{Context, EventEmitter, SharedString, div, px};
 use skbd_daemon_client::daemon::{Client, Event, OpenTerm, Request, TermInfo};
 
-use crate::theme::Palette;
+use crate::theme::{CLEAR, Palette, mix};
 pub use pane::Pane;
 pub use session::Session;
 pub use surface::Surface;
@@ -98,6 +98,11 @@ fn tab_row(id: impl Into<SharedString>) -> gpui::base::Button {
 }
 
 /// A terminal's tab: a dot for its state, its name, and the state in a word at the far end.
+/// The ground of a tab. Only the open one has a fill, in the accent that marks a settings section.
+pub fn tab_fill(shown: bool, p: &Palette) -> gpui::Rgba {
+    if shown { mix(p.accent, CLEAR, 0.16) } else { CLEAR }
+}
+
 pub fn term_tab(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
@@ -113,7 +118,7 @@ pub fn term_tab(
     tab_row(id)
         .group(TAB)
         .relative()
-        .bg(if shown { p.card_hi } else { p.card })
+        .bg(tab_fill(shown, p))
         .text_color(if shown { p.ink } else { p.ink_dim })
         .child(div().flex_none().size(px(7.)).rounded_full().bg(dot))
         .child(div().flex_1().min_w(px(0.)).truncate().child(label.into()))

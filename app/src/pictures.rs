@@ -2,7 +2,7 @@
 //!
 //! The `pictures` example runs this. It fills the store at `SKBD_DIR` with a
 //! few tasks and saves one PNG per state of the board. No window shows and no
-//! sound plays.
+//! sound plays. `showcase` is the picture in the README and on the site.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,7 +18,14 @@ use crate::{BoardView, cli};
 
 type Step = Box<dyn FnOnce(&mut BoardView, &mut Context<BoardView>)>;
 
-const NOTE: &str = "**Halfway.** See `main.rs` and:\n\n- one\n- two\n\n| a | b |\n| - | - |\n| 1 | 2 |";
+const TITLES: [&str; 4] = [
+    "Export drops the last row of a page",
+    "Rate limits reset at midnight UTC",
+    "Document the retry headers",
+    "Config reload loses the cached token",
+];
+
+const NOTE: &str = "**The window is fixed, not rolling.** `limits.rs` rounds to the day, so:\n\n- a burst at 23:59 gets two allowances\n- a client west of UTC resets mid-afternoon\n\n| Window | Requests let through |\n| --- | --- |\n| fixed | 2000 |\n| rolling | 1000 |";
 
 fn job<T>(done: cli::Done<T>) -> T {
     done.unwrap_or_else(|failure| panic!("{failure}"))
@@ -27,8 +34,8 @@ fn job<T>(done: cli::Done<T>) -> T {
 /// The draft in the pictures, with one of each thing a body tends to hold.
 const BODY: &str = "## Current Behavior
 
-This change make the daemon start 40% faster, because the **graph** is read from `.nx/workspace-data` once.
-See [the issue](https://github.com/o/r/issues/4).
+This change make the daemon start 40% faster, because the **graph** is read from `.cache/graph` once.
+See [the issue](https://github.com/acme/api/issues/4).
 
 ## Expected Behavior
 
@@ -50,23 +57,56 @@ Fixes #4
 
 /// Four tasks, one of them running with a note and one with a PR, and a draft that waits.
 fn fill() -> String {
-    for (n, title) in ["first issue", "second issue", "third issue", "reviewed issue"].iter().enumerate() {
-        let url = format!("https://github.com/o/r/issues/{}", n + 1);
+    for (n, title) in TITLES.iter().enumerate() {
+        let url = format!("https://github.com/acme/api/issues/{}", n + 1);
         job(cli::run(|ops| edit::new(ops, &New { url, title: Some(title.to_string()), ..New::default() })));
     }
-    let running = SetStatus { id: "t-o-r-2".into(), status: "running".into(), note: Some(NOTE.into()) };
+    let running = SetStatus { id: "t-acme-api-2".into(), status: "running".into(), note: Some(NOTE.into()) };
     job(cli::run(|ops| edit::set_status(ops, &running)));
     let pr = Attach {
-        id: "t-o-r-4".into(),
-        url: "https://github.com/o/r/pull/9".into(),
-        title: Some("the fix".into()),
+        id: "t-acme-api-4".into(),
+        url: "https://github.com/acme/api/pull/9".into(),
+        title: Some("Keep the token when the config reloads".into()),
         ..Attach::default()
     };
     job(cli::run(|ops| edit::attach(ops, &pr)));
-    job(cli::run(|ops| edit::note(ops, "t-o-r-2", NOTE)));
+    job(cli::run(|ops| edit::note(ops, "t-acme-api-2", NOTE)));
     let body = cli::store_dir().join("body.md");
     std::fs::write(&body, BODY).expect("the store is writable");
     job(cli::run(|ops| preview::ask(ops, &body, Some("PR body"), Some("post it as you")))).id
+}
+
+/// A home folder with a few checkouts in it.
+fn sample_home() -> PathBuf {
+    let home = cli::store_dir().join("home");
+    for repo in ["api", "web", "cli"] {
+        let dir = home.join("repos").join(repo);
+        std::fs::create_dir_all(&dir).expect("the store is writable");
+        let git = |args: &[&str]| {
+            let done = std::process::Command::new("git").arg("-C").arg(&dir).args(args).output();
+            assert!(done.is_ok_and(|out| out.status.success()), "git {args:?}");
+        };
+        git(&["init", "--quiet"]);
+        git(&["remote", "add", "origin", &format!("https://github.com/acme/{repo}.git")]);
+    }
+    home
+}
+
+/// The board in the README and on the site: a working day's tasks, one of each kind of card.
+fn showcase(v: &mut BoardView) {
+    let mut groups: std::collections::HashMap<String, Vec<serde_json::Value>> =
+        serde_json::from_str(include_str!("pictures/showcase.json")).expect("the sample board parses");
+    for task in groups.values_mut().flatten() {
+        let ago = chrono::Duration::minutes(task["minutesAgo"].as_i64().unwrap_or_default());
+        task["updated"] = (chrono::Utc::now() - ago).to_rfc3339().into();
+    }
+    let read = |tasks: Vec<serde_json::Value>| -> Vec<Task> {
+        tasks.into_iter().map(|task| serde_json::from_value(task).expect("a sample task parses")).collect()
+    };
+    v.board.groups = groups.into_iter().map(|(lane, tasks)| (lane, read(tasks))).collect();
+    v.selected = None;
+    v.can_spawn = true;
+    v.sync_lists();
 }
 
 pub fn draw(args: &[String]) {
@@ -78,6 +118,10 @@ pub fn draw(args: &[String]) {
         std::env::set_var("SKBD_NO_SPAWN", "1");
         std::env::set_var("SKBD_NO_DAEMON", "1");
     }
+    // The settings look for checkouts under the home folder, which is made up here too.
+    let home = sample_home();
+    // SAFETY: nothing else runs yet.
+    unsafe { std::env::set_var("HOME", &home) };
     let draft = fill();
 
     let platform = gpui::platform::current_platform(false);
@@ -101,8 +145,9 @@ pub fn draw(args: &[String]) {
 
     let at = point(px(420.), px(260.));
     let steps: Vec<(&str, Step)> = vec![
-        ("board", Box::new(|_, _| {})),
-        ("card-menu", Box::new(move |v, _| v.menu = Some(("t-o-r-1".into(), at)))),
+        ("showcase", Box::new(|v, _| showcase(v))),
+        ("board", Box::new(|v, cx| v.reload(cx))),
+        ("card-menu", Box::new(move |v, _| v.menu = Some(("t-acme-api-1".into(), at)))),
         (
             "mixer",
             Box::new(|v, _| {
@@ -121,7 +166,7 @@ pub fn draw(args: &[String]) {
             "detail",
             Box::new(|v, cx| {
                 v.picking = false;
-                v.open_detail("t-o-r-2", cx);
+                v.open_detail("t-acme-api-2", cx);
             }),
         ),
         (
@@ -184,7 +229,7 @@ pub fn draw(args: &[String]) {
             "rename",
             Box::new(|v, cx| {
                 v.creating = None;
-                v.open_rename("t-o-r-1", cx);
+                v.open_rename("t-acme-api-1", cx);
             }),
         ),
         (
@@ -202,7 +247,7 @@ pub fn draw(args: &[String]) {
             }),
         ),
         ("settings-template", Box::new(|v, cx| v.open_brief("*", "rebase", cx))),
-        ("settings-prompt", Box::new(|v, cx| v.open_brief("o/r", "review-mine", cx))),
+        ("settings-prompt", Box::new(|v, cx| v.open_brief("acme/api", "review-mine", cx))),
         (
             "inbox",
             Box::new(|v, cx| {
@@ -248,8 +293,8 @@ pub fn draw(args: &[String]) {
         Box::new(|v, _| {
             v.filter_menu = false;
             for task in v.board.groups.values_mut().flatten() {
-                task.labels = vec!["scope: core".into(), "type: bug".into()];
-                task.projects = vec!["Watcher".into()];
+                task.labels = vec!["area: auth".into(), "type: bug".into()];
+                task.projects = vec!["Platform".into()];
                 task.priority = Some(crate::model::Priority { rank: 2, name: "High".into() });
             }
         }),
@@ -292,7 +337,7 @@ pub fn draw(args: &[String]) {
         &mut cx,
         Box::new(|v, cx| {
             v.filter_menu = false;
-            v.open_detail("t-o-r-2", cx);
+            v.open_detail("t-acme-api-2", cx);
         }),
     );
     shot(&mut cx, "pointer-rest");
@@ -336,8 +381,8 @@ pub fn draw(args: &[String]) {
         &mut cx,
         Box::new(|v, cx| {
             v.close_overlays();
-            v.drafts[0].preview.task = Some("t-o-r-2".to_string());
-            v.open_detail("t-o-r-2", cx);
+            v.drafts[0].preview.task = Some("t-acme-api-2".to_string());
+            v.open_detail("t-acme-api-2", cx);
         }),
     );
     shot(&mut cx, "beside");
@@ -403,27 +448,27 @@ fn dialogs() -> Vec<(&'static str, Step)> {
             Box::new(|v, _| {
                 v.inbox = false;
                 v.can_spawn = true;
-                v.board.repos = vec!["o/r".into(), "o/site".into(), "o/tools".into()];
-                v.board.default_repo = Some("o/r".into());
+                v.board.repos = vec!["acme/api".into(), "acme/web".into(), "acme/cli".into()];
+                v.board.default_repo = Some("acme/api".into());
                 let mut staged: Vec<Task> = v
                     .board
                     .groups
                     .values_mut()
-                    .flat_map(|lane| lane.extract_if(.., |t| t.id == "t-o-r-4").collect::<Vec<_>>())
+                    .flat_map(|lane| lane.extract_if(.., |t| t.id == "t-acme-api-4").collect::<Vec<_>>())
                     .collect();
                 staged.iter_mut().for_each(stage);
                 v.board.groups.entry("mine".into()).or_default().extend(staged);
                 v.sync_lists();
             }),
         ),
-        ("busy-menu", Box::new(|v, _| v.menu = Some(("t-o-r-4".into(), point(px(420.), px(200.)))))),
-        ("busy-detail", Box::new(|v, cx| v.open_detail("t-o-r-4", cx))),
-        ("launch", Box::new(|v, cx| v.open_launch("t-o-r-1", cx))),
-        ("add-agent", Box::new(|v, cx| v.open_add_agent("t-o-r-4", cx))),
+        ("busy-menu", Box::new(|v, _| v.menu = Some(("t-acme-api-4".into(), point(px(420.), px(200.)))))),
+        ("busy-detail", Box::new(|v, cx| v.open_detail("t-acme-api-4", cx))),
+        ("launch", Box::new(|v, cx| v.open_launch("t-acme-api-1", cx))),
+        ("add-agent", Box::new(|v, cx| v.open_add_agent("t-acme-api-4", cx))),
         ("review", Box::new(|v, cx| v.open_review(cx))),
-        ("work-in", Box::new(|v, cx| v.open_work_in("t-o-r-1", cx))),
-        ("checkout", Box::new(|v, cx| v.open_checkout_picker(None, "o/r", cx))),
-        ("close-issue", Box::new(|v, cx| v.ask_close("t-o-r-1", "o/r#1", cx))),
+        ("work-in", Box::new(|v, cx| v.open_work_in("t-acme-api-1", cx))),
+        ("checkout", Box::new(|v, cx| v.open_checkout_picker(None, "acme/api", cx))),
+        ("close-issue", Box::new(|v, cx| v.ask_close("t-acme-api-1", "acme/api#1", cx))),
         ("new-task-repos", Box::new(|v, cx| v.open_new_task(cx))),
         ("settings-repos", section("repos")),
         ("settings-agents", section("agents")),
@@ -440,11 +485,11 @@ fn dialogs() -> Vec<(&'static str, Step)> {
                     multi_select: false,
                 };
                 let skip = Question { question: "Anything to skip?".into(), ..Question::default() };
-                asks::put(&cli::store_dir(), "t-o-r-1", None, vec![base, skip]).expect("the question is kept");
+                asks::put(&cli::store_dir(), "t-acme-api-1", None, vec![base, skip]).expect("the question is kept");
                 v.reload(cx);
             }),
         ),
-        ("ask-detail", Box::new(|v, cx| v.open_detail("t-o-r-1", cx))),
+        ("ask-detail", Box::new(|v, cx| v.open_detail("t-acme-api-1", cx))),
     ]
 }
 
@@ -454,10 +499,10 @@ fn stage(t: &mut Task) {
     t.job = "review".into();
     t.reasons = vec!["changes requested on #9".into(), "CI failed on #9".into()];
     t.feedback = vec![Feedback {
-        on: "github:o/r#9".into(),
+        on: "github:acme/api#9".into(),
         kind: "review".into(),
         author: "ada".into(),
-        body: "This races on Windows. Can the watcher start **after** the scan?".into(),
+        body: "The token is read before the reload finishes. Can it wait **until after**?".into(),
         ..Feedback::default()
     }];
     t.agents = vec![Herdr {
@@ -470,7 +515,7 @@ fn stage(t: &mut Task) {
     t.review_loop = Some(Loop { round: 2, max: 5, last: Some("review".into()), ..Loop::default() });
     if let Some(pr) = t.prs.first_mut() {
         pr.state = Some("open".into());
-        pr.ci = Some("failure".into());
+        pr.ci = Some("failing".into());
         pr.review_decision = Some("CHANGES_REQUESTED".into());
     }
 }

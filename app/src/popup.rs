@@ -72,8 +72,10 @@ impl BoardView {
             return;
         };
         let board = cx.entity().downgrade();
+        // The kit stops a menu at half the window. This one scrolls only when the window is too short for it.
+        let tallest = window.viewport_size().height - px(24.);
         let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(240.)).max_w(px(320.)).scrollable(true).label(title);
+            menu = menu.min_w(px(240.)).max_w(px(320.)).max_h(tallest).scrollable(true).label(title);
             for (at, group) in groups.into_iter().enumerate() {
                 if at > 0 {
                     menu = menu.separator();

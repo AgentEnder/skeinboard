@@ -195,7 +195,7 @@ A card carries only the buttons that apply to it.
 
 | Button                                                        | Shown when                                                                                                                                      | Does                                                            |
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| **work it**, **fix CI**, **address feedback**, **look at it** | the card is in **to start** or **your move**. The label says which job it starts. **look at it** is left out when the task already has an agent | starts an agent on the task, or sends the job to its live agent |
+| **work it**, **fix CI**, **address feedback**, **look at PR** | the card is in **to start** or **your move**. The label says which job it starts. **look at PR** is left out when the task already has an agent | starts an agent on the task, or sends the job to its live agent |
 | **focus**                                                     | its agent is alive                                                                                                                              | brings the agent that needs you to the front                    |
 | **resume agent**                                              | its agent's tab is gone                                                                                                                         | reopens the agent in the session it had                         |
 | **rebase**                                                    | an open PR conflicts or is behind                                                                                                               | sends a rebase to an agent                                      |
@@ -290,7 +290,7 @@ Right-click a card for its menu. Arrow keys and `enter` work inside it. An item 
 | refetch                                       | always                                                        | brings this one task up to date from every provider                                                               |
 | focus agent                                   | its agent is alive                                            | goes to the agent that needs you                                                                                  |
 | resume agent                                  | its agent is gone                                             | reopens the agent in the session it had                                                                           |
-| work it, fix CI, address feedback, look at it | the card is in **to start**, **your move** or **with others** | starts the job the label names, or sends it to the live agent                                                     |
+| work it, fix CI, address feedback, look at PR | the card is in **to start**, **your move** or **with others** | starts the job the label names, or sends it to the live agent                                                     |
 | launch agent…, message agent…                 | agents can be opened                                          | asks what to say, then starts an agent on it or tells the task's agent                                            |
 | replace agent…                                | the task has an agent                                         | asks what to say, then starts a new agent and leaves the old one running                                          |
 | add agent…                                    | the task has a live agent                                     | asks which agent to start, what it is for and what to say, then starts it in a tab of its own beside the live one |
@@ -456,10 +456,10 @@ Six things appear in the header only when they apply.
 
 - **● N blocked** pulses when an agent has stopped to ask. Click it to go to that agent.
 - **↻ relaunch** appears when the app has been rebuilt while it runs. Click it to restart the board in the newer build.
-- **rebase N** appears when N of your PRs need a rebase. It copies a `/rebase-conflicting-prs` line for them to the clipboard.
+- **rebase N** appears when N of your PRs need a rebase. It copies a request that names them, for you to paste to an agent.
 - **ask for review N** appears when N of your PRs are in review. It opens the Slack draft, as `s` does.
 - **⚠ no Linear** shows when sweeps run without a Linear token.
-- **🔕 notifications are off** shows when notifications are on in the board and macOS refuses to show them. Click it to open the board's row in System Settings > Notifications. Relaunch the board after you allow them.
+- **notifications are off** shows when notifications are on in the board and macOS refuses to show them. Click it to open the board's row in System Settings > Notifications. Relaunch the board after you allow them.
 
 ## The footer
 
@@ -544,18 +544,18 @@ skbd board --all     # include done tasks
 skbd board --json    # the lanes as JSON
 ```
 
-The headings differ from the app's column names.
+The headings are the app's column names in capitals, with two more for the lanes that are not columns.
 
-| Heading               | Lane        |
-| --------------------- | ----------- |
-| READY TO MERGE        | `ready`     |
-| WAITING ON YOU        | `mine`      |
-| IN FLIGHT             | `active`    |
-| WAITING ON A REVIEWER | `review`    |
-| WITH THE COMMUNITY    | `community` |
-| READY TO START        | `todo`      |
-| DONE                  | `done`      |
-| UNREADABLE RECORDS    | `broken`    |
+| Heading            | Lane        |
+| ------------------ | ----------- |
+| READY TO MERGE     | `ready`     |
+| YOUR MOVE          | `mine`      |
+| IN MOTION          | `active`    |
+| IN REVIEW          | `review`    |
+| WITH OTHERS        | `community` |
+| TO START           | `todo`      |
+| DONE               | `done`      |
+| UNREADABLE RECORDS | `broken`    |
 
 Each task prints its id, status, title, refs and every reason it is in its lane.
 

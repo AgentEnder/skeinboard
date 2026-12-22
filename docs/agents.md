@@ -14,7 +14,7 @@ Select a card and press `w`, or press the card's job button. The button's label 
 | **work it**          | no open PR, and only Linear tickets                     | the agent reads the ticket, works out which repo it belongs in, cuts a worktree and opens a draft PR |
 | **fix CI**           | an open PR with failing CI                              | the agent finds out why the check is red, starting with whether the base branch fails the same way   |
 | **address feedback** | an open PR with changes requested that are not answered | the agent answers the review feedback                                                                |
-| **look at it**       | any other open PR                                       | the agent works out what the PR needs next to land and reports before changing anything              |
+| **look at PR**       | any other open PR                                       | the agent works out what the PR needs next to land and reports before changing anything              |
 
 The rows are checked in that order. Failing CI on a fork branch that takes no push from you is skipped, because the fix is its author's.
 
@@ -400,7 +400,7 @@ An agent that needs a decision from you asks with `skbd ask-user`, and waits for
 skbd ask-user "Which base should this go on?" --option "master: the default" --option "release: ships sooner"
 ```
 
-The board plays its alert, sends a notification and shows **? 1 question** in the header. The task moves to **your move** with the reason `its agent asks`. Press the header button, or open the task's details, to see the form. It sits under the agent's terminal, and under the details on the other tab.
+The board plays its alert, sends a notification and shows **? 1 question** in the header. The task moves to **your move** with the reason `agent asks`. Press the header button, or open the task's details, to see the form. It sits under the agent's terminal, and under the details on the other tab.
 
 | To                      | Do this                                                                                      |
 | ----------------------- | -------------------------------------------------------------------------------------------- |

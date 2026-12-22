@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "slate",
   "name": "Slate",
-  "blurb": "plain shapes and nothing to read into",
+  "blurb": "plain shapes on dark grey",
   "tokens": {
     "--bg": "#0f1317",
     "--bg-wash": "radial-gradient(1100px 650px at 50% -10%, #1c2630 0%, transparent 62%)",
@@ -12,7 +12,7 @@
     "--line": "#2e3a46",
     "--ink": "#e6ebf0",
     "--ink-dim": "#9daab6",
-    "--ink-faint": "#66727e",
+    "--ink-faint": "#7f8c99",
     "--accent": "#5cc8d6",
     "--accent-lt": "#a8e6ee",
     "--accent-dk": "#1f7480",

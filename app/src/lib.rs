@@ -56,7 +56,7 @@ use gpui::{
     surface,
 };
 use skbd_ops::agents::{self, Spawn};
-use skbd_ops::{edit, github};
+use skbd_ops::{edit, github, view};
 
 use card::MONO;
 use menubar::Command;
@@ -2071,43 +2071,7 @@ impl BoardView {
                     .gap(px(9.))
                     .h_full()
                     .children(self.icon("logo", 18.))
-                    .child(card::lettering("skein", 15., p)),
-            )
-            // The per-column counts repeat the column headers, so they are the
-            // first thing to go when the window is narrow.
-            .child(
-                div()
-                    .flex()
-                    .gap(px(5.))
-                    .ml(px(6.))
-                    .when(f32::from(viewport.width) < 1380., |counts| counts.invisible().w(px(0.)).overflow_hidden())
-                    .children(state::columns(&self.board).into_iter().map(|lane| {
-                        kit::button(SharedString::from(format!("count-{lane}")))
-                            .on_hover(self.column_sound(lane))
-                            .tooltip(overlay::tip(self.heading(lane)))
-                            .flex()
-                            .items_center()
-                            .gap(px(5.))
-                            .px(px(7.))
-                            .py(px(4.))
-                            .rounded(px(7.))
-                            .border_1()
-                            .border_color(if self.lane == lane { p.ink_faint } else { p.line })
-                            .bg(alpha(BLACK, 0.3))
-                            .cursor_pointer()
-                            .children(self.icon(lane, 15.))
-                            .child(
-                                div()
-                                    .font_family(MONO)
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(self.count_label(lane)),
-                            )
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.go_lane(lane);
-                                cx.notify();
-                            }))
-                    })),
+                    .child(card::lettering("skeinboard", 15., p)),
             )
             .child(grip().flex_1().h_full())
             .child(self.inbox_button(cx))
@@ -2200,12 +2164,11 @@ impl BoardView {
         cx.notify();
     }
 
-    /// Shown once the app's own file has been rebuilt under it.
     /// Shown when notifications are on in the board and macOS refuses to show them.
     fn notices_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let p = self.palette;
         (self.notices && notice::refused()).then(|| {
-            self.button("notices-off", "\u{1f515} notifications are off")
+            self.button("notices-off", "notifications are off")
                 .debug_selector(|| "notices-off".to_string())
                 .text_color(p.mine)
                 .tooltip(overlay::tip("macOS is blocking them; open its Notifications settings"))
@@ -2219,6 +2182,7 @@ impl BoardView {
         })
     }
 
+    /// Shown once the app's own file has been rebuilt under it.
     fn relaunch_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let p = self.palette;
         self.newer_build.then(|| {
@@ -2298,10 +2262,10 @@ impl BoardView {
         if stale.is_empty() {
             return None;
         }
-        let command = format!("/rebase-conflicting-prs {}", stale.join(" "));
+        let command = view::rebase_request(&stale);
         Some(
             self.button("rebase-all", format!("rebase {}", stale.len()))
-                .tooltip(overlay::tip(format!("copy  {command}")))
+                .tooltip(overlay::tip("copy a request to rebase them, for an agent"))
                 .text_color(p.mine)
                 .border_color(mix(p.mine, BLACK, 0.3))
                 .bg(linear_gradient(
@@ -2311,7 +2275,7 @@ impl BoardView {
                 ))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
-                    view.say("copied the rebase command", cx);
+                    view.say("copied the rebase request", cx);
                 }))
                 .into_any_element(),
         )
@@ -2773,12 +2737,13 @@ impl BoardView {
                             .px(px(9.))
                             .py(px(4.))
                             .rounded(px(6.))
-                            .bg(color)
+                            // An empty column has nothing to point at, so its count is plain.
+                            .bg(if count == 0 { alpha(color, 0.14) } else { color.into() })
                             .font_family(MONO)
                             .text_size(px(11.))
                             .font_weight(FontWeight::BOLD)
                             .text_center()
-                            .text_color(p.bg)
+                            .text_color(if count == 0 { p.ink_dim } else { p.bg })
                             .child(self.count_label(lane)),
                     ),
             )

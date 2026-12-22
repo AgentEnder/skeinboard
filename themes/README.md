@@ -31,7 +31,7 @@ Install refuses a pack that does not validate and lists every problem at once.
 | --- | --- | --- |
 | `schema` | yes | `1` |
 | `id` | yes | lowercase, digits, dashes; must match the directory name |
-| `name`, `blurb` | name | shown in the header and the help overlay |
+| `name`, `blurb` | name | shown in the theme picker, and the name in the footer |
 | `tokens` | no | CSS custom properties, e.g. `--bg`, `--accent`, `--todo`, `--radius` |
 | `icons` | yes | one image each for `todo active mine review community done scan logo` |
 | `motion` | no | per lane: `spin`, `pulse` or `bob` |

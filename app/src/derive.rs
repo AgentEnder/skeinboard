@@ -225,6 +225,17 @@ pub fn excerpt(body: &str, max: usize) -> (Vec<String>, usize) {
     (shown, lines.len().saturating_sub(max))
 }
 
+/// The first line of a message that says something, as plain text for a list row.
+pub fn plain_line(text: &str) -> String {
+    static LINK: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"!?\[([^\]]*)\]\([^)]*\)").unwrap());
+    let (lines, _) = excerpt(text, 1);
+    let line = lines.first().map(|line| line.trim_start()).unwrap_or_default();
+    let line = line.trim_start_matches(['#', '>']).trim_start();
+    let line = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).unwrap_or(line);
+    LINK.replace_all(line, "$1").replace("**", "").replace('`', "")
+}
+
 /// A label without its `scope:` or `type:` prefix.
 pub fn bare_label(label: &str) -> &str {
     for prefix in ["scope:", "type:"] {
@@ -253,6 +264,15 @@ mod tests {
         let said = local("2026-12-21T19:00:00.000Z");
         assert!(said.contains("2026, ") && (said.ends_with("AM") || said.ends_with("PM")), "{said}");
         assert_eq!(local("yesterday"), "");
+    }
+
+    #[test]
+    fn a_list_row_shows_a_message_without_its_markdown() {
+        assert_eq!(plain_line("**Halfway.** See `main.rs` and:\n\n- one"), "Halfway. See main.rs and:");
+        assert_eq!(plain_line("\n## Done\nrest"), "Done");
+        assert_eq!(plain_line("- see [the PR](https://x.dev/1), #4"), "see the PR, #4");
+        assert_eq!(plain_line("snake_case * 2"), "snake_case * 2");
+        assert_eq!(plain_line(""), "");
     }
 
     #[test]

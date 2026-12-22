@@ -192,7 +192,7 @@ impl Default for Palette {
             line: c("#2b3759"),
             ink: c("#e9edf7"),
             ink_dim: c("#9aa6bf"),
-            ink_faint: c("#64708c"),
+            ink_faint: c("#7f8ba7"),
             accent: c("#ffcf3f"),
             accent_lt: c("#ffe9a0"),
             accent_dk: c("#9a6f10"),

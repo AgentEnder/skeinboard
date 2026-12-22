@@ -1253,7 +1253,10 @@ impl BoardView {
                 (Some(path), _) => {
                     div().text_color(p.ink_dim).child(SharedString::from(format!("{}  (from reposDir)", short(path))))
                 }
-                (None, _) => div().text_color(p.ink_faint).child("not chosen"),
+                (None, _) => div().text_color(p.ink_faint).child(match repo.found.first() {
+                    Some(found) => SharedString::from(format!("{}  (found)", short(found))),
+                    None => "not chosen".into(),
+                }),
             };
             let choose = {
                 let slug = slug.clone();
@@ -1313,17 +1316,22 @@ impl BoardView {
                     .child(div().flex_none().w(px(170.)).text_color(p.ink_faint).child("  base"))
                     .child(base)
             };
-            let others = repo.found.iter().enumerate().map(|(at, other)| {
-                let (slug, dir) = (slug.clone(), other.clone());
+            let using = |at: usize, dir: &str| {
+                let (slug, dir) = (slug.clone(), dir.to_string());
+                small(self, format!("checkout-use-{slug}-{at}"), "use").on_click(cx.listener(move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.write_checkout(&slug, Some(&dir), cx);
+                }))
+            };
+            // With none chosen, the first one found stands in the repo's own row.
+            let offered = repo.found.first().filter(|_| repo.path.is_none());
+            let accept = offered.map(|dir| using(0, dir));
+            let others = repo.found.iter().enumerate().skip(offered.iter().count()).map(|(at, other)| {
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().flex_none().w(px(170.)).text_color(p.ink_faint).child(if repo.path.is_some() {
-                        "  also at"
-                    } else {
-                        "  found at"
-                    }))
+                    .child(div().flex_none().w(px(170.)).text_color(p.ink_faint).child("  also at"))
                     .child(
                         div()
                             .flex_1()
@@ -1333,12 +1341,7 @@ impl BoardView {
                             .text_color(p.ink_dim)
                             .child(SharedString::from(short(other))),
                     )
-                    .child(small(self, format!("checkout-use-{}-{at}", repo.slug), "use").on_click(cx.listener(
-                        move |view, _, _, cx| {
-                            cx.stop_propagation();
-                            view.write_checkout(&slug, Some(&dir), cx);
-                        },
-                    )))
+                    .child(using(at, other))
             });
             let name = format!("checkout-repo-{slug}");
             div()
@@ -1367,6 +1370,7 @@ impl BoardView {
                                 .child(SharedString::from(slug.clone())),
                         )
                         .child(place.flex_1().min_w(px(0.)).overflow_hidden().text_ellipsis())
+                        .children(accept)
                         .child(choose)
                         .children(forget),
                 )
@@ -1809,7 +1813,10 @@ impl BoardView {
                 .text_color(if row.from == "fallback" { p.ink_dim } else { p.accent_lt })
                 .overflow_hidden()
                 .line_clamp(2)
-                .child(SharedString::from(row.text())),
+                .child(SharedString::from(match &row.value {
+                    Some(serde_json::Value::Array(list)) if list.is_empty() => "none".to_string(),
+                    _ => row.text(),
+                })),
         };
         // Where the value comes from, when that is not the file.
         let source = match (row.from.as_str(), &row.env) {

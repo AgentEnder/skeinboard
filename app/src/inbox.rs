@@ -102,7 +102,7 @@ fn review_asked(t: &Task) -> Option<Entry> {
         Some(title) => format!("Review requested for {}: {title}", pr.label),
         None => format!("Review requested for {}", pr.label),
     };
-    let author = pr.author.clone().unwrap_or_else(|| "its author".to_string());
+    let author = pr.author.clone().unwrap_or_else(|| "the author".to_string());
     Some(Entry { at: None, from: From::Feedback { author, kind: "request".to_string(), url: pr.url.clone() }, text })
 }
 
@@ -126,7 +126,7 @@ impl Summary {
         entries.extend(feedback_of(t));
         let heard = entries.iter().filter(|e| e.from != From::You).filter_map(|e| e.at.clone()).max();
         let snippet = match entries.iter().rev().find(|e| e.at.is_some()).or(entries.last()) {
-            Some(entry) => format!("{}: {}", who(&entry.from), entry.text.lines().next().unwrap_or_default()),
+            Some(entry) => format!("{}: {}", who(&entry.from), derive::plain_line(&entry.text)),
             None => t.note.clone().or_else(|| t.reasons.first().cloned()).unwrap_or_default(),
         };
         Summary { last_at: thread::last_at(&entries).map(str::to_string), heard_at: heard, snippet }
@@ -479,7 +479,10 @@ impl BoardView {
         };
         // A task that waits on you says why. Any other shows its newest message.
         let waits = (mine && !row.asking && !row.showing).then(|| t.reasons.first().cloned()).flatten();
-        let snippet = waits.or_else(|| self.threads.get(&t.id).map(|s| s.snippet.clone())).unwrap_or_default();
+        let snippet = waits.or_else(|| self.threads.get(&t.id).map(|s| s.snippet.clone()));
+        // A task nobody has written on says which column it is in.
+        let snippet =
+            snippet.filter(|text| !text.is_empty()).unwrap_or_else(|| crate::model::heading(&t.lane).to_string());
         let name = t.id.clone();
         // The kit's list row. It lights under the pointer and fills when it is the open thread.
         gpui::component::list::ListItem::new(SharedString::from(format!("thread-{}", t.id)))

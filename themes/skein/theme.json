@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "skein",
   "name": "Skein",
-  "blurb": "wool, thread and a needle that is yours to pick up",
+  "blurb": "wool, thread and a needle",
   "tokens": {
     "--bg": "#16131b",
     "--bg-wash": "radial-gradient(1100px 650px at 50% -10%, #2c2233 0%, transparent 62%)",
@@ -12,7 +12,7 @@
     "--line": "#3b3348",
     "--ink": "#f1ebe4",
     "--ink-dim": "#b3a8b0",
-    "--ink-faint": "#7b7180",
+    "--ink-faint": "#94899a",
     "--accent": "#e8a35a",
     "--accent-lt": "#f6cf9d",
     "--accent-dk": "#8a5a22",

@@ -1,0 +1,380 @@
+{
+  "todo": [
+    {
+      "lane": "todo",
+      "id": "s1",
+      "title": "Export drops the last row of a page",
+      "minutesAgo": 190,
+      "job": "issue",
+      "priority": {
+        "rank": 2,
+        "name": "High"
+      },
+      "labels": [
+        "area: export",
+        "type: bug"
+      ],
+      "issues": [
+        {
+          "kind": "issue",
+          "provider": "github",
+          "label": "acme/api#412",
+          "url": "https://github.com/acme/api/issues/412",
+          "title": "Export drops the last row of a page",
+          "state": "open"
+        }
+      ]
+    },
+    {
+      "lane": "todo",
+      "id": "s2",
+      "title": "Let an admin rename a workspace",
+      "minutesAgo": 1500,
+      "job": "ticket",
+      "projects": [
+        "Admin"
+      ],
+      "issues": [
+        {
+          "kind": "ticket",
+          "provider": "linear",
+          "label": "ENG-91",
+          "url": "https://linear.app/acme/issue/ENG-91",
+          "title": "Let an admin rename a workspace",
+          "state": "Todo"
+        }
+      ]
+    },
+    {
+      "lane": "todo",
+      "id": "s3",
+      "title": "Document the retry headers",
+      "minutesAgo": 4300,
+      "job": "issue",
+      "labels": [
+        "type: docs"
+      ],
+      "issues": [
+        {
+          "kind": "issue",
+          "provider": "github",
+          "label": "acme/api#388",
+          "url": "https://github.com/acme/api/issues/388",
+          "title": "Document the retry headers",
+          "state": "open"
+        }
+      ]
+    }
+  ],
+  "community": [
+    {
+      "lane": "community",
+      "id": "s4",
+      "title": "Support IPv6 in the allow list",
+      "minutesAgo": 2900,
+      "issues": [
+        {
+          "kind": "issue",
+          "provider": "github",
+          "label": "acme/api#351",
+          "url": "https://github.com/acme/api/issues/351",
+          "title": "Allow list rejects IPv6 ranges",
+          "state": "open"
+        }
+      ],
+      "prs": [
+        {
+          "kind": "pr",
+          "provider": "github",
+          "label": "acme/api#431",
+          "url": "https://github.com/acme/api/pull/431",
+          "title": "feat: accept IPv6 ranges",
+          "state": "open",
+          "theirs": true,
+          "author": "mira-k",
+          "ci": "passing",
+          "reviewDecision": "CHANGES_REQUESTED"
+        }
+      ]
+    }
+  ],
+  "active": [
+    {
+      "lane": "active",
+      "id": "s5",
+      "title": "Webhooks that time out are never retried",
+      "minutesAgo": 4,
+      "priority": {
+        "rank": 1,
+        "name": "Urgent"
+      },
+      "labels": [
+        "area: webhooks",
+        "type: bug"
+      ],
+      "issues": [
+        {
+          "kind": "issue",
+          "provider": "github",
+          "label": "acme/api#398",
+          "url": "https://github.com/acme/api/issues/398",
+          "title": "Webhooks that time out are never retried",
+          "state": "open"
+        },
+        {
+          "kind": "ticket",
+          "provider": "linear",
+          "label": "ENG-77",
+          "url": "https://linear.app/acme/issue/ENG-77",
+          "title": "Retry webhooks after a timeout",
+          "state": "In Progress"
+        }
+      ],
+      "agents": [
+        {
+          "status": "working",
+          "mux": {
+            "action": "work",
+            "kind": "claude",
+            "driver": "builtin",
+            "term": "twork"
+          }
+        }
+      ],
+      "loop": {
+        "round": 1,
+        "max": 5,
+        "last": "work"
+      }
+    },
+    {
+      "lane": "active",
+      "id": "s6",
+      "title": "Rate limits reset at midnight UTC",
+      "minutesAgo": 12,
+      "issues": [
+        {
+          "kind": "issue",
+          "provider": "github",
+          "label": "acme/api#377",
+          "url": "https://github.com/acme/api/issues/377",
+          "title": "Rate limits reset at midnight UTC",
+          "state": "open"
+        }
+      ],
+      "prs": [
+        {
+          "kind": "pr",
+          "provider": "github",
+          "label": "acme/api#428",
+          "url": "https://github.com/acme/api/pull/428",
+          "title": "fix: reset rate limits on a rolling window",
+          "state": "open",
+          "ci": "passing"
+        }
+      ],
+      "agents": [
+        {
+          "status": "working",
+          "mux": {
+            "action": "review",
+            "kind": "codex",
+            "driver": "builtin",
+            "term": "treview"
+          }
+        }
+      ],
+      "loop": {
+        "round": 2,
+        "max": 5,
+        "last": "review"
+      }
+    }
+  ],
+  "mine": [
+    {
+      "lane": "mine",
+      "id": "s7",
+      "title": "Config reload loses the cached token",
+      "minutesAgo": 31,
+      "job": "review",
+      "priority": {
+        "rank": 2,
+        "name": "High"
+      },
+      "labels": [
+        "area: auth"
+      ],
+      "reasons": [
+        "changes requested on acme/api#420"
+      ],
+      "issues": [
+        {
+          "kind": "issue",
+          "provider": "github",
+          "label": "acme/api#365",
+          "url": "https://github.com/acme/api/issues/365",
+          "title": "Config reload loses the cached token",
+          "state": "open"
+        }
+      ],
+      "prs": [
+        {
+          "kind": "pr",
+          "provider": "github",
+          "label": "acme/api#420",
+          "url": "https://github.com/acme/api/pull/420",
+          "title": "fix: keep the token when the config reloads",
+          "state": "open",
+          "ci": "passing",
+          "reviewDecision": "CHANGES_REQUESTED"
+        }
+      ],
+      "agents": [
+        {
+          "status": "idle",
+          "mux": {
+            "action": "work",
+            "kind": "claude",
+            "driver": "builtin",
+            "term": "twork"
+          }
+        }
+      ]
+    },
+    {
+      "lane": "mine",
+      "id": "s8",
+      "title": "Trim the startup path",
+      "minutesAgo": 55,
+      "job": "ci",
+      "reasons": [
+        "CI failed on acme/api#418"
+      ],
+      "prs": [
+        {
+          "kind": "pr",
+          "provider": "github",
+          "label": "acme/api#418",
+          "url": "https://github.com/acme/api/pull/418",
+          "title": "perf: load plugins on first use",
+          "state": "open",
+          "ci": "failing"
+        }
+      ]
+    },
+    {
+      "lane": "mine",
+      "id": "s9",
+      "title": "Split the settings page",
+      "minutesAgo": 240,
+      "job": "rebase",
+      "reasons": [
+        "acme/web#96 conflicts with its base"
+      ],
+      "issues": [
+        {
+          "kind": "ticket",
+          "provider": "linear",
+          "label": "ENG-70",
+          "url": "https://linear.app/acme/issue/ENG-70",
+          "title": "Split the settings page by section",
+          "state": "In Progress"
+        }
+      ],
+      "prs": [
+        {
+          "kind": "pr",
+          "provider": "github",
+          "label": "acme/web#96",
+          "url": "https://github.com/acme/web/pull/96",
+          "title": "refactor: one route per settings section",
+          "state": "open",
+          "ci": "passing",
+          "mergeable": "CONFLICTING"
+        }
+      ]
+    }
+  ],
+  "review": [
+    {
+      "lane": "review",
+      "id": "s10",
+      "title": "Typed config loader",
+      "minutesAgo": 2900,
+      "projects": [
+        "Platform"
+      ],
+      "issues": [
+        {
+          "kind": "ticket",
+          "provider": "linear",
+          "label": "ENG-64",
+          "url": "https://linear.app/acme/issue/ENG-64",
+          "title": "Typed config loader",
+          "state": "In Progress"
+        }
+      ],
+      "prs": [
+        {
+          "kind": "pr",
+          "provider": "github",
+          "label": "acme/api#409",
+          "url": "https://github.com/acme/api/pull/409",
+          "title": "feat: a typed config loader",
+          "state": "open",
+          "ci": "passing"
+        }
+      ]
+    },
+    {
+      "lane": "review",
+      "id": "s11",
+      "title": "Dark mode for the status page",
+      "minutesAgo": 420,
+      "issues": [
+        {
+          "kind": "issue",
+          "provider": "github",
+          "label": "acme/web#88",
+          "url": "https://github.com/acme/web/issues/88",
+          "title": "Status page is bright at 3am",
+          "state": "open"
+        }
+      ],
+      "prs": [
+        {
+          "kind": "pr",
+          "provider": "github",
+          "label": "acme/web#94",
+          "url": "https://github.com/acme/web/pull/94",
+          "title": "feat: follow the system theme",
+          "state": "open",
+          "ci": "pending"
+        }
+      ]
+    }
+  ],
+  "ready": [
+    {
+      "lane": "ready",
+      "id": "s12",
+      "title": "Drop the legacy flag",
+      "minutesAgo": 95,
+      "prs": [
+        {
+          "kind": "pr",
+          "provider": "github",
+          "label": "acme/api#401",
+          "url": "https://github.com/acme/api/pull/401",
+          "title": "chore: remove the legacy flag",
+          "state": "open",
+          "ci": "passing",
+          "reviewDecision": "APPROVED",
+          "mergeable": "MERGEABLE",
+          "mergeStateStatus": "CLEAN"
+        }
+      ]
+    }
+  ]
+}

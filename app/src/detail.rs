@@ -576,7 +576,7 @@ impl BoardView {
                 view.marking = !view.marking;
                 cx.notify();
             }));
-        facts.push(fact("status", status, marks, &p));
+        facts.push(fact("status", div().flex().child(status), marks, &p));
 
         // What can be asked of the task's agents. Each one has a tab, and so does adding one.
         let agent_acts: Vec<AnyElement> = [
@@ -592,7 +592,10 @@ impl BoardView {
         .flatten()
         .collect();
         if !agent_acts.is_empty() {
-            facts.push(fact("agents", if tabs.is_empty() { "none" } else { "" }, agent_acts, &p));
+            let mut names: Vec<&str> = t.agents.iter().filter_map(|agent| agent.kind.as_deref()).collect();
+            names.dedup();
+            let names = if names.is_empty() { "none".to_string() } else { names.join(", ") };
+            facts.push(fact("agents", names, agent_acts, &p));
         }
 
         if let Some(item) = find(|a| matches!(a, Action::Hold(_))) {
@@ -811,7 +814,7 @@ impl BoardView {
         }
         let strip = (!tabs.is_empty()).then(|| {
             let details = term::tab_button("detail-tab-details", "details")
-                .bg(if on_details { p.card_hi } else { p.card })
+                .bg(term::tab_fill(on_details, &p))
                 .text_color(if on_details { p.ink } else { p.ink_dim })
                 .on_click(cx.listener(|view, _, _, cx| view.show_tab(None, cx)));
             let terminals = tabs.iter().enumerate().map(|(n, tab)| {
@@ -831,7 +834,8 @@ impl BoardView {
                     .items_center()
                     .justify_center()
                     .rounded(px(4.))
-                    .bg(if shown { p.card_hi } else { p.card })
+                    // Opaque, because it covers the dot under it.
+                    .bg(p.card)
                     .text_color(p.ink_dim)
                     .opacity(0.)
                     .group_hover(term::TAB, |more| more.opacity(1.))
@@ -993,7 +997,7 @@ impl BoardView {
             .children(rebase)
             .children(review)
             .child(div().flex_1())
-            .child(self.button("detail-close", "close").on_click(cx.listener(|view, _, _, cx| {
+            .child(self.button("detail-close", "close  esc").on_click(cx.listener(|view, _, _, cx| {
                 view.close_detail();
                 cx.notify();
             })))

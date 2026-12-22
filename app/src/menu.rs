@@ -94,7 +94,7 @@ pub fn job_label(job: &str) -> &'static str {
     match job {
         "ci" => "fix CI",
         "review" => "address feedback",
-        "pr" => "look at it",
+        "pr" => "look at PR",
         _ => "work it",
     }
 }
@@ -106,7 +106,7 @@ pub fn same_job(t: &Task, one: &str, other: &str) -> bool {
 }
 
 /// Whether the task's job is offered as a button and in the menu. A PR with
-/// nothing named to do is only "look at it", which an agent already on the
+/// nothing named to do is only "look at PR", which an agent already on the
 /// task makes pointless: focus it or tell it something.
 pub fn offers_job(t: &Task) -> bool {
     !(t.job == "pr" && (t.herdr().is_some() || t.resumable()))
@@ -325,8 +325,8 @@ mod tests {
     fn a_pr_with_an_agent_on_it_is_not_offered_a_plain_look() {
         let on = |job: &str, agents| Task { job: job.into(), lane: "mine".into(), agents, ..Task::default() };
         let agent = || vec![crate::model::Herdr { status: Some("idle".into()), ..Default::default() }];
-        assert!(labels(&on("pr", Vec::new()), true).contains(&"look at it".to_string()));
-        assert!(!labels(&on("pr", agent()), true).contains(&"look at it".to_string()));
+        assert!(labels(&on("pr", Vec::new()), true).contains(&"look at PR".to_string()));
+        assert!(!labels(&on("pr", agent()), true).contains(&"look at PR".to_string()));
         // A job that names what to do is still offered to the agent that is there.
         assert!(labels(&on("ci", agent()), true).contains(&"fix CI".to_string()));
     }

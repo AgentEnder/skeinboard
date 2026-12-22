@@ -84,7 +84,7 @@ impl BoardView {
             heading_base_font_size: heading,
             highlight_theme: cx.theme().highlight_theme.clone(),
             code_block: code,
-            table_head: gpui::StyleRefinement::default().bg(gpui::Rgba { a: 0.22, ..BLACK }),
+            table_head: gpui::StyleRefinement::default().bg(gpui::Rgba { a: 0.22, ..BLACK }).text_color(p.ink_dim),
             inline_code: HighlightStyle {
                 color: Some(p.accent_lt.into()),
                 background_color: Some(mix(p.accent, CLEAR, 0.12).into()),
