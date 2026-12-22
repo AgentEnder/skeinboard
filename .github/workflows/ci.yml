@@ -70,15 +70,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The terminal tests start a login shell, and the runner has no zsh. The rest is what the board links.
-      - if: runner.os == 'Linux'
-        run: >-
-          sudo apt-get update && sudo apt-get install -y zsh clang cmake pkg-config libasound2-dev libfontconfig-dev
-          libwayland-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - name: Setup mise
+        uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4.0.1
 
-      - run: >-
-          rustup update stable && rustup default stable && rustup component add clippy
-          && rustup target add wasm32-unknown-unknown
+      # The terminal tests start a login shell, and the runner has no zsh.
+      - if: runner.os == 'Linux'
+        run: mise run linux-deps && sudo apt-get install -y zsh
 
       - name: Cache cargo registry and build artifacts
         uses: Swatinem/rust-cache@v2

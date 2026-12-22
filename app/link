@@ -1,0 +1,23 @@
+#!/bin/sh
+# Put the built skbd on the PATH and, on Linux, the board in the desktop's menu.
+set -eu
+cd "$(dirname "$0")"
+
+built="$PWD/target/Skeinboard"
+skbd="$built/skbd"
+if [ "$(uname)" = Darwin ]; then
+  skbd="$built.app/Contents/MacOS/skbd"
+else
+  menu="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+  mkdir -p "$menu"
+  cp "$built/dev.skeinboard.app.desktop" "$menu/"
+fi
+
+bin="$HOME/.local/bin"
+mkdir -p "$bin"
+ln -sfn "$skbd" "$bin/skbd"
+echo "linked $bin/skbd"
+case ":$PATH:" in
+  *":$bin:"*) ;;
+  *) echo "add $bin to your PATH to run skbd from anywhere" ;;
+esac

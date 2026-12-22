@@ -1,6 +1,6 @@
-# Dev tool versions, shared by contributors and CI.
+# The tools and tasks contributors and CI share. A task installs the tools it is missing.
 #
-#   mise install     # once, and after any change here
+#   mise run setup   # build the board and put skbd on your PATH
 #
 [tools]
 # The app builds on GPUI Kit, which needs Rust 1.100. The plugins build to wasm.
@@ -11,3 +11,22 @@ node = "26"
 
 # Prose linter. See .vale.ini and .vale/styles/Skeinboard/.
 vale = "3.13.1"
+
+[tasks.build]
+description = "Build the board and skbd into app/target"
+run = "app/bundle"
+run_windows = "powershell -ExecutionPolicy Bypass -File app/bundle.ps1"
+
+[tasks.setup]
+description = "Build the board, and link skbd into ~/.local/bin"
+depends = ["build"]
+run = "app/link"
+run_windows = "echo Add app/target/Skeinboard to your PATH to run skbd from anywhere."
+
+[tasks.linux-deps]
+description = "Install the libraries the board is built against, on Debian and Ubuntu"
+run = """
+sudo apt-get update
+sudo apt-get install -y build-essential clang cmake pkg-config libasound2-dev libfontconfig-dev \\
+  libwayland-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev
+"""

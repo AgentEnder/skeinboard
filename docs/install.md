@@ -26,44 +26,34 @@ The formula follows the `main` branch, so `brew upgrade` does not see new commit
 
 ## On Linux
 
-Install the libraries the board is built against. These are their names on Debian and Ubuntu.
-
-```bash
-sudo apt install build-essential clang cmake pkg-config libasound2-dev libfontconfig-dev \
-  libwayland-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev
-```
-
-With [Rust](https://rustup.rs) 1.100 or later, build the board from a clone.
+With [mise](https://mise.jdx.dev) installed, build the board from a clone.
 
 ```bash
 git clone https://github.com/AgentEnder/skeinboard.git
 cd skeinboard
-rustup target add wasm32-unknown-unknown
-app/bundle
+mise trust
+mise run linux-deps
+mise run setup
 ```
 
-This writes `app/target/Skeinboard`, a folder that holds the board, `skbd` and the built-in themes. Put `skbd` on your `PATH`, and the board in your desktop's menu.
+`linux-deps` installs the libraries the board is built against, on Debian and Ubuntu. On another distribution, install the ones `mise.toml` lists under the names it gives them.
 
-```bash
-mkdir -p ~/.local/bin ~/.local/share/applications
-ln -sfn "$PWD/app/target/Skeinboard/skbd" ~/.local/bin/skbd
-cp app/target/Skeinboard/dev.skeinboard.app.desktop ~/.local/share/applications/
-```
+`setup` fetches Rust and builds `app/target/Skeinboard`, a folder that holds the board, `skbd` and the built-in themes. It links `skbd` into `~/.local/bin`, which must be on your `PATH`, and adds the board to your desktop's menu.
 
 The board runs under Wayland and X11, and draws with Vulkan. If the window does not open, check that `vulkaninfo` finds a driver.
 
 ## On Windows
 
-You need [Rust](https://rustup.rs) 1.100 or later, CMake, and the Visual Studio Build Tools with the C++ workload. Build the board from a clone, in PowerShell.
+You need [mise](https://mise.jdx.dev), CMake, and the Visual Studio Build Tools with the C++ workload. Build the board from a clone, in PowerShell.
 
 ```powershell
 git clone https://github.com/AgentEnder/skeinboard.git
 cd skeinboard
-rustup target add wasm32-unknown-unknown
-powershell -ExecutionPolicy Bypass -File app\bundle.ps1
+mise trust
+mise run build
 ```
 
-This writes `app\target\Skeinboard`, a folder that holds `skeinboard.exe`, `skbd.exe` and the built-in themes. Move the folder where you keep programs, and add it to your `PATH`. Pin `skeinboard.exe` to the taskbar to open the board from there.
+This fetches Rust and writes `app\target\Skeinboard`, a folder that holds `skeinboard.exe`, `skbd.exe` and the built-in themes. Move the folder where you keep programs, and add it to your `PATH`. Pin `skeinboard.exe` to the taskbar to open the board from there.
 
 [Terminals](./terminals.md#on-windows) lists what differs on Windows.
 
@@ -93,35 +83,18 @@ If your team plans in Linear, [connect it](./linear.md) as well. Otherwise go on
 
 ## From a checkout
 
-Use a checkout to work on Skeinboard itself. On Linux and Windows the steps above already gave you one. On a Mac it needs Xcode, and Rust 1.100 or later with the target the built-in plugins compile to, which `rustup target add wasm32-unknown-unknown` adds.
-
-`mise install` in the repo brings the right Rust. Node and pnpm run only the docs site and the Nx task runner, and you can leave them out if you do not touch those.
-
-### Clone
+Use a checkout to work on Skeinboard itself. On Linux and Windows the steps above already gave you one. On a Mac you need Xcode and [mise](https://mise.jdx.dev).
 
 ```bash
-git clone https://github.com/AgentEnder/skeinboard.git ~/repos/skeinboard
-cd ~/repos/skeinboard
+git clone https://github.com/AgentEnder/skeinboard.git
+cd skeinboard
+mise trust
+mise run setup
 ```
 
-### Build the app
+This writes `app/target/Skeinboard.app`, which holds the board, `skbd` and the built-in themes, and links `skbd` into `~/.local/bin`. That folder must be on your `PATH`. `skbd --version` prints the version when the link works, and `skbd help` lists the commands.
 
-```bash
-app/bundle
-```
-
-On a Mac this writes `app/target/Skeinboard.app`, which holds the board, `skbd` and the built-in themes.
-
-Run the bundle script again after you pull changes. A board that is open during the rebuild shows **↻ relaunch** in its header, and a click restarts it in the new build.
-
-### Link the command
-
-```bash
-mkdir -p ~/.local/bin
-ln -sfn "$PWD/app/target/Skeinboard.app/Contents/MacOS/skbd" ~/.local/bin/skbd
-```
-
-`~/.local/bin` must be on your `PATH`. `skbd --version` prints the version when the link works, and `skbd help` lists the commands.
+Run `mise run build` after you pull changes. A board that is open during the rebuild shows **↻ relaunch** in its header, and a click restarts it in the new build.
 
 ### Link the skill
 
