@@ -35,6 +35,7 @@ mod pane;
 mod picker;
 #[cfg(feature = "pictures")]
 pub mod pictures;
+mod place;
 mod popup;
 mod prose;
 mod rename;
@@ -78,7 +79,7 @@ use theme::{BLACK, CLEAR, Pack, Palette, WHITE, alpha, mix};
 use throb::Face;
 
 /// What fills the window under the header.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Tab {
     Board,
     Inbox,
@@ -288,6 +289,8 @@ struct BoardView {
     detail: Option<String>,
     /// The terminal whose tab of the details is showing. `None` is the details' own tab.
     detail_tab: Option<String>,
+    /// The tab the details had before a relaunch, while its terminal is not known yet.
+    tab_to_come: Option<String>,
     /// The multiplexer picked for resuming an agent whose tab is gone. The chosen one until picked.
     resume_mux: Option<String>,
     /// The menu of one agent's tab: the tab, and where it was opened.
@@ -379,7 +382,11 @@ impl BoardView {
         let hub = cx.new(term::Hub::new);
         let surface = cx.new(|cx| term::Surface::new(&hub, Palette::default(), cx));
         let terminals = cx.new(|cx| term::Pane::new(hub.clone(), focus.clone(), Palette::default(), cx));
-        cx.observe(&hub, |_, _, cx| cx.notify()).detach();
+        cx.observe(&hub, |view, _, cx| {
+            view.take_tab(cx);
+            cx.notify();
+        })
+        .detach();
         cx.subscribe(&hub, |view, _, news, cx| {
             if let term::News::Focus(term) = news {
                 view.show_terminal(term, cx);
@@ -526,6 +533,7 @@ impl BoardView {
             closing: None,
             detail: None,
             detail_tab: None,
+            tab_to_come: None,
             resume_mux: None,
             agent_menu: None,
             refocus: false,
@@ -583,6 +591,11 @@ impl BoardView {
         #[cfg(not(any(test, feature = "pictures")))]
         view.watch(cx);
         view.hear_notices(cx);
+        cx.on_app_quit(|view, cx| {
+            view.keep_place(cx);
+            async {}
+        })
+        .detach();
         // Anything that changes the board may change a card.
         cx.observe_self(|view, cx| {
             for lane in view.lanes.values() {
@@ -648,7 +661,10 @@ impl BoardView {
             view.composing = Some(overlay::Composer::new(slack::picks(prs, &view.settings, derive::now())));
         }
         // `SKBD_DETAIL=<task id>` opens that task's details at launch.
-        view.detail = std::env::var("SKBD_DETAIL").ok();
+        match std::env::var("SKBD_DETAIL") {
+            Ok(id) => view.detail = Some(id),
+            Err(_) => view.take_place(cx),
+        }
         view.marking = show.contains("marking");
         view.filter_menu = show.contains("filters");
         // `SKBD_SHOW=pending` and `failed` put that task in those states, for looking at them.
@@ -2647,6 +2663,7 @@ impl BoardView {
         let failed = match PROGRAM.as_ref() {
             Some(exe) => {
                 cli::log("action", "relaunching into the newer build");
+                self.keep_place(cx);
                 let mut command = std::process::Command::new(exe);
                 command.args(std::env::args_os().skip(1));
 

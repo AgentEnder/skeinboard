@@ -320,7 +320,8 @@ impl ReviewPane {
             self.here.line = None;
         }
         if first {
-            if let Some(thread) = self.here.thread.clone() {
+            // A pane left somewhere else in the thread's file goes back there.
+            if let Some(thread) = self.here.thread.clone().filter(|_| self.here.line.is_none()) {
                 let line = self.stop_at(&thread);
                 self.here = Stop { path: line.path.or(self.here.path.take()), ..line };
             }

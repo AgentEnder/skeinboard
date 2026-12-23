@@ -96,6 +96,7 @@ impl BoardView {
         self.inbox_typing = false;
         self.detail = Some(id.to_string());
         self.detail_tab = None;
+        self.tab_to_come = None;
         self.refocus = true;
         self.marking = false;
         self.linking = None;
@@ -112,6 +113,7 @@ impl BoardView {
         self.linking = None;
         self.detail = None;
         self.detail_tab = None;
+        self.tab_to_come = None;
         self.refocus = true;
     }
 
@@ -142,7 +144,7 @@ impl BoardView {
     }
 
     /// Show one tab of the open details, and give it the keyboard.
-    fn show_tab(&mut self, tab: Option<String>, cx: &mut Context<Self>) {
+    pub(crate) fn show_tab(&mut self, tab: Option<String>, cx: &mut Context<Self>) {
         let term = tab.as_ref().and_then(|key| self.detail_tabs(cx).into_iter().find(|tab| tab.key == *key)?.term);
         if let Some(term) = &term {
             let session = self.hub.update(cx, |hub, _| hub.session(term));
@@ -150,6 +152,7 @@ impl BoardView {
             self.terminals.update(cx, |pane, cx| pane.hide(cx));
         }
         self.detail_tab = tab;
+        self.tab_to_come = None;
         self.drafting = false;
         self.refocus = true;
         cx.notify();

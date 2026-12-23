@@ -900,6 +900,25 @@ fn a_closed_pane_comes_back_with_its_place_and_its_words(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn a_pane_left_further_down_than_its_thread_comes_back_there(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let saved = serde_json::json!({ "here": { "path": "src/b.rs", "side": "new", "line": 9, "thread": "c1" } });
+    comments::change(&bench.ops.store.dir, TASK, |book| {
+        let id = book.next_id();
+        let place = comments::Place { path: "src/a.rs".into(), lines: Some((1, 1)), ..Default::default() };
+        book.comments.push(Comment { id, place, text: "here".into(), ..Comment::default() });
+        book.pane = saved;
+        Ok(())
+    })
+    .unwrap();
+    let (pane, cx) = bench.open(cx);
+    pane.read_with(cx, |pane, _| {
+        assert_eq!((pane.here.path.as_deref(), pane.here.line), (Some("src/b.rs"), Some(9)));
+        assert_eq!(pane.here.thread.as_deref(), Some("c1"));
+    });
+}
+
+#[gpui::test]
 fn long_lines_wrap_when_asked_and_the_pane_remembers(cx: &mut TestAppContext) {
     let bench = Bench::new(None);
     let long = format!("let three = \"{}\";", "word ".repeat(80));

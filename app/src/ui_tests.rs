@@ -1758,6 +1758,43 @@ fn a_column_stays_where_it_was_scrolled_when_its_cards_are_redrawn(cx: &mut Test
 }
 
 #[gpui::test]
+fn a_relaunch_comes_back_to_what_was_open(cx: &mut TestAppContext) {
+    let store = Fixture::new("place");
+    let (view, cx) = open(cx);
+    let again = |cx: &mut VisualTestContext| {
+        view.update(cx, |v, cx| v.keep_place(cx));
+        cx.update(|_, cx| cx.new(BoardView::new))
+    };
+
+    // The review in front is in front again, and closing it goes to the view it was opened from.
+    for id in ["t-o-r-1", "t-o-r-4"] {
+        view.update(cx, |v, cx| v.open_pane(id, None, cx));
+    }
+    cx.run_until_parked();
+    view.update(cx, |v, cx| v.turn_to(crate::Tab::Pane("t-o-r-1".into()), cx));
+    let back = again(cx);
+    back.read_with(cx, |v, _| assert_eq!(v.tab(), crate::Tab::Pane("t-o-r-1".into())));
+
+    // So are the details, over the card that was selected.
+    view.update(cx, |v, cx| {
+        v.turn_to(crate::Tab::Board, cx);
+        v.selected = Some("t-o-r-2".into());
+        v.open_detail("t-o-r-3", cx);
+    });
+    let back = again(cx);
+    back.read_with(cx, |v, _| {
+        assert!(v.tab() == crate::Tab::Board && v.detail.as_deref() == Some("t-o-r-3"));
+        assert_eq!(v.selected.as_deref(), Some("t-o-r-2"));
+    });
+
+    // A task that has gone leaves the board as it is.
+    view.update(cx, |v, cx| v.keep_place(cx));
+    store.run(|ops| edit::rm(ops, "t-o-r-3"));
+    let back = cx.update(|_, cx| cx.new(BoardView::new));
+    back.read_with(cx, |v, _| assert!(v.detail.is_none()));
+}
+
+#[gpui::test]
 fn a_newer_build_offers_a_relaunch(cx: &mut TestAppContext) {
     let _store = Fixture::new("relaunch");
     let (view, cx) = open(cx);

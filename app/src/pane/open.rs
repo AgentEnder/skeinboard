@@ -148,6 +148,12 @@ impl BoardView {
         self.panes.iter().filter_map(|open| Some((open.task.as_str(), open.pane.as_ref()?)))
     }
 
+    pub(crate) fn save_panes(&self, cx: &gpui::App) {
+        for (_, pane) in self.open_panes() {
+            pane.read(cx).save(cx);
+        }
+    }
+
     /// Tell every open review pane that the store was read again.
     pub fn tell_panes(&self, cx: &mut Context<Self>) {
         for (id, pane) in self.open_panes() {

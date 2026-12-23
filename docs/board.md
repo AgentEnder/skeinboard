@@ -330,6 +330,10 @@ The menus have keys of their own. macOS shows the menus in its menu bar, and on 
 | `cmd-m`       | minimize, on macOS                            |
 | `cmd-h`       | hide, on macOS                                |
 
+### Where the board opens
+
+The board opens where you left it, after a relaunch or a quit. The view or review that was in front is in front again, with the task details or inbox thread that was open. A review returns to its file, its line and what you had typed.
+
 ### The command palette
 
 Press `cmd-k` and type what you want to do. The palette lists the actions of the selected card, then what the menus offer, then tasks whose title or id matches. `enter` runs a row.
