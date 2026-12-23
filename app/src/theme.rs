@@ -23,6 +23,8 @@ pub struct Manifest {
     /// A pack's own names for the columns, where it gives any.
     pub headings: HashMap<String, String>,
     pub icons: HashMap<String, String>,
+    /// Font names for `heading` and `body`.
+    pub fonts: HashMap<String, String>,
     pub motion: HashMap<String, String>,
     pub layout: Layout,
     pub sfx: HashMap<String, String>,
@@ -40,6 +42,36 @@ pub struct Layout {
     pub selection: Option<String>,
     pub density: Option<String>,
     pub pixel_art: bool,
+    #[serde(deserialize_with = "Chrome::read")]
+    pub chrome: Chrome,
+}
+
+/// How the columns, cards and bars are painted over a backdrop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Chrome {
+    /// The backdrop shows through, blurred.
+    #[default]
+    Glass,
+    /// Opaque, in the pack's own colours.
+    Solid,
+    /// Solid, with a title bar in the accent colour on each column.
+    Window,
+}
+
+impl Chrome {
+    pub fn solid(self) -> bool {
+        self != Self::Glass
+    }
+
+    /// A broken pack is listed beside the good ones, so a value this does not
+    /// know reads as glass and the list still parses.
+    fn read<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        Ok(match serde_json::Value::deserialize(from)?.as_str() {
+            Some("solid") => Self::Solid,
+            Some("window") => Self::Window,
+            _ => Self::Glass,
+        })
+    }
 }
 
 /// A backdrop or a music track. A pack may write one as a bare path.
@@ -157,7 +189,7 @@ pub fn roll() -> usize {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as usize / 1000)
 }
 
-/// The board's colours. The defaults are the web board's own.
+/// The board's colours and chrome. The default colours are the web board's own.
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
     pub bg: Rgba,
@@ -179,6 +211,23 @@ pub struct Palette {
     pub mine: Rgba,
     pub review: Rgba,
     pub radius: f32,
+    pub chrome: Chrome,
+    /// The pack's fonts, where it names any.
+    pub heading_font: Option<&'static str>,
+    pub body_font: Option<&'static str>,
+}
+
+/// A font name that lives as long as the program, so the palette stays `Copy`.
+/// Packs name a handful between them, and each is kept once.
+fn font_name(name: &str) -> &'static str {
+    static NAMES: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut names = NAMES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(known) = names.iter().find(|known| **known == name) {
+        return known;
+    }
+    let kept: &'static str = Box::leak(name.to_string().into_boxed_str());
+    names.push(kept);
+    kept
 }
 
 impl Default for Palette {
@@ -204,6 +253,9 @@ impl Default for Palette {
             mine: c("#ff8a4a"),
             review: c("#5ab0ff"),
             radius: 9.0,
+            chrome: Chrome::Glass,
+            heading_font: None,
+            body_font: None,
         }
     }
 }
@@ -240,7 +292,16 @@ impl Palette {
         if let Some(px) = tokens.get("--radius").and_then(|v| v.trim_end_matches("px").parse().ok()) {
             p.radius = px;
         }
+        p.chrome = pack.manifest.layout.chrome;
+        let font = |slot: &str| pack.manifest.fonts.get(slot).map(|name| font_name(name.trim()));
+        p.heading_font = font("heading");
+        p.body_font = font("body");
         p
+    }
+
+    /// Whether the panels are light, with dark ink on them.
+    pub fn light(&self) -> bool {
+        0.2126 * self.panel.r + 0.7152 * self.panel.g + 0.0722 * self.panel.b > 0.5
     }
 
     pub fn lane(&self, lane: &str) -> Rgba {
@@ -325,7 +386,7 @@ mod tests {
         let m: Manifest = serde_json::from_str(
             r#"{ "backdrops": ["backdrops/0.jpg", { "src": "backdrops/3.mp4", "title": "Opening", "loop": false, "then": "backdrops/0.jpg", "dim": 0.5 }],
                  "music": [{ "src": "music/my-track_01.mp3", "volume": 0.4 }], "laneSfx": { "todo": "sfx/a.mp3" },
-                 "layout": { "selection": "glow", "pixelArt": true }, "musicVolume": 0.2 }"#,
+                 "layout": { "selection": "glow", "pixelArt": true, "chrome": "window" }, "musicVolume": 0.2 }"#,
         )
         .unwrap();
         assert!(m.backdrops[0].looping && !m.backdrops[0].is_video());
@@ -335,6 +396,10 @@ mod tests {
         assert_eq!(m.music[0].label(), "my track 01");
         assert_eq!(m.lane_sfx["todo"], "sfx/a.mp3");
         assert!(m.layout.pixel_art && m.layout.selection.as_deref() == Some("glow"));
+        assert_eq!(m.layout.chrome, Chrome::Window);
+        assert_eq!(Manifest::default().layout.chrome, Chrome::Glass);
+        let odd: Manifest = serde_json::from_str(r#"{ "layout": { "chrome": 7 } }"#).unwrap();
+        assert_eq!(odd.layout.chrome, Chrome::Glass);
         assert_eq!(m.music_volume, Some(0.2));
     }
 
@@ -372,5 +437,26 @@ mod tests {
         assert!(close(p.accent.g, 0.839));
         assert!(close(p.bg.r, Palette::default().bg.r));
         assert_eq!(p.radius, 14.0);
+    }
+
+    #[test]
+    fn a_palette_knows_its_chrome_and_whether_it_is_light() {
+        let mut pack = Pack::default();
+        assert!(!Palette::of(&pack).chrome.solid() && !Palette::of(&pack).light());
+        pack.manifest.layout.chrome = Chrome::Solid;
+        pack.manifest.tokens.insert("--panel".into(), "#d4d0c8".into());
+        let p = Palette::of(&pack);
+        assert!(p.chrome.solid() && p.light());
+    }
+
+    #[test]
+    fn a_palette_carries_the_fonts_a_pack_names() {
+        let mut pack = Pack::default();
+        assert_eq!(Palette::of(&pack).heading_font, None);
+        pack.manifest.fonts.insert("heading".into(), " Trebuchet MS ".into());
+        let p = Palette::of(&pack);
+        assert_eq!((p.heading_font, p.body_font), (Some("Trebuchet MS"), None));
+        // The same name is kept once.
+        assert!(std::ptr::eq(Palette::of(&pack).heading_font.unwrap(), p.heading_font.unwrap()));
     }
 }

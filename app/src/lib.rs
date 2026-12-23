@@ -852,6 +852,11 @@ impl BoardView {
         self.backdrop_on && (self.scene.is_some() || self.playing().is_some())
     }
 
+    /// Whether the chrome lets the backdrop show through.
+    fn glassy(&self) -> bool {
+        self.showing() && !self.palette.chrome.solid()
+    }
+
     /// The video frame to draw, while a video is playing.
     fn playing(&self) -> Option<&video::Frame> {
         self.video.as_ref().filter(|v| !v.ended).and_then(|v| v.frame())
@@ -2301,9 +2306,9 @@ impl BoardView {
             .flex_none()
             .px(px(9.))
             .py(px(6.))
-            .rounded(px(7.))
+            .rounded(px(p.radius.min(7.)))
             .border_1()
-            .border_color(p.bg)
+            .border_color(if p.chrome.solid() { p.line } else { p.bg })
             .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.card, 1.)))
             .shadow(card::bevel(0.09, 0.4))
             .font_family(MONO)
@@ -2384,7 +2389,7 @@ impl BoardView {
     /// reach are left out first, and then the marks are cut short.
     fn header(&self, wide: gpui::Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &self.palette;
-        let showing = self.showing();
+        let showing = self.glassy();
         // They find and order cards, and a review has none.
         let finds = self.pane_at.is_none();
         // Each mark with about the room it takes.
@@ -2814,7 +2819,9 @@ impl BoardView {
             .flex_none()
             .border_t_1()
             .border_color(BLACK)
-            .bg(if self.showing() {
+            .bg(if p.chrome.solid() {
+                gpui::Background::from(p.panel)
+            } else if self.showing() {
                 gpui::Background::from(mix(p.panel, CLEAR, 0.7))
             } else {
                 linear_gradient(180., linear_color_stop(p.panel, 0.), linear_color_stop(p.bg, 1.))
@@ -3051,8 +3058,10 @@ impl BoardView {
     }
 
     fn column(&self, lane: &'static str) -> impl IntoElement {
-        let showing = self.showing();
+        let showing = self.glassy();
         let p = &self.palette;
+        let solid = p.chrome.solid();
+        let barred = p.chrome == theme::Chrome::Window;
         let count = self.visible.get(lane).map_or(0, Vec::len);
         let look = model::like(lane);
         let color = p.lane(look);
@@ -3071,7 +3080,8 @@ impl BoardView {
             .min_w(px(0.))
             .min_h(px(0.))
             .relative()
-            .when(!showing, |col| {
+            .when(solid, |col| col.bg(p.panel))
+            .when(!showing && !solid, |col| {
                 col.bg(linear_gradient(
                     180.,
                     linear_color_stop(mix(p.panel, CLEAR, 0.85), 0.),
@@ -3094,7 +3104,7 @@ impl BoardView {
             } else {
                 p.line
             })
-            .rounded(px(p.radius + 2.))
+            .rounded(px(if solid { p.radius } else { p.radius + 2. }))
             .overflow_hidden()
             .child(
                 div()
@@ -3105,20 +3115,28 @@ impl BoardView {
                     .px(px(gap + 4.))
                     .h(px(52.))
                     .border_b_1()
-                    .border_color(p.bg)
+                    .border_color(if solid { p.line } else { p.bg })
                     .rounded_tl(px(p.radius + 1.))
                     .rounded_tr(px(p.radius + 1.))
-                    .bg(linear_gradient(
-                        180.,
-                        linear_color_stop(alpha(WHITE, 0.055), 0.),
-                        linear_color_stop(alpha(WHITE, 0.), 1.),
-                    ))
+                    .bg(if barred {
+                        linear_gradient(
+                            180.,
+                            linear_color_stop(mix(p.accent, p.accent_lt, 0.55), 0.),
+                            linear_color_stop(p.accent, 1.),
+                        )
+                    } else {
+                        linear_gradient(
+                            180.,
+                            linear_color_stop(alpha(WHITE, 0.055), 0.),
+                            linear_color_stop(alpha(WHITE, 0.), 1.),
+                        )
+                    })
                     .children(icon)
-                    .child(div().flex_1().min_w(px(0.)).overflow_hidden().child(card::lettering(
-                        self.heading(lane),
-                        lettered,
-                        p,
-                    )))
+                    .child(div().flex_1().min_w(px(0.)).overflow_hidden().child(if barred {
+                        card::bar_lettering(self.heading(lane), lettered, p)
+                    } else {
+                        card::lettering(self.heading(lane), lettered, p)
+                    }))
                     .child(
                         gpui::component::tag::Tag::new()
                             .block()
@@ -3128,14 +3146,25 @@ impl BoardView {
                             .min_w(px(30.))
                             .px(px(9.))
                             .py(px(4.))
-                            .rounded(px(6.))
+                            .rounded(px(p.radius.min(6.)))
                             // An empty column has nothing to point at, so its count is plain.
-                            .bg(if count == 0 { alpha(color, 0.14) } else { color.into() })
+                            // On a title bar the count is cut out of the bar's own lettering colour.
+                            .bg(match (barred, count) {
+                                (true, 0) => alpha(p.bg, 0.2),
+                                (true, _) => p.bg.into(),
+                                (false, 0) => alpha(color, 0.14),
+                                (false, _) => color.into(),
+                            })
                             .font_family(MONO)
                             .text_size(px(11.))
                             .font_weight(FontWeight::BOLD)
                             .text_center()
-                            .text_color(if count == 0 { p.ink_dim } else { p.bg })
+                            .text_color(match (barred, count) {
+                                (true, 0) => p.bg,
+                                (true, _) => color,
+                                (false, 0) => p.ink_dim,
+                                (false, _) => p.bg,
+                            })
                             .child(self.count_label(lane)),
                     ),
             )
@@ -3249,7 +3278,7 @@ impl BoardView {
                         derive::now(),
                         glow || flashing,
                         compact,
-                        self.showing(),
+                        self.glassy(),
                         &jump,
                         title,
                         self.wait_on(t, shows_start),
@@ -3499,6 +3528,7 @@ impl Render for BoardView {
             .bg(p.bg)
             .text_color(p.ink)
             .text_size(px(13.))
+            .when_some(p.body_font, |root, family| root.font_family(family))
             .children(strip)
             .child(board)
             .into_any_element()

@@ -118,6 +118,8 @@ A pack in your directory replaces a built-in pack with the same id.
 | `layout.selection` | no       | `reticle`, `outline` or `glow`                                                                |
 | `layout.density`   | no       | `cozy` or `compact`                                                                           |
 | `layout.pixelArt`  | no       | `true` when the icons are small sprites that should scale without smoothing                   |
+| `layout.chrome`    | no       | `glass`, `solid` or `window`, described below                                                 |
+| `fonts`            | no       | font names for `heading` and `body`, described below                                          |
 | `sfx`              | no       | sounds for `move`, `lane`, `act`, `alert`, `scan`, `error`, `hover` and `press`               |
 | `laneSfx`          | no       | one sound per column, played as the cursor enters it                                          |
 | `volume`           | no       | 0 to 1, for sound effects                                                                     |
@@ -127,6 +129,28 @@ A pack in your directory replaces a built-in pack with the same id.
 | `backdropDim`      | no       | 0 to 1                                                                                        |
 
 Column keys are the lane ids `todo`, `community`, `active`, `mine`, `review` and `ready`. They head the columns **to start**, **with others**, **in motion**, **your move**, **in review** and **ready to merge**.
+
+### Chrome
+
+`layout.chrome` sets how the columns, the cards and the bars are painted over a backdrop.
+
+| Value    | What                                                                      |
+| -------- | ------------------------------------------------------------------------- |
+| `glass`  | the backdrop shows through, blurred. This is the default                  |
+| `solid`  | the columns, cards and bars are painted in `--panel` and `--card`, opaque |
+| `window` | `solid`, and each column's heading is a title bar in the accent colour    |
+
+Under `solid` and `window` the backdrop shows only between the columns.
+
+### Fonts
+
+`fonts` names the fonts the board is lettered in.
+
+```json
+{ "fonts": { "heading": "Trebuchet MS", "body": "Tahoma" } }
+```
+
+`heading` letters the column headings and the title of every window. `body` letters the rest, apart from fixed-width text. A font has to be installed on the computer, and one that is not falls back to the system's font.
 
 ### Tokens
 

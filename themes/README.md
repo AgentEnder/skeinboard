@@ -40,6 +40,8 @@ Install refuses a pack that does not validate and lists every problem at once.
 | `layout.selection` | no | `reticle`, `outline` or `glow` |
 | `layout.density` | no | `cozy` or `compact` |
 | `layout.pixelArt` | no | `true` when the icons are small sprites that should scale without smoothing |
+| `layout.chrome` | no | `glass`, `solid` or `window`. `glass` lets the backdrop show through the columns and cards. `solid` paints them in the pack's own colours. `window` is `solid` with a title bar in the accent colour on each column |
+| `fonts` | no | font names for `heading` (the column headings and every window's title) and `body` (everything else that is not fixed-width). The font has to be installed; one that is not falls back to the system's |
 | `sfx` | no | sounds for `move lane act alert scan error hover press` |
 | `laneSfx` | no | one sound per column (`todo community active mine review`), played as the cursor enters it; meant to match that column's icon |
 | `volume` | no | 0 to 1 |

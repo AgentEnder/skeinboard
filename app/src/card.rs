@@ -31,21 +31,43 @@ pub fn bevel(light: f32, dark: f32) -> Vec<BoxShadow> {
 }
 
 /// Beveled cartridge-era lettering: the text over a darker copy of itself a
-/// pixel down, and a black one under that.
+/// pixel down, and a black one under that. On light panels the shadows would
+/// smudge dark text, so it is plain there.
 pub fn lettering(text: impl Into<SharedString>, size: f32, p: &Palette) -> gpui::Div {
+    if p.light() {
+        return letters(text, size, p, p.accent, &[]);
+    }
+    letters(text, size, p, p.accent_lt, &[(2., alpha(BLACK, 0.65)), (1., p.accent_dk.into())])
+}
+
+/// Lettering on a title bar, which is the accent colour.
+pub fn bar_lettering(text: impl Into<SharedString>, size: f32, p: &Palette) -> gpui::Div {
+    letters(text, size, p, p.bg, &[(1., p.accent_dk.into())])
+}
+
+/// Heavy text in the pack's heading font, over copies of itself that each sit
+/// a few pixels down in their own colour.
+fn letters(
+    text: impl Into<SharedString>,
+    size: f32,
+    p: &Palette,
+    color: gpui::Rgba,
+    under: &[(f32, gpui::Hsla)],
+) -> gpui::Div {
     let text = text.into();
     let layer =
-        |dy: f32, color: gpui::Hsla| div().absolute().left_0().top(px(dy)).text_color(color).child(text.clone());
+        |&(dy, color): &(f32, gpui::Hsla)| div().absolute().left_0().top(px(dy)).text_color(color).child(text.clone());
     div()
         .relative()
         .flex_none()
         .text_size(px(size))
         .line_height(px(size * 1.15))
         .font_weight(FontWeight::EXTRA_BOLD)
+        // Few fonts go past bold, and asking one for more gets its regular weight.
+        .when_some(p.heading_font, |letters, family| letters.font_family(family).font_weight(FontWeight::BOLD))
         .whitespace_nowrap()
-        .child(layer(2., alpha(BLACK, 0.65)))
-        .child(layer(1., p.accent_dk.into()))
-        .child(div().relative().text_color(p.accent_lt).child(text.clone()))
+        .children(under.iter().map(layer))
+        .child(div().relative().text_color(color).child(text.clone()))
 }
 
 /// The small mono chip most of a card is built from.
@@ -93,7 +115,13 @@ pub fn card(
             linear_gradient(180., linear_color_stop(p.card, 0.), linear_color_stop(mix(p.card, p.bg, 0.72), 1.))
         })
         .border_1()
-        .border_color(if lit { p.accent } else { p.bg })
+        .border_color(if lit {
+            p.accent
+        } else if p.chrome.solid() {
+            p.line
+        } else {
+            p.bg
+        })
         .rounded(px(p.radius))
         .when(stacked, |card| card.border_dashed())
         .relative()

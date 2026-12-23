@@ -25,6 +25,9 @@ pub const SFX_SLOTS: &[&str] = &["move", "lane", "act", "alert", "scan", "error"
 const MOTIONS: &[&str] = &["spin", "pulse", "bob"];
 const SELECTIONS: &[&str] = &["reticle", "outline", "glow"];
 const DENSITIES: &[&str] = &["cozy", "compact"];
+const CHROMES: &[&str] = &["glass", "solid", "window"];
+/// The text a pack may name a font for.
+const FONT_SLOTS: &[&str] = &["heading", "body"];
 
 /// The file types a pack may serve, each with its media type.
 pub const TYPES: &[(&str, &str)] = &[
@@ -223,6 +226,14 @@ pub fn validate(manifest: &Value, dir: Option<&Path>) -> Vec<String> {
         }
     }
 
+    for (slot, family) in entries(field("fonts")) {
+        if !FONT_SLOTS.contains(&slot.as_str()) {
+            problems.push(format!("fonts.{slot} is not one of {}", FONT_SLOTS.join(", ")));
+        } else if !family.as_str().is_some_and(|name| !name.trim().is_empty()) {
+            problems.push(format!("fonts.{slot} must be the name of a font"));
+        }
+    }
+
     let icons = field("icons");
     for slot in ICON_SLOTS {
         if !truthy(get(icons, slot)) {
@@ -274,6 +285,9 @@ pub fn validate(manifest: &Value, dir: Option<&Path>) -> Vec<String> {
     }
     if one_of("density", DENSITIES) {
         problems.push(format!("layout.density must be one of {}", DENSITIES.join(", ")));
+    }
+    if one_of("chrome", CHROMES) {
+        problems.push(format!("layout.chrome must be one of {}", CHROMES.join(", ")));
     }
     let off_unit = |v: Option<&Value>| v.is_some_and(|v| !unit(v));
     if off_unit(field("volume")) {
@@ -506,6 +520,21 @@ mod tests {
     fn a_pack_may_not_reorder_the_columns() {
         let manifest = with(json!({ "layout": { "columns": ["mine", "active", "review", "todo"] } }));
         assert_eq!(validate(&manifest, Some(&skein())), ["layout.columns is not supported: column order is fixed"]);
+    }
+
+    #[test]
+    fn a_pack_chooses_its_chrome_from_the_known_ones() {
+        let chrome = |name: &str| validate(&with(json!({ "layout": { "chrome": name } })), Some(&skein()));
+        assert_eq!(chrome("window"), Vec::<String>::new());
+        assert_eq!(chrome("brushed"), ["layout.chrome must be one of glass, solid, window"]);
+    }
+
+    #[test]
+    fn a_pack_names_fonts_for_the_text_it_knows() {
+        let fonts = |fonts: Value| validate(&with(json!({ "fonts": fonts })), Some(&skein()));
+        assert_eq!(fonts(json!({ "heading": "Trebuchet MS", "body": "Tahoma" })), Vec::<String>::new());
+        assert_eq!(fonts(json!({ "title": "Tahoma" })), ["fonts.title is not one of heading, body"]);
+        assert_eq!(fonts(json!({ "heading": 12 })), ["fonts.heading must be the name of a font"]);
     }
 
     #[test]
