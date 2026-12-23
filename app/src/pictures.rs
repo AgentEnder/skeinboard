@@ -5,7 +5,7 @@
 //! sound plays. With `guides` after the folder it draws the
 //! pictures in the guides instead, or only the ones named after that. `guides-close`
 //! draws them in a smaller window, and `pane` draws the review pane. `states` draws what
-//! shows only when something is wrong, and `states narrow` does so in the smallest window.
+//! shows only when something is wrong, and `narrow` after a set draws it in the smallest window.
 
 mod tour;
 
@@ -138,10 +138,6 @@ pub fn draw(args: &[String]) {
         crate::kit::init(cx);
         crate::bind_tab(cx);
     });
-    #[cfg(unix)]
-    if args.get(1).is_some_and(|which| which == "pane") {
-        return crate::pane::pictures::draw(&out, &mut cx);
-    }
     // The guides show their pictures small, so a window with one thing in it is drawn smaller.
     let (wide, tall) = if args.get(1).is_some_and(|which| which == "guides-close") {
         (1080., 680.)
@@ -150,6 +146,10 @@ pub fn draw(args: &[String]) {
     } else {
         (1440., 900.)
     };
+    #[cfg(unix)]
+    if args.get(1).is_some_and(|which| which == "pane") {
+        return crate::pane::pictures::draw(&out, (wide, tall), &mut cx);
+    }
     let mut board = None;
     let window = cx
         .open_offscreen_window(size(px(wide), px(tall)), |window, cx| {

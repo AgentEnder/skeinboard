@@ -282,11 +282,11 @@ fn fill(dir: &Path) {
 
 type Step = Box<dyn FnOnce(&mut ReviewPane, &mut Window, &mut Context<ReviewPane>)>;
 
-pub fn draw(out: &Path, cx: &mut VisualTestAppContext) {
+pub fn draw(out: &Path, room: (f32, f32), cx: &mut VisualTestAppContext) {
     fill(&cli::store_dir().join("pane"));
     let mut made = None;
     let window = cx
-        .open_offscreen_window(size(px(1440.), px(900.)), |window, cx| {
+        .open_offscreen_window(size(px(room.0), px(room.1)), |window, cx| {
             let view = cx.new(BoardView::new);
             made = Some(view.clone());
             cx.new(|cx| gpui::base::Root::new(view, window, cx))
