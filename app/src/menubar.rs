@@ -554,6 +554,7 @@ impl BoardView {
 
     pub(crate) fn close_overlays(&mut self) {
         self.menu = None;
+        self.spotlight = None;
         self.picking = false;
         self.mixing = false;
         self.help = false;

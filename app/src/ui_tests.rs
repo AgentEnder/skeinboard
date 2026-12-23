@@ -1474,6 +1474,21 @@ fn the_details_show_each_dated_note_apart(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn what_opens_from_elsewhere_closes_the_palette(cx: &mut TestAppContext) {
+    let _store = Fixture::new("spotlight-closes");
+    let (view, cx) = open(cx);
+    let shut = |cx: &mut VisualTestContext, how: &str, open: &dyn Fn(&mut BoardView, &mut gpui::Context<BoardView>)| {
+        view.update(cx, |v, cx| v.open_spotlight(cx));
+        view.update(cx, |v, cx| open(v, cx));
+        view.read_with(cx, |v, _| assert!(v.spotlight.is_none(), "{how}"));
+    };
+    shut(cx, "a notification", &|v, cx| v.open_noticed(&crate::notice::Opens::Task("t-o-r-4".into()), cx));
+    view.read_with(cx, |v, _| assert!(v.detail.is_some()));
+    shut(cx, "the menu bar", &|v, cx| v.run(crate::menubar::Command::Themes, cx));
+    view.read_with(cx, |v, _| assert!(v.picking));
+}
+
+#[gpui::test]
 fn the_command_palette_runs_what_is_typed_for_the_task_at_hand(cx: &mut TestAppContext) {
     let _store = Fixture::new("spotlight");
     let (view, cx) = open(cx);
