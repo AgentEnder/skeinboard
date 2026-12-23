@@ -117,7 +117,7 @@ The clock in the corner is the time since the last update. In **in motion** it i
 | Marker                | Meaning                                                   |
 | --------------------- | --------------------------------------------------------- |
 | a green check         | checks passed                                             |
-| a dashed circle       | checks still running                                      |
+| a turning arc         | checks still running                                      |
 | `CI failed`           | a check failed                                            |
 | `approve CI`          | workflow runs wait for a maintainer's approval            |
 | `draft`               | not ready for review                                      |

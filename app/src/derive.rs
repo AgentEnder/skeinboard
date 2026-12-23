@@ -164,7 +164,7 @@ pub fn ci_badge(r: &Ref) -> Option<(IconName, &'static str, CiShape)> {
     match r.ci.as_deref()? {
         "failing" => Some((IconName::CircleX, "CI failed", CiShape::Fail)),
         "approval" => Some((IconName::CirclePause, "approve CI", CiShape::Fail)),
-        "pending" => Some((IconName::CircleDashed, "CI running", CiShape::Run)),
+        "pending" => Some((IconName::LoaderCircle, "CI running", CiShape::Run)),
         "passing" => Some((IconName::CircleCheck, "CI passed", CiShape::Pass)),
         _ => None,
     }

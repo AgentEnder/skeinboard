@@ -395,8 +395,10 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
                     .id(SharedString::from(format!("ci-{}", r.label)))
                     .tooltip(tip(word))
                     .flex_none()
-                    .text_color(if shape == CiShape::Pass { p.good } else { p.ink_dim })
-                    .child(sign(icon, 13.))
+                    .child(match shape {
+                        CiShape::Run => crate::throb::arc(p.active, 13.),
+                        _ => div().text_color(p.good).child(sign(icon, 13.)),
+                    })
                     .into_any_element();
             }
             div()

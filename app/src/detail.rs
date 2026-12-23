@@ -437,7 +437,18 @@ impl BoardView {
                         cx,
                     )))
                     .child(state.text_color(p.ink_dim))
-                    .children(derive::ci_badge(r).map(|(icon, word, _)| marked(icon, word).text_color(p.ink_dim)))
+                    .children(derive::ci_badge(r).map(|(icon, word, shape)| {
+                        match shape {
+                            derive::CiShape::Run => div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.))
+                                .text_color(p.ink_dim)
+                                .child(crate::throb::arc(p.active, 11.))
+                                .child(word),
+                            _ => marked(icon, word).text_color(p.ink_dim),
+                        }
+                    }))
                     .children(derive::read_only_badge(r).map(|word| div().text_color(p.ink_dim).child(word)))
                     .children(who.map(|who| div().text_color(p.ink_faint).child(SharedString::from(who))))
                     .child(div().flex_1())

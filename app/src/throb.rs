@@ -39,6 +39,13 @@ pub fn spinner(color: Rgba) -> gpui::Div {
     div().flex().items_center().child(Spinner::new().color(color.into()).xsmall())
 }
 
+/// An arc that turns, for work going on elsewhere, such as a CI run. It stands in a row of icons.
+pub fn arc(color: Rgba, size: f32) -> gpui::Div {
+    let icon = gpui::component::Icon::new(gpui::assets::IconName::LoaderCircle);
+    let turning = Spinner::new().icon(icon).ease(|done| done).color(color.into()).with_size(gpui::px(size));
+    div().flex().flex_none().items_center().child(turning)
+}
+
 /// The words stay in the layout, unseen, so the button does not change size.
 fn cover<B>(button: B, over: gpui::Div) -> B
 where
