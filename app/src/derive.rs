@@ -170,6 +170,24 @@ pub fn ci_badge(r: &Ref) -> Option<(IconName, &'static str, CiShape)> {
     }
 }
 
+/// What the open PRs' badges say, for a place that has no room for their rows:
+/// `#418 CI failed`. A build that passed or still runs asks nothing and is left out.
+pub fn badges_said(t: &Task) -> Option<String> {
+    let said: Vec<String> = t
+        .prs
+        .iter()
+        .filter(|r| r.is_open())
+        .filter_map(|r| {
+            let ci = ci_badge(r).filter(|(_, _, shape)| *shape == CiShape::Fail).map(|(_, word, _)| word);
+            // Beside its PR "changes" is enough. A line of its own says what about them.
+            let state = pr_state(r).map(|(_, word, _)| if word == "changes" { "changes requested" } else { word });
+            let words: Vec<&str> = ci.into_iter().chain(state).collect();
+            (!words.is_empty()).then(|| format!("#{} {}", r.number(), words.join(", ")))
+        })
+        .collect();
+    (!said.is_empty()).then(|| said.join(" \u{b7} "))
+}
+
 /// Reasons name the full ref. The card's own rows already do, so it is cut to
 /// the number.
 pub fn shorten(text: &str, t: &Task) -> String {
@@ -269,6 +287,23 @@ pub fn priority_icon(rank: u8) -> IconName {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_says_what_the_badges_of_open_prs_say() {
+        let one = |state: &str, ci: &str, review: Option<&str>| Ref {
+            label: "o/r#7".into(),
+            state: Some(state.into()),
+            ci: Some(ci.into()),
+            review_decision: review.map(str::to_string),
+            ..Ref::default()
+        };
+        let said = |prs: Vec<Ref>| badges_said(&Task { prs, ..Task::default() });
+        assert_eq!(said(vec![one("open", "failing", None)]).as_deref(), Some("#7 CI failed"));
+        let both = one("open", "failing", Some("CHANGES_REQUESTED"));
+        assert_eq!(said(vec![both]).as_deref(), Some("#7 CI failed, changes requested"));
+        assert_eq!(said(vec![one("open", "passing", None)]), None);
+        assert_eq!(said(vec![one("merged", "failing", None)]), None, "a merged PR asks nothing");
+    }
 
     #[test]
     fn a_stamp_reads_as_a_date_and_a_time_of_day() {

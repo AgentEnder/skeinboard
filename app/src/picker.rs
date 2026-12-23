@@ -52,18 +52,34 @@ impl BoardView {
     ) -> gpui::Div {
         let id: SharedString = id.into();
         let name = format!("btn-{id}");
-        let switch = Switch::new(id).checked(on).when_some(word, |switch, word| switch.label(word)).small().on_click(
-            cx.listener(move |view, _: &bool, _, cx| {
+        let flip = std::rc::Rc::new(flip);
+        let turn = flip.clone();
+        // The kit fixes the size of a switch's own label, so the word is drawn here and pressed like one.
+        let word_id = SharedString::from(format!("{id}-word"));
+        let written = word.map(|word| {
+            div().id(word_id).cursor_pointer().child(word).on_click(cx.listener(move |view, _, _, cx| {
+                view.audio.play("press");
+                turn(view, cx);
+            }))
+        });
+        let switch = Switch::new(id)
+            .checked(on)
+            .when_some(word, |switch, word| switch.accessibility_label(word))
+            .small()
+            .on_click(cx.listener(move |view, _: &bool, _, cx| {
                 view.audio.play("press");
                 flip(view, cx);
-            }),
-        );
+            }));
         div()
             .debug_selector(move || name)
             .flex()
             .flex_none()
             .font_family(MONO)
+            .text_size(px(12.))
+            .items_center()
+            .gap(px(8.))
             .child(switch.when_some(about, |switch, about| switch.tooltip(about)))
+            .children(written)
     }
 
     /// The right-hand end of a section's heading: a way back to chance when

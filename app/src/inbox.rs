@@ -517,7 +517,9 @@ impl BoardView {
             _ => None,
         };
         // A task that waits on you says why. Any other shows its newest message.
-        let waits = (mine && !row.asking && !row.showing).then(|| t.reasons.first().cloned()).flatten();
+        let waits = (mine && !row.asking && !row.showing)
+            .then(|| t.reasons.first().cloned().or_else(|| derive::badges_said(t)))
+            .flatten();
         let snippet = waits.or_else(|| self.threads.get(&t.id).map(|s| s.snippet.clone()));
         // A task nobody has written on says which column it is in.
         let snippet =

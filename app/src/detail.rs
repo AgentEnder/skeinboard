@@ -646,7 +646,9 @@ impl BoardView {
         add(
             "review",
             t.review.as_ref().map(|r| {
-                [Some(r.label().to_string()), r.note.clone()].into_iter().flatten().collect::<Vec<_>>().join(": ")
+                // The row is named for the review, so the verdict leaves the word out.
+                let verdict = r.label().trim_start_matches("review ").to_string();
+                [Some(verdict), r.note.clone()].into_iter().flatten().collect::<Vec<_>>().join(": ")
             }),
             cx,
         );
@@ -702,7 +704,7 @@ impl BoardView {
                 .debug_selector(|| "detail-refetch".to_string())
         });
         let rebase = find(|a| matches!(a, Action::Rebase))
-            .map(|item| foot("detail-rebase".into(), "rebase".into(), item, false));
+            .map(|item| foot("detail-rebase".into(), (IconName::GitBranch, "rebase").into(), item, false));
         let review = find(|a| matches!(a, Action::Review)).map(|item| {
             let label = if t.review.is_some() { "review again" } else { "review PR" };
             foot("detail-review".into(), (IconName::Bot, label).into(), item, false)
@@ -1019,22 +1021,22 @@ impl BoardView {
             .when_some(feedback, |body, feedback| body.child(heading("feedback", &p)).child(feedback))
             .when(!refs.is_empty(), |body| body.child(heading("linked", &p)).children(refs))
             .when(!notes.is_empty(), |body| body.child(heading("notes", &p)).children(notes));
-        let foot = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
+        // Buttons that do not fit beside each other go to a second line.
+        let row = || div().flex().flex_wrap().items_center().gap(px(8.));
+        let foot = row()
             .pt(px(6.))
-            .children(refetch)
-            .children(rebase)
-            .children(open_review)
-            .children(review)
-            .child(div().flex_1())
-            .child(self.button("detail-close", "close  esc").on_click(cx.listener(|view, _, _, cx| {
-                view.close_detail();
-                cx.notify();
-            })))
-            .children(moves)
-            .children(work);
+            .child(row().children(refetch).children(rebase).children(open_review).children(review))
+            .child(
+                row()
+                    .ml_auto()
+                    .justify_end()
+                    .child(self.button("detail-close", "close  esc").on_click(cx.listener(|view, _, _, cx| {
+                        view.close_detail();
+                        cx.notify();
+                    })))
+                    .children(moves)
+                    .children(work),
+            );
 
         let details = div()
             .id("detail-box")

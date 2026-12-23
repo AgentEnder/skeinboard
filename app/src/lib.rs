@@ -2769,7 +2769,9 @@ impl BoardView {
                     .child(kit::sign(IconName::SquareTerminal, 13.))
                     .child(SharedString::from(match (live, asking) {
                         (0, _) => "terminals".to_string(),
+                        (1, 0) => "1 terminal".to_string(),
                         (n, 0) => format!("{n} terminals"),
+                        (1, _) => "1 terminal, asking".to_string(),
                         (n, a) => format!("{n} terminals, {a} asking"),
                     }))
                     .on_click(cx.listener(|view, _, window, cx| {
