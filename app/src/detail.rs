@@ -405,7 +405,7 @@ impl BoardView {
         };
         let who = r.author.as_ref().filter(|_| r.theirs).map(|a| format!("@{a}"));
         let copy = r.url.clone().map(|url| {
-            let item = Item { label: format!("copy link {}", r.label), hint: None, action: Action::CopyLink(url) };
+            let item = Item { label: format!("copy link to {}", r.label), hint: None, action: Action::CopyLink(url) };
             self.detail_copy(&item, "", cx)
         });
         div()
