@@ -42,6 +42,14 @@ The stack holds the PRs that have a task on your board. To add one that is missi
 - A renamed file has its old and new paths above it, with the part that differs marked. One that was only renamed shows its whole text.
 - `‹` and `›` beside the file's name go back and forward through where you have been.
 
+### Find text
+
+`cmd-f` searches the file on screen. `enter` goes to the next match and `shift-enter` to the last one, and a match inside folded lines opens them. In the changes, removed lines are searched too.
+
+`cmd-shift-f` searches every file in the repository, at the version on screen. The files the PR changes come first. The arrow keys move through the list and `enter` opens the line, with the list still there for the next one.
+
+What you have selected is filled in. Upper and lower case count as the same until you type a capital. `esc` closes the box.
+
 The pane colors TypeScript, JavaScript, JSON, Rust, Markdown, YAML, TOML, HTML, CSS, Bash, Kotlin, Java, C#, Go and Python. Other files show as plain text. It starts no language server.
 
 When an agent edits a file, only that file is read again. The source stays on the same code, and a comment you are typing keeps its text and the cursor.
@@ -118,18 +126,21 @@ A task with a worktree and no PR has **create PR**. The task's agent writes the 
 
 ## Keys
 
-| Key                 | Does                                     |
-| ------------------- | ---------------------------------------- |
-| `cmd-[` `cmd-]`     | go back, go forward                      |
-| `alt-up` `alt-down` | go up or down the stack                  |
-| `j` `k`             | next file, last file                     |
-| `n` `p`             | next change, last change                 |
-| `w`                 | wrap long lines, or stop                 |
-| `c`                 | comment on what is selected              |
-| `e`                 | suggest an edit of the selected lines    |
-| `cmd-enter`         | send what is typed                       |
-| `esc`               | clear the selection, or close the thread |
-| `cmd-w`             | close the review                         |
+| Key                   | Does                                     |
+| --------------------- | ---------------------------------------- |
+| `cmd-[` `cmd-]`       | go back, go forward                      |
+| `alt-up` `alt-down`   | go up or down the stack                  |
+| `j` `k`               | next file, last file                     |
+| `n` `p`               | next change, last change                 |
+| `cmd-f` or `/`        | find in this file                        |
+| `cmd-g` `shift-cmd-g` | next match, last match                   |
+| `cmd-shift-f`         | find in every file                       |
+| `w`                   | wrap long lines, or stop                 |
+| `c`                   | comment on what is selected              |
+| `e`                   | suggest an edit of the selected lines    |
+| `cmd-enter`           | send what is typed                       |
+| `esc`                 | clear the selection, or close the thread |
+| `cmd-w`               | close the review                         |
 
 ## From the command line
 

@@ -381,9 +381,25 @@ pub fn draw(out: &Path, room: (f32, f32), cx: &mut VisualTestAppContext) {
             }),
         ),
         (
+            "pane-find-all",
+            Box::new(|pane, _, cx| {
+                pane.source.search = None;
+                pane.ask_find(true, cx);
+            }),
+        ),
+        ("pane-find-all-typed", Box::new(|pane, window, cx| pane.find.type_in(true, "allowed", window, cx))),
+        (
+            "pane-find",
+            Box::new(|pane, _, cx| {
+                pane.source.search = None;
+                pane.ask_find(false, cx);
+            }),
+        ),
+        ("pane-find-typed", Box::new(|pane, window, cx| pane.find.type_in(false, "limits", window, cx))),
+        (
             "pane-look",
             Box::new(|pane, window, cx| {
-                pane.source.search = None;
+                pane.close_find(cx);
                 pane.open_last_look(window, cx);
             }),
         ),

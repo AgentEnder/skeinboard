@@ -19,6 +19,8 @@ pub enum Command {
     Scan,
     Reload,
     Find,
+    /// Search every file of the review in front.
+    FindInFiles,
     /// Open the command palette.
     Palette,
     /// Open the filter menu, or close it.
@@ -89,7 +91,7 @@ impl Command {
         match self {
             Self::Scan => IconName::RefreshCw,
             Self::Reload => IconName::RotateCw,
-            Self::Find | Self::Palette => IconName::Search,
+            Self::Find | Self::FindInFiles | Self::Palette => IconName::Search,
             Self::Filters => IconName::Funnel,
             Self::ClearFilters => IconName::FunnelX,
             Self::Order(_) | Self::NextOrder => IconName::ArrowDownWideNarrow,
@@ -135,6 +137,7 @@ pub struct Shown {
     notices: bool,
     inbox: bool,
     reads: bool,
+    pane: bool,
     backdrop: bool,
     drawer: bool,
     theme: String,
@@ -155,6 +158,7 @@ impl Shown {
             notices: view.notices,
             inbox: view.tab() == Tab::Inbox,
             reads: view.tab() == Tab::Reviews,
+            pane: matches!(view.tab(), Tab::Pane(_)),
             backdrop: view.backdrop_on,
             drawer: view.drawer,
             theme: view.pack.as_ref().map(|p| p.manifest.name.clone()).unwrap_or_default(),
@@ -209,11 +213,15 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
         Menu {
             disabled: false,
             name: "Board".into(),
-            items: vec![
+            items: [
                 item("Scan Every Provider", Command::Scan),
                 item("Reload", Command::Reload),
                 MenuItem::separator(),
                 item("Find\u{2026}", Command::Find),
+            ]
+            .into_iter()
+            .chain(shown.pane.then(|| item("Find in Every File\u{2026}", Command::FindInFiles)))
+            .chain([
                 item("Command Palette\u{2026}", Command::Palette),
                 item(
                     match shown.filter.split_once(" \u{b7} ") {
@@ -243,7 +251,8 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
                         .chain(shown.drivers.iter().map(|d| item(d.clone(), Command::Agents(Some(d.clone())))))
                         .collect(),
                 }),
-            ],
+            ])
+            .collect(),
         },
         Menu {
             disabled: false,
@@ -344,11 +353,12 @@ fn bindings() -> Vec<KeyBinding> {
             key("cmd-,", Command::Settings),
             key("cmd-n", Command::NewTask),
             key("cmd-f", Command::Find),
+            key("cmd-shift-f", Command::FindInFiles),
             key("cmd-r", Command::Reload),
             key("shift-cmd-r", Command::Scan),
         ];
     }
-    let mut keys = vec![key("ctrl-shift-r", Command::Scan)];
+    let mut keys = vec![key("ctrl-shift-r", Command::Scan), key("ctrl-shift-f", Command::FindInFiles)];
     for (plain, shifted, command) in [
         ("ctrl-q", "ctrl-shift-q", Command::Quit),
         ("ctrl-w", "ctrl-shift-w", Command::Close),
@@ -363,6 +373,12 @@ fn bindings() -> Vec<KeyBinding> {
         keys.push(KeyBinding::new(shifted, Run(command), Some(TERMINAL)));
     }
     keys
+}
+
+/// Bind the menus' keys with no menus up.
+#[cfg(test)]
+pub fn bind(cx: &mut App) {
+    cx.bind_keys(bindings());
 }
 
 /// Hand the menus to whatever shows them.
@@ -450,6 +466,8 @@ impl BoardView {
                 self.say("reloaded", cx);
             }
             Command::Palette if free => self.open_spotlight(cx),
+            Command::Find if free && self.find_in_front(false, cx) => {}
+            Command::FindInFiles if free => drop(self.find_in_front(true, cx)),
             Command::Find if free => {
                 self.leave_pane(cx);
                 self.close_overlays();

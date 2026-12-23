@@ -112,6 +112,14 @@ impl BoardView {
         true
     }
 
+    /// Open a search box in the review in front. `false` when there is none.
+    pub(crate) fn find_in_front(&self, everywhere: bool, cx: &mut Context<Self>) -> bool {
+        let Tab::Pane(id) = self.tab() else { return false };
+        let Some((_, pane)) = self.open_panes().find(|(task, _)| *task == id) else { return false };
+        pane.update(cx, |pane, cx| pane.ask_find(everywhere, cx));
+        true
+    }
+
     fn keep_panes(&mut self) {
         let tasks: Vec<&str> = self.panes.iter().map(|open| open.task.as_str()).collect();
         self.settings.set(OPEN, Some(&tasks.join(",")).filter(|tasks| !tasks.is_empty()).map(String::as_str));

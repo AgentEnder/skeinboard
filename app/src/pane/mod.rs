@@ -1,6 +1,7 @@
 //! The review pane: one task's changes in a tab of the board, with a file tree, the
 //! source and the talk about it side by side.
 
+mod find;
 mod load;
 pub(crate) mod open;
 mod pick;
@@ -105,6 +106,7 @@ pub struct ReviewPane {
     rows: Vec<Row>,
     tree_scroll: UniformListScrollHandle,
     source: source::Pointer,
+    find: find::Find,
     writing: Vec<Writing>,
     given: usize,
     /// A box that had the keyboard may be gone, so the pane takes it back.
@@ -188,6 +190,7 @@ impl ReviewPane {
             rows: Vec::new(),
             tree_scroll: UniformListScrollHandle::new(),
             source: source::Pointer::default(),
+            find: find::Find::new(window, cx),
             writing: Vec::new(),
             given: 0,
             left_box: false,
@@ -634,6 +637,13 @@ impl ReviewPane {
         if stroke.key == "escape" && self.leave_reply(window, cx) {
             return cx.stop_propagation();
         }
+        if stroke.key == "escape" && self.leave_find(window, cx) {
+            return cx.stop_propagation();
+        }
+        if held && stroke.key == "g" && self.find.open {
+            self.find_next(!stroke.modifiers.shift, cx);
+            return cx.stop_propagation();
+        }
         if self.typing(window, cx) || held {
             return;
         }
@@ -649,6 +659,7 @@ impl ReviewPane {
             "k" => self.turn(-1, cx),
             "n" => self.next_change(true, cx),
             "p" => self.next_change(false, cx),
+            "/" => self.ask_find(false, cx),
             "w" => self.turn_wrap(cx),
             "c" => self.comment_on_picked(false, window, cx),
             "e" => self.comment_on_picked(true, window, cx),
@@ -671,11 +682,13 @@ impl ReviewPane {
     fn typing(&self, window: &Window, cx: &App) -> bool {
         let sheet = self.sheet.as_ref().map(|sheet| sheet.boxes()).unwrap_or_default();
         let boxes = self.writing.iter().flat_map(Writing::boxes).chain([self.say.clone()]).chain(sheet);
-        boxes.into_iter().any(|state| state.read(cx).focus_handle(cx).is_focused(window))
+        self.find.typing(window, cx)
+            || boxes.into_iter().any(|state| state.read(cx).focus_handle(cx).is_focused(window))
     }
 
     fn escape(&mut self, cx: &mut Context<Self>) {
-        if !self.leave_sheet(cx) && !self.unpick(cx) && self.here.thread.is_some() {
+        let left = self.leave_sheet(cx) || self.unpick(cx) || self.close_search(cx) || self.close_find(cx);
+        if !left && self.here.thread.is_some() {
             self.here.thread = None;
         }
         cx.notify();
@@ -688,8 +701,10 @@ impl ReviewPane {
                 self.refresh(cx);
                 self.load(cx);
             }
-            // These are about the cards.
-            Command::Find | Command::Filters => {}
+            Command::Find => self.ask_find(false, cx),
+            Command::FindInFiles => self.ask_find(true, cx),
+            // This is about the cards.
+            Command::Filters => {}
             _ => cx.propagate(),
         }
     }
@@ -956,7 +971,11 @@ impl ReviewPane {
                 .text_color(if self.commented == on { p.accent_lt } else { p.ink_faint })
                 .on_click(cx.listener(move |pane, _, _, cx| pane.show_commented(on, cx)))
         });
-        let bar = self.column_bar("files").children(choices);
+        let everywhere = self
+            .sign("find-files", IconName::Search)
+            .tooltip(tip(crate::keys::shown("find in every file (\u{21e7}\u{2318}F)")))
+            .on_click(cx.listener(|pane, _, _, cx| pane.ask_find(true, cx)));
+        let bar = self.column_bar("files").children(choices).child(div().flex_1()).child(everywhere);
         let list = gpui::uniform_list(
             "pane-tree",
             self.rows.len(),
@@ -1166,6 +1185,7 @@ impl Focusable for ReviewPane {
 impl Render for ReviewPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.tend_sheet(window, cx);
+        self.tend_find(window, cx);
         self.lay_talk(window, cx);
         self.keep_replies(window, cx);
         if std::mem::take(&mut self.left_box) && !self.typing(window, cx) {

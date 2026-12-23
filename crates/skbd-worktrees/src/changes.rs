@@ -4,13 +4,13 @@
 //! no worktree. The local changes are read from the task's worktree, with
 //! unpushed commits and uncommitted edits in them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 use serde::Serialize;
 
 /// What can go wrong reading or writing changes.
@@ -142,7 +142,10 @@ const MOST_PATCH: usize = 4_000_000;
 /// The lines around a change in a file too large to read whole.
 const AROUND: usize = 25;
 /// The most lines a search answers with.
-const MOST_HITS: usize = 300;
+pub const MOST_HITS: usize = 300;
+/// The most of a line a hit shows, and how much of it comes before the text.
+const MOST_LINE: usize = 200;
+const LEAD: usize = 40;
 
 fn command(dir: &Path) -> Command {
     let mut git = skbd_config::command("git");
@@ -412,13 +415,21 @@ impl Span {
         text_at(&self.dir, &self.base, path)
     }
 
-    /// The lines that hold a name as a whole word, with likely definitions first.
-    pub fn search(&self, name: &str) -> Result<Vec<Hit>> {
-        let name = name.trim();
-        if name.is_empty() || name.contains(['\n', '\0']) {
+    /// The lines that hold a text, with the files in `first` ahead of the
+    /// others. A `word` counts only where it stands alone, and its likely
+    /// definitions lead.
+    pub fn search(&self, text: &str, word: bool, first: &HashSet<String>) -> Result<Vec<Hit>> {
+        let sought = if word { text.trim() } else { text };
+        if sought.trim().is_empty() || sought.contains(['\n', '\0']) {
             return Ok(Vec::new());
         }
-        let mut args = vec!["grep", "-n", "-z", "-I", "-w", "-F", "--no-color", "--full-name", "-m", "40", "-e", name];
+        let mut args = vec!["grep", "-n", "-z", "-I", "-F", "--no-color", "--full-name", "-m", "40"];
+        if word {
+            args.push("-w");
+        } else if any_case(sought) {
+            args.push("-i");
+        }
+        args.extend(["-e", sought]);
         let prefix = match &self.head {
             At::Commit(sha) => {
                 args.push(sha);
@@ -445,15 +456,32 @@ impl Span {
                 Some(Hit {
                     path: path.strip_prefix(&prefix).unwrap_or(path).to_string(),
                     line: number,
-                    defines: defines(text, name),
-                    text: text.chars().take(200).collect(),
+                    defines: word && defines(text, sought),
+                    text: near(text, sought),
                 })
             })
             .collect();
-        hits.sort_by_key(|hit| !hit.defines);
+        hits.sort_by_key(|hit| (!hit.defines, !first.contains(&hit.path)));
         hits.truncate(MOST_HITS);
         Ok(hits)
     }
+}
+
+/// Whether a text is found in any case, which it is until it has a capital.
+pub fn any_case(text: &str) -> bool {
+    !text.chars().any(char::is_uppercase)
+}
+
+/// A line, or the part of a long one around the text.
+fn near(line: &str, text: &str) -> String {
+    if line.chars().count() <= MOST_LINE {
+        return line.to_string();
+    }
+    let found = RegexBuilder::new(&regex::escape(text)).case_insensitive(any_case(text)).build().ok();
+    let at = found.and_then(|found| found.find(line)).map_or(0, |found| line[..found.start()].chars().count());
+    let skipped = if at + text.chars().count() <= MOST_LINE { 0 } else { at - LEAD.min(at) };
+    let part: String = line.chars().skip(skipped).take(MOST_LINE).collect();
+    if skipped > 0 { format!("\u{2026}{part}") } else { part }
 }
 
 /// The words that come before a name where it is defined, in the languages the pane highlights.
@@ -855,18 +883,47 @@ mod tests {
     #[test]
     fn a_search_lists_definitions_before_uses() {
         let repo = repo();
+        let none = HashSet::new();
         write(&repo.tree, "src/0.rs", "fn main() { second(); }\nlet seconds = 1;\n");
         commit(&repo.tree, "use");
         let place = place(&repo);
         place.fetch().unwrap();
-        let hits = place.span(Version::Local).unwrap().search("second").unwrap();
+        let hits = place.span(Version::Local).unwrap().search("second", true, &none).unwrap();
         let found: Vec<(&str, usize, bool)> =
             hits.iter().map(|hit| (hit.path.as_str(), hit.line, hit.defines)).collect();
         assert_eq!(found, [("src/a.rs", 2, true), ("src/0.rs", 1, false)]);
-        let hits = place.span(Version::Pushed).unwrap().search("second").unwrap();
+        let hits = place.span(Version::Pushed).unwrap().search("second", true, &none).unwrap();
         assert_eq!(hits.len(), 1, "the pushed side is searched at its own commit");
         assert_eq!(hits[0].path, "src/a.rs");
-        assert!(place.span(Version::Local).unwrap().search("nowhere").unwrap().is_empty());
+        assert!(place.span(Version::Local).unwrap().search("nowhere", true, &none).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_text_is_found_inside_words_with_the_changed_files_first() {
+        let repo = repo();
+        write(&repo.tree, "src/0.rs", "let SECONDS = 1;\n");
+        write(&repo.tree, "src/z.rs", "let seconds = 1;\n");
+        commit(&repo.tree, "use");
+        let place = place(&repo);
+        place.fetch().unwrap();
+        let span = place.span(Version::Local).unwrap();
+        let paths = |text: &str| -> Vec<String> {
+            let first = HashSet::from(["src/z.rs".to_string()]);
+            span.search(text, false, &first).unwrap().into_iter().map(|hit| hit.path).collect()
+        };
+        assert_eq!(paths("seconds"), ["src/z.rs", "src/0.rs"]);
+        assert_eq!(paths("SECONDS"), ["src/0.rs"], "a capital makes case count");
+        assert_eq!(paths("s.c"), [""; 0], "the text is not a pattern");
+        assert_eq!(paths("  "), [""; 0]);
+    }
+
+    #[test]
+    fn a_long_line_is_shown_around_the_text() {
+        let line = format!("{}Needle{}", "\u{e9}".repeat(500), "b".repeat(500));
+        let shown = near(&line, "needle");
+        assert!(shown.starts_with('\u{2026}') && shown.contains("Needle"), "{shown}");
+        assert_eq!(shown.chars().count(), MOST_LINE + 1);
+        assert_eq!(near("short needle", "needle"), "short needle");
     }
 
     #[test]

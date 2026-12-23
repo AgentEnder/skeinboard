@@ -384,6 +384,84 @@ fn a_name_is_looked_for_in_the_whole_repository(cx: &mut TestAppContext) {
     assert_eq!(here(&pane, cx), "src/a.rs");
 }
 
+/// What is found in the file on screen: how many places, which one is lit, and its line.
+fn found(pane: &Entity<ReviewPane>, cx: &mut VisualTestContext) -> (usize, Option<(usize, usize)>) {
+    pane.read_with(cx, |pane, _| {
+        let lit = pane.find.at.map(|at| (at, pane.find.found[at].line));
+        (pane.find.found.len(), lit)
+    })
+}
+
+#[gpui::test]
+fn text_is_found_in_the_open_file_and_gone_through_with_enter(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    cx.update(|_, cx| crate::menubar::bind(cx));
+    press(cx, "cmd-f");
+    bounds(cx, "pane-find-bar");
+    cx.simulate_input("LINE_11");
+    assert_eq!(found(&pane, cx), (0, None), "a capital makes case count");
+    press(cx, "cmd-a");
+    // Line 110 is changed, so it has an old side and a new one, and 111 to 119 follow it.
+    cx.simulate_input("line_11");
+    assert_eq!(found(&pane, cx), (12, Some((0, 11))));
+    press(cx, "enter");
+    assert_eq!(found(&pane, cx).1, Some((1, 110)));
+    press(cx, "shift-enter shift-enter");
+    assert_eq!(found(&pane, cx).1, Some((11, 119)), "it goes round");
+    press(cx, "cmd-g");
+    assert_eq!(found(&pane, cx).1, Some((0, 11)));
+
+    // The keys are the pane's again once the box is shut.
+    press(cx, "escape");
+    assert!(cx.debug_bounds("pane-find-bar").is_none());
+    assert_eq!(found(&pane, cx), (0, None));
+    press(cx, "j");
+    cx.run_until_parked();
+    assert_eq!(here(&pane, cx), "src/b.rs");
+}
+
+#[gpui::test]
+fn the_find_keys_work_from_the_chats_box(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    cx.update(|_, cx| crate::menubar::bind(cx));
+    let say = pane.read_with(cx, |pane, _| pane.say.clone());
+    for (keys, shows) in [("cmd-f", "pane-find-bar"), ("cmd-shift-f", "pane-search")] {
+        cx.update(|window, cx| window.focus(&gpui::Focusable::focus_handle(say.read(cx), cx), cx));
+        press(cx, keys);
+        bounds(cx, shows);
+        assert!(cx.update(|window, cx| pane.read(cx).find.typing(window, cx)), "{keys}");
+    }
+}
+
+#[gpui::test]
+fn text_is_found_in_every_file_and_the_list_stays_while_hits_are_opened(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    cx.update(|_, cx| crate::menubar::bind(cx));
+    press(cx, "cmd-shift-f");
+    cx.simulate_input("helper");
+    cx.executor().advance_clock(std::time::Duration::from_millis(200));
+    cx.run_until_parked();
+    let paths = pane.read_with(cx, |pane, _| {
+        let search = pane.source.search.as_ref().unwrap();
+        search.hits.iter().map(|hit| (hit.path.clone(), hit.line)).collect::<Vec<_>>()
+    });
+    assert_eq!(paths, [("src/a.rs".to_string(), 3), ("lib.rs".to_string(), 1)], "a changed file comes first");
+    press(cx, "down enter");
+    cx.run_until_parked();
+    assert_eq!(here(&pane, cx), "lib.rs");
+    assert_eq!(found(&pane, cx), (1, Some((0, 1))), "the text is marked in the file");
+    bounds(cx, "pane-search");
+    press(cx, "up enter");
+    cx.run_until_parked();
+    assert_eq!(here(&pane, cx), "src/a.rs");
+    press(cx, "escape");
+    assert!(cx.debug_bounds("pane-search").is_none());
+    no_failure(&pane, cx);
+}
+
 #[gpui::test]
 fn a_review_of_somebody_elses_pull_request_goes_out_as_one(cx: &mut TestAppContext) {
     let bench = Bench::new(Some(json!({ "theirs": true, "author": "ada" })));

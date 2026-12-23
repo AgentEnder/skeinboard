@@ -9,7 +9,7 @@ use skbd_plugin_api::Action;
 use skbd_plugin_api::review::Discussion;
 use skbd_store::model::{Front, Ref};
 use skbd_worktrees::changes::{Changed, Place, Pull, Span};
-pub use skbd_worktrees::changes::{Hit, Standing, Version};
+pub use skbd_worktrees::changes::{Hit, MOST_HITS, Standing, Version, any_case};
 use skbd_worktrees::worktrees;
 
 use crate::agents::{self, TaskTree};

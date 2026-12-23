@@ -10,15 +10,14 @@ use gpui::component::diff::{
     DiffSide, DiffSpanHighlight, DiffState, DiffTextPosition,
 };
 use gpui::component::input::{InputEvent, Textarea, TextareaState};
-use gpui::component::scroll::ScrollableElement as _;
 use gpui::{
     AnyElement, App, Context, Entity, Focusable as _, Modifiers, SharedString, Subscription, Window, div, prelude::*,
     px,
 };
 use serde::{Deserialize, Serialize};
-use skbd_ops::changes::Hit;
 use skbd_ops::comments::{self, Asked, Comment, Place, Side, Spot};
 
+use super::find::Search;
 use super::load::{self, Page};
 use super::pick::{self, Picked};
 use super::{MOST_PAGES, ReviewPane};
@@ -32,7 +31,7 @@ const AROUND: usize = 5;
 /// One file kept ready to show.
 pub(super) struct Shown {
     pub page: Page,
-    state: Option<Entity<DiffState>>,
+    pub state: Option<Entity<DiffState>>,
     /// The person has moved in it, so a reload has a place to keep.
     moved: bool,
     _heard: Option<Subscription>,
@@ -47,7 +46,7 @@ pub(super) struct Pointer {
     picked: Option<(String, Side, Picked)>,
     pub search: Option<Search>,
     /// The line to show once the file is read.
-    goal: Option<(Side, usize)>,
+    pub goal: Option<(Side, usize)>,
     /// The file being read.
     reading: Option<String>,
 }
@@ -64,12 +63,6 @@ impl Shown {
     pub fn state(&self) -> Option<&Entity<DiffState>> {
         self.state.as_ref()
     }
-}
-
-/// A name looked for in the whole repository.
-pub(super) struct Search {
-    pub name: String,
-    pub hits: Option<Vec<Hit>>,
 }
 
 /// What a box's text is for.
@@ -176,7 +169,7 @@ fn stretches(text: &str, (first, last): (usize, usize), (from, to): (usize, usiz
 }
 
 impl ReviewPane {
-    fn shown(&self) -> Option<&Shown> {
+    pub(super) fn shown(&self) -> Option<&Shown> {
         let path = self.here.path.as_deref()?;
         self.pages.iter().find(|shown| shown.page.path == path)
     }
@@ -201,10 +194,14 @@ impl ReviewPane {
             Some(at) => {
                 let shown = self.pages.remove(at);
                 self.pages.push(shown);
+                self.refind_from(line, cx);
                 self.reach_goal(cx);
                 self.freshen(cx);
             }
-            None => self.read_page(path, cx),
+            None => {
+                self.refind_from(line, cx);
+                self.read_page(path, cx);
+            }
         }
     }
 
@@ -294,6 +291,7 @@ impl ReviewPane {
                 self.pages.remove(at);
             }
         }
+        self.refind(cx);
         self.reach_goal(cx);
     }
 
@@ -313,7 +311,7 @@ impl ReviewPane {
         }
     }
 
-    fn reach_goal(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reach_goal(&mut self, cx: &mut Context<Self>) {
         let Some(at) = self.pages.iter().position(|shown| Some(&shown.page.path) == self.here.path.as_ref()) else {
             return;
         };
@@ -737,107 +735,7 @@ impl ReviewPane {
 
     /// Look for a name in the whole repository at the version on screen.
     pub(super) fn look_for(&mut self, name: String, cx: &mut Context<Self>) {
-        let Some(span) = self.reading.as_ref().and_then(|reading| Some(reading.look.as_ref()?.span.clone())) else {
-            return;
-        };
-        self.source.search = Some(Search { name: name.clone(), hits: None });
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let wanted = name.clone();
-            let found = cx.background_executor().spawn(async move { span.search(&wanted) }).await;
-            this.update(cx, |pane, cx| {
-                let Some(search) = pane.source.search.as_mut().filter(|search| search.name == name) else { return };
-                match found {
-                    Ok(hits) => search.hits = Some(hits),
-                    Err(err) => {
-                        pane.failure = Some(err.to_string());
-                        pane.source.search = None;
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    fn search_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let p = self.palette;
-        let search = self.source.search.as_ref()?;
-        let row = |(at, hit): (usize, &Hit), cx: &mut Context<Self>| {
-            let (path, line) = (hit.path.clone(), hit.line);
-            div()
-                .id(("pane-hit", at))
-                .debug_selector(move || format!("pane-hit-{at}"))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .px(px(10.))
-                .py(px(3.))
-                .cursor_pointer()
-                .hover(|row| row.bg(p.card_hi))
-                .font_family(MONO)
-                .text_size(px(11.))
-                .child(div().flex_none().w(px(76.)).text_color(p.good).child(if hit.defines {
-                    "definition"
-                } else {
-                    ""
-                }))
-                .child(
-                    div()
-                        .flex_none()
-                        .max_w(px(300.))
-                        .truncate()
-                        .text_color(p.ink_dim)
-                        .child(SharedString::from(format!("{}:{}", hit.path, hit.line))),
-                )
-                .child(div().flex_1().min_w(px(0.)).truncate().child(SharedString::from(hit.text.trim().to_string())))
-                .on_click(cx.listener(move |pane, _, _, cx| {
-                    pane.source.search = None;
-                    pane.open_file(&path, Some(line), cx);
-                }))
-        };
-        let body = match &search.hits {
-            None => div().p(px(10.)).child(crate::throb::spinner(p.ink_dim)).into_any_element(),
-            Some(hits) if hits.is_empty() => {
-                div().p(px(10.)).text_size(px(12.)).text_color(p.ink_faint).child("nothing found").into_any_element()
-            }
-            Some(hits) => {
-                let rows: Vec<_> = hits.iter().enumerate().map(|hit| row(hit, cx)).collect();
-                div()
-                    .id("pane-hits")
-                    .max_h(px(260.))
-                    .overflow_y_scrollbar()
-                    .py(px(4.))
-                    .children(rows)
-                    .into_any_element()
-            }
-        };
-        Some(
-            div()
-                .debug_selector(|| "pane-search".to_string())
-                .flex_none()
-                .border_t_1()
-                .border_color(p.line)
-                .bg(p.panel)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .px(px(10.))
-                        .pt(px(7.))
-                        .text_size(px(12.))
-                        .child(div().font_family(MONO).child(SharedString::from(search.name.clone())))
-                        .child(div().flex_1())
-                        .child(self.sign("search-close", IconName::X).on_click(cx.listener(|pane, _, _, cx| {
-                            pane.source.search = None;
-                            cx.notify();
-                        }))),
-                )
-                .child(body)
-                .into_any_element(),
-        )
+        self.search(name, true, cx);
     }
 
     // --- drawing ------------------------------------------------------------
@@ -878,6 +776,7 @@ impl ReviewPane {
         };
         whole()
             .child(self.file_bar(&path, cx))
+            .children(self.find_bar(cx))
             .children(reading.file(&path).and_then(|file| super::renamed::banner(file, &p)))
             .child(
                 div()
@@ -921,6 +820,12 @@ impl ReviewPane {
                     .child(div().text_color(p.bad).child(format!("\u{2212}{}", file.removed)))
             }))
             .children(changed.is_none().then(|| div().text_size(px(11.)).text_color(p.ink_faint).child("not changed")))
+            .child(
+                self.sign("find", IconName::Search)
+                    .when(self.find.open, |sign| sign.text_color(p.accent_lt))
+                    .tooltip(super::tip(crate::keys::shown("find in this file (\u{2318}F)")))
+                    .on_click(cx.listener(|pane, _, _, cx| pane.ask_find(false, cx))),
+            )
             .child(
                 self.sign("comment-file", IconName::MessageSquarePlus)
                     .tooltip(super::tip("comment on this file"))
@@ -1065,6 +970,14 @@ impl ReviewPane {
             for (line, bytes) in stretches(shown.page.text(*side), *lines, *span) {
                 spans.push(DiffSpanHighlight::new(at(*side, line), bytes).with_background(mix(p.accent, CLEAR, 0.35)));
             }
+        }
+        for (nth, found) in self.find.found.iter().enumerate() {
+            let mark = DiffSpanHighlight::new(at(found.side, found.line), found.bytes.clone());
+            spans.push(if self.find.at == Some(nth) {
+                mark.with_background(p.accent).with_foreground(p.bg)
+            } else {
+                mark.with_background(mix(p.accent, CLEAR, 0.4))
+            });
         }
         let link = self.source.over.as_ref().filter(|_| self.source.linking);
         let link = link.and_then(|over| Some((over.position().clone(), pick::name_at(over.text(), over.offset())?)));
