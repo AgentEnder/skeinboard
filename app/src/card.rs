@@ -10,7 +10,7 @@ use crate::derive::{self, CiShape, Tone};
 use crate::kit::{marked, sign};
 use crate::model::{Herdr, Ref, Task};
 use crate::overlay::tip;
-use crate::theme::{BLACK, CLEAR, Palette, WHITE, alpha, mix};
+use crate::theme::{BLACK, CLEAR, Palette, WHITE, alpha, lightness, mix};
 
 pub use crate::fonts::MONO;
 
@@ -30,6 +30,19 @@ pub fn bevel(light: f32, dark: f32) -> Vec<BoxShadow> {
     ]
 }
 
+/// The edge of something that stands up from its panel: the bevel, or under
+/// hard edges two tones a pixel wide, lit from the top left.
+pub fn raised(p: &Palette, light: f32, dark: f32) -> Vec<BoxShadow> {
+    if !p.hard {
+        return bevel(light, dark);
+    }
+    vec![
+        BoxShadow::new(px(1.), px(1.), alpha(WHITE, 0.9)).inset(),
+        BoxShadow::new(px(-1.), px(-1.), alpha(BLACK, 0.55)).inset(),
+        BoxShadow::new(px(-2.), px(-2.), alpha(BLACK, 0.2)).inset(),
+    ]
+}
+
 /// Beveled cartridge-era lettering: the text over a darker copy of itself a
 /// pixel down, and a black one under that. On light panels the shadows would
 /// smudge dark text, so it is plain there.
@@ -42,7 +55,16 @@ pub fn lettering(text: impl Into<SharedString>, size: f32, p: &Palette) -> gpui:
 
 /// Lettering on a title bar, which is the accent colour.
 pub fn bar_lettering(text: impl Into<SharedString>, size: f32, p: &Palette) -> gpui::Div {
-    letters(text, size, p, p.bg, &[(1., p.accent_dk.into())])
+    // Light lettering stands off a dark bar on a shadow. Dark lettering needs none.
+    if lightness(p.title_ink) < lightness(p.title) {
+        return letters(text, size, p, p.title_ink, &[]);
+    }
+    letters(text, size, p, p.title_ink, &[(1., mix(p.title, BLACK, 0.45).into())])
+}
+
+/// Lettering on the header, where the pack gives it a colour of its own.
+pub fn strip_lettering(text: impl Into<SharedString>, size: f32, p: &Palette) -> gpui::Div {
+    letters(text, size, p, p.strip_ink, &[])
 }
 
 /// Heavy text in the pack's heading font, over copies of itself that each sit
@@ -76,7 +98,7 @@ fn chip(p: &Palette) -> gpui::Div {
         .flex_none()
         .px(px(6.))
         .py(px(3.))
-        .rounded(px(4.))
+        .rounded(px(p.corner(4.)))
         .border_1()
         .border_color(p.line)
         .bg(alpha(BLACK, 0.3))
@@ -94,6 +116,7 @@ pub fn card(
     lit: bool,
     compact: bool,
     see_through: bool,
+    skin: Option<AnyElement>,
     jump: &Jump,
     title: AnyElement,
     wait: Option<(String, String)>,
@@ -102,6 +125,7 @@ pub fn card(
     let (clock, stale) = derive::clock_of(t, lane, now);
     let stacked = t.stack.as_ref().is_some_and(|s| !s.on.is_empty());
     let refs = t.issues.iter().chain(&t.prs);
+    let skinned = skin.is_some();
 
     div()
         .flex()
@@ -109,7 +133,9 @@ pub fn card(
         .flex_none()
         .px(px(if compact { 8. } else { 10. }))
         .py(px(if compact { 6. } else { 9. }))
-        .bg(if see_through {
+        .bg(if skin.is_some() {
+            gpui::Background::from(CLEAR)
+        } else if see_through {
             gpui::Background::from(mix(p.card, CLEAR, 0.8))
         } else {
             linear_gradient(180., linear_color_stop(p.card, 0.), linear_color_stop(mix(p.card, p.bg, 0.72), 1.))
@@ -117,6 +143,8 @@ pub fn card(
         .border_1()
         .border_color(if lit {
             p.accent
+        } else if skin.is_some() {
+            CLEAR
         } else if p.chrome.solid() {
             p.line
         } else {
@@ -125,15 +153,20 @@ pub fn card(
         .rounded(px(p.radius))
         .when(stacked, |card| card.border_dashed())
         .relative()
-        .shadow(bevel(0.08, 0.4))
-        .hover(|card| {
-            // Lit, and lifted a pixel.
-            card.top(px(-1.)).bg(linear_gradient(
+        .shadow(if skin.is_some() { vec![] } else { raised(p, 0.08, 0.4) })
+        .hover(move |card| {
+            // Lifted a pixel, and lit where no picture covers it.
+            let card = card.top(px(-1.));
+            if skinned {
+                return card;
+            }
+            card.bg(linear_gradient(
                 180.,
                 linear_color_stop(p.card_hi, 0.),
                 linear_color_stop(mix(p.card_hi, p.bg, 0.8), 1.),
             ))
         })
+        .children(skin)
         .child(
             div()
                 .flex()
@@ -181,7 +214,7 @@ fn tags(t: &Task, p: &Palette) -> Option<impl IntoElement> {
             .line_height(gpui::phi())
             .px(px(5.))
             .py(px(2.))
-            .rounded(px(999.))
+            .rounded(px(p.pill()))
             .bg(CLEAR)
             .border_color(p.line)
             .font_family(MONO)
@@ -258,7 +291,7 @@ fn reasons(t: &Task, p: &Palette) -> Option<impl IntoElement> {
                 .text_ellipsis()
                 .px(px(6.))
                 .py(px(3.))
-                .rounded(px(4.))
+                .rounded(px(p.corner(4.)))
                 .border_1()
                 .border_color(mix(p.mine, CLEAR, 0.34))
                 .bg(mix(p.mine, CLEAR, 0.14))
@@ -371,7 +404,7 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
         .gap_y(px(4.))
         .px(px(6.))
         .py(px(4.))
-        .rounded(px(5.))
+        .rounded(px(p.corner(5.)))
         .bg(alpha(BLACK, 0.26))
         .text_color(p.ink_dim)
         .child(
@@ -412,7 +445,7 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
                 .flex_none()
                 .px(px(5.))
                 .py(px(2.))
-                .rounded(px(4.))
+                .rounded(px(p.corner(4.)))
                 .border_1()
                 .border_color(p.ink_faint)
                 .font_family(MONO)
@@ -438,7 +471,7 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
                 .flex_none()
                 .px(px(5.))
                 .py(px(2.))
-                .rounded(px(4.))
+                .rounded(px(p.corner(4.)))
                 .font_family(MONO)
                 .text_size(px(10.))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -452,7 +485,7 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
             if state_tone == Tone::Draft {
                 st.px(px(5.))
                     .py(px(2.))
-                    .rounded(px(4.))
+                    .rounded(px(p.corner(4.)))
                     .border_1()
                     .border_dashed()
                     .border_color(p.ink_dim)

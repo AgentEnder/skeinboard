@@ -119,8 +119,11 @@ A pack in your directory replaces a built-in pack with the same id.
 | `layout.density`   | no       | `cozy` or `compact`                                                                           |
 | `layout.pixelArt`  | no       | `true` when the icons are small sprites that should scale without smoothing                   |
 | `layout.chrome`    | no       | `glass`, `solid` or `window`, described below                                                 |
-| `fonts`            | no       | font names for `heading` and `body`, described below                                          |
-| `sfx`              | no       | sounds for `move`, `lane`, `act`, `alert`, `scan`, `error`, `hover` and `press`               |
+| `layout.edges`     | no       | `soft` or `hard`. `hard` gives buttons and tags a two-tone edge, lit from the top left        |
+| `layout.footer`    | no       | `plain` or `taskbar`. `taskbar` adds a start button and a clock to the bottom bar             |
+| `fonts`            | no       | font names for `heading` and `body`, and font `files`, described below                        |
+| `skin`             | no       | pictures the columns, cards, buttons and bars are drawn with, described below                 |
+| `sfx`              | no       | sounds for `move`, `lane`, `act`, `alert`, `scan`, `error`, `hover`, `press` and `start`      |
 | `laneSfx`          | no       | one sound per column, played as the cursor enters it                                          |
 | `volume`           | no       | 0 to 1, for sound effects                                                                     |
 | `music`            | no       | a list of tracks. One is picked per load and looped                                           |
@@ -142,6 +145,8 @@ Column keys are the lane ids `todo`, `community`, `active`, `mine`, `review` and
 
 Under `solid` and `window` the backdrop shows only between the columns.
 
+The start button of a `taskbar` footer shows the pack's `logo` icon and opens the command palette. The `start` sound plays once, as the board opens.
+
 ### Fonts
 
 `fonts` names the fonts the board is lettered in.
@@ -152,6 +157,54 @@ Under `solid` and `window` the backdrop shows only between the columns.
 
 `heading` letters the column headings and the title of every window. `body` letters the rest, apart from fixed-width text. A font has to be installed on the computer, and one that is not falls back to the system's font.
 
+A pack can bring its own fonts. List the `.ttf` and `.otf` files under `files`, and name the family they hold as `heading` or `body`.
+
+```json
+{
+  "fonts": {
+    "heading": "Selawik",
+    "body": "Selawik",
+    "files": ["fonts/selawk.ttf", "fonts/selawkb.ttf"]
+  }
+}
+```
+
+Ship only fonts whose licence lets you.
+
+### Skin
+
+A skin replaces what the board paints with the pack's own pictures. Each part is a PNG cut into nine pieces. The corners keep their size, and the edges and the middle fill the space between.
+
+```json
+{
+  "skin": {
+    "scale": 2,
+    "controls": "skin/controls.png",
+    "controlsSide": "right",
+    "parts": {
+      "bar": { "src": "skin/bar.png", "slice": [18, 16, 8, 16] },
+      "button": { "src": "skin/button.png", "slice": [8, 8, 8, 8], "fill": "stretch" }
+    }
+  }
+}
+```
+
+| Part      | What it draws                                                             |
+| --------- | ------------------------------------------------------------------------- |
+| `column`  | a column, behind its cards                                                |
+| `bar`     | a column's title bar                                                      |
+| `card`    | a card                                                                    |
+| `button`  | a button                                                                  |
+| `primary` | a button in the accent colour. Without it these use `button`              |
+| `start`   | the start button of a `taskbar` footer. Without it the button is `button` |
+| `strip`   | the bar across the top and the one across the bottom                      |
+
+`slice` is how much of the top, right, bottom and left keeps its size, in the picture's own pixels. `fill` is `stretch` or `tile`, and says how the edges and the middle cover their space. `scale` is how many of the picture's pixels make one point, so a picture drawn for a sharp display sets `2`.
+
+`controls` is one picture shown at the end of every title bar, such as a window's close and minimise buttons. It is for show and takes no clicks. `controlsSide` is `left` or `right`.
+
+A part with a picture loses the board's own fill, border and shadow. Its lettering still takes its colour from the tokens.
+
 ### Tokens
 
 Token names are CSS custom properties. The board reads these:
@@ -159,11 +212,17 @@ Token names are CSS custom properties. The board reads these:
 - `--bg`, `--panel`, `--card`, `--card-hi`, `--line`
 - `--ink`, `--ink-dim`, `--ink-faint`
 - `--accent`, `--accent-lt`, `--accent-dk`
+- `--title`, `--title-lt`, `--title-ink`
+- `--strip`, `--strip-ink`
 - `--good`, `--bad`
 - `--todo`, `--community`, `--active`, `--mine`, `--review`
 - `--radius`
 
 A colour is `#rgb`, `#rrggbb` or `#rrggbbaa`. `--radius` is a number of pixels, such as `6px`. A token that is left out or does not parse keeps the board's default.
+
+`--title` and `--title-lt` colour a column's title bar under `window` chrome, and `--title-ink` letters it. Left out, they follow the accent. `--strip` colours the bars across the top and the bottom, and `--strip-ink` letters them.
+
+Tags and chips follow `--radius`. Under 5 pixels a pill becomes a box with that corner.
 
 ### Music and backdrop entries
 
@@ -187,11 +246,13 @@ An entry in `music` or `backdrops` is a path, or an object with a `src`.
 
 An `.mp4` holds H.264 video, and a `.webm` holds VP8 or VP9. macOS also plays HEVC in an `.mp4`, but Linux and Windows do not. A video loops unless `loop` is `false`. A video that plays once settles on the still named by `then`, which must be an image. `dim` and `volume` take 0 to 1.
 
+An image with `"tile": true` repeats across the window at its own size instead of being stretched over it. Draw a tile one pixel to the point.
+
 ### What a pack cannot do
 
 - A pack cannot reorder the columns. A manifest that sets `layout.columns` is refused.
 - A pack cannot name a file outside its own directory, or by an absolute path.
-- A pack cannot name a file type other than the image, audio and video types above.
+- A pack cannot name a file type other than the image, audio, video and font types above.
 - A token value cannot contain `;`, `{`, `}`, `<` or `>`.
 
 The repo's own notes on the format are in [themes/README.md](../themes/README.md).

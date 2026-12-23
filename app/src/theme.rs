@@ -23,8 +23,10 @@ pub struct Manifest {
     /// A pack's own names for the columns, where it gives any.
     pub headings: HashMap<String, String>,
     pub icons: HashMap<String, String>,
-    /// Font names for `heading` and `body`.
-    pub fonts: HashMap<String, String>,
+    #[serde(deserialize_with = "lenient")]
+    pub fonts: Fonts,
+    #[serde(deserialize_with = "lenient")]
+    pub skin: Skin,
     pub motion: HashMap<String, String>,
     pub layout: Layout,
     pub sfx: HashMap<String, String>,
@@ -44,6 +46,54 @@ pub struct Layout {
     pub pixel_art: bool,
     #[serde(deserialize_with = "Chrome::read")]
     pub chrome: Chrome,
+    #[serde(deserialize_with = "word")]
+    pub edges: Option<String>,
+    #[serde(deserialize_with = "word")]
+    pub footer: Option<String>,
+}
+
+/// The fonts a pack names, and the font files it brings.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Fonts {
+    pub heading: Option<String>,
+    pub body: Option<String>,
+    pub files: Vec<String>,
+}
+
+/// The pictures a pack draws its chrome with.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Skin {
+    /// How many of a picture's pixels make one of the window's points.
+    pub scale: Option<f32>,
+    /// A picture for the end of each column's title bar.
+    pub controls: Option<String>,
+    /// `left` puts that picture at the bar's left end.
+    pub controls_side: Option<String>,
+    pub parts: HashMap<String, SkinPart>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct SkinPart {
+    pub src: String,
+    /// How much of the top, right, bottom and left keeps its size.
+    pub slice: [u32; 4],
+    pub fill: Option<String>,
+}
+
+/// A part of the manifest that reads as empty when it is not what the app
+/// expects. A broken pack is listed beside the good ones, and one odd value
+/// must not stop the list from parsing.
+fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(from: D) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(from)?).unwrap_or_default())
+}
+
+/// A value that is text, or nothing. A broken pack is listed beside the good
+/// ones, so a value of another kind must not stop the list from parsing.
+fn word<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    Ok(serde_json::Value::deserialize(from)?.as_str().map(str::to_string))
 }
 
 /// How the columns, cards and bars are painted over a backdrop.
@@ -63,10 +113,9 @@ impl Chrome {
         self != Self::Glass
     }
 
-    /// A broken pack is listed beside the good ones, so a value this does not
-    /// know reads as glass and the list still parses.
+    /// A value this does not know reads as glass.
     fn read<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-        Ok(match serde_json::Value::deserialize(from)?.as_str() {
+        Ok(match word(from)?.as_deref() {
             Some("solid") => Self::Solid,
             Some("window") => Self::Window,
             _ => Self::Glass,
@@ -86,6 +135,8 @@ pub struct Variation {
     pub then: Option<String>,
     pub dim: Option<f32>,
     pub volume: Option<f32>,
+    /// A backdrop that repeats at its own size.
+    pub tile: bool,
 }
 
 #[derive(Deserialize)]
@@ -100,6 +151,7 @@ enum VariationEntry {
         then: Option<String>,
         dim: Option<f32>,
         volume: Option<f32>,
+        tile: Option<bool>,
     },
 }
 
@@ -107,8 +159,8 @@ impl From<VariationEntry> for Variation {
     fn from(entry: VariationEntry) -> Self {
         match entry {
             VariationEntry::Path(src) => Self { src, looping: true, ..Self::default() },
-            VariationEntry::Full { src, title, looping, then, dim, volume } => {
-                Self { src, title, looping: looping.unwrap_or(true), then, dim, volume }
+            VariationEntry::Full { src, title, looping, then, dim, volume, tile } => {
+                Self { src, title, looping: looping.unwrap_or(true), then, dim, volume, tile: tile.unwrap_or(false) }
             }
         }
     }
@@ -212,6 +264,17 @@ pub struct Palette {
     pub review: Rgba,
     pub radius: f32,
     pub chrome: Chrome,
+    /// A column's title bar under `Chrome::Window`: its two shades and its lettering.
+    pub title: Rgba,
+    pub title_lt: Rgba,
+    pub title_ink: Rgba,
+    /// The header's and footer's own colour, where the pack gives one, and the text on it.
+    pub strip: Option<Rgba>,
+    pub strip_ink: Rgba,
+    /// Edges are two hard tones, lit from the top left, and not a soft shade.
+    pub hard: bool,
+    /// The footer is a taskbar, with a start button and a clock.
+    pub taskbar: bool,
     /// The pack's fonts, where it names any.
     pub heading_font: Option<&'static str>,
     pub body_font: Option<&'static str>,
@@ -254,6 +317,13 @@ impl Default for Palette {
             review: c("#5ab0ff"),
             radius: 9.0,
             chrome: Chrome::Glass,
+            title: c("#ffcf3f"),
+            title_lt: c("#ffe9a0"),
+            title_ink: c("#0a0e1a"),
+            strip: None,
+            strip_ink: c("#9aa6bf"),
+            hard: false,
+            taskbar: false,
             heading_font: None,
             body_font: None,
         }
@@ -292,16 +362,49 @@ impl Palette {
         if let Some(px) = tokens.get("--radius").and_then(|v| v.trim_end_matches("px").parse().ok()) {
             p.radius = px;
         }
-        p.chrome = pack.manifest.layout.chrome;
-        let font = |slot: &str| pack.manifest.fonts.get(slot).map(|name| font_name(name.trim()));
-        p.heading_font = font("heading");
-        p.body_font = font("body");
+        // What a pack leaves out follows from the colours it did give.
+        let given = |name: &str| tokens.get(name).and_then(|v| parse_color(v));
+        p.title = given("--title").unwrap_or(p.accent);
+        p.title_lt = given("--title-lt").unwrap_or(mix(p.title, p.accent_lt, 0.55));
+        p.title_ink = given("--title-ink").unwrap_or(p.bg);
+        p.strip = given("--strip");
+        p.strip_ink = given("--strip-ink").unwrap_or(p.ink_dim);
+        let layout = &pack.manifest.layout;
+        p.chrome = layout.chrome;
+        p.hard = layout.edges.as_deref() == Some("hard");
+        p.taskbar = layout.footer.as_deref() == Some("taskbar");
+        let font = |name: &Option<String>| name.as_deref().map(|name| font_name(name.trim()));
+        p.heading_font = font(&pack.manifest.fonts.heading);
+        p.body_font = font(&pack.manifest.fonts.body);
         p
+    }
+
+    /// A corner no rounder than `most`, so small parts follow the pack's corners.
+    pub fn corner(&self, most: f32) -> f32 {
+        self.radius.min(most)
+    }
+
+    /// A pill's corner. A pack with sharp corners has no pills.
+    pub fn pill(&self) -> f32 {
+        if self.radius < 5. { self.radius } else { 999. }
+    }
+
+    /// The font for buttons and labels: the pack's body font, or the fixed-width one.
+    pub fn label_font(&self) -> &'static str {
+        self.body_font.unwrap_or(crate::card::MONO)
+    }
+
+    /// The strong and the quiet text colour on the header and the footer.
+    pub fn strip_inks(&self) -> (Rgba, Rgba) {
+        match self.strip {
+            Some(strip) => (self.strip_ink, mix(self.strip_ink, strip, 0.72)),
+            None => (self.ink, self.ink_dim),
+        }
     }
 
     /// Whether the panels are light, with dark ink on them.
     pub fn light(&self) -> bool {
-        0.2126 * self.panel.r + 0.7152 * self.panel.g + 0.0722 * self.panel.b > 0.5
+        lightness(self.panel) > 0.5
     }
 
     pub fn lane(&self, lane: &str) -> Rgba {
@@ -314,6 +417,11 @@ impl Palette {
             _ => self.good,
         }
     }
+}
+
+/// How light a colour looks, from 0 to 1.
+pub fn lightness(color: Rgba) -> f32 {
+    0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
 }
 
 /// `#rgb`, `#rrggbb` or `#rrggbbaa`.
@@ -450,10 +558,53 @@ mod tests {
     }
 
     #[test]
+    fn a_palette_fills_in_the_bar_colours_a_pack_leaves_out() {
+        let mut pack = Pack::default();
+        pack.manifest.tokens.insert("--accent".into(), "#0054e3".into());
+        pack.manifest.tokens.insert("--bg".into(), "#ffffff".into());
+        let p = Palette::of(&pack);
+        assert!(close(p.title.b, 0.89) && close(p.title_ink.r, 1.0) && p.strip.is_none());
+        assert!(!p.hard && !p.taskbar && p.pill() == 999.);
+
+        pack.manifest.tokens.insert("--title".into(), "#000080".into());
+        pack.manifest.tokens.insert("--strip".into(), "#245edb".into());
+        pack.manifest.tokens.insert("--strip-ink".into(), "#ffffff".into());
+        pack.manifest.tokens.insert("--radius".into(), "2px".into());
+        pack.manifest.layout.edges = Some("hard".into());
+        pack.manifest.layout.footer = Some("taskbar".into());
+        let p = Palette::of(&pack);
+        assert!(close(p.title.b, 0.5) && p.strip.is_some() && close(p.strip_inks().0.r, 1.0));
+        assert!(p.hard && p.taskbar && p.pill() == 2. && p.corner(4.) == 2.);
+    }
+
+    #[test]
+    fn a_manifest_reads_its_fonts_its_skin_and_a_tiled_backdrop() {
+        let m: Manifest = serde_json::from_str(
+            r#"{ "fonts": { "heading": "Face", "files": ["fonts/face.ttf"] },
+                 "skin": { "scale": 2, "controls": "skin/c.png",
+                           "parts": { "bar": { "src": "skin/bar.png", "slice": [4, 6, 2, 6], "fill": "tile" } } },
+                 "backdrops": [{ "src": "backdrops/weave.png", "tile": true }, "backdrops/sky.jpg"] }"#,
+        )
+        .unwrap();
+        assert_eq!((m.fonts.heading.as_deref(), m.fonts.files.len()), (Some("Face"), 1));
+        assert_eq!((m.skin.scale, m.skin.parts["bar"].slice), (Some(2.), [4, 6, 2, 6]));
+        assert!(m.backdrops[0].tile && !m.backdrops[1].tile);
+        // A part of another shape reads as empty, and the rest of the manifest still reads.
+        let odd: Manifest = serde_json::from_str(r#"{ "name": "Odd", "fonts": "Tahoma", "skin": [1] }"#).unwrap();
+        assert!(odd.name == "Odd" && odd.fonts.heading.is_none() && odd.skin.parts.is_empty());
+    }
+
+    #[test]
+    fn a_layout_word_of_another_kind_reads_as_nothing() {
+        let m: Manifest = serde_json::from_str(r#"{ "layout": { "edges": 3, "footer": "taskbar" } }"#).unwrap();
+        assert_eq!((m.layout.edges, m.layout.footer.as_deref()), (None, Some("taskbar")));
+    }
+
+    #[test]
     fn a_palette_carries_the_fonts_a_pack_names() {
         let mut pack = Pack::default();
         assert_eq!(Palette::of(&pack).heading_font, None);
-        pack.manifest.fonts.insert("heading".into(), " Trebuchet MS ".into());
+        pack.manifest.fonts.heading = Some(" Trebuchet MS ".into());
         let p = Palette::of(&pack);
         assert_eq!((p.heading_font, p.body_font), (Some("Trebuchet MS"), None));
         // The same name is kept once.
