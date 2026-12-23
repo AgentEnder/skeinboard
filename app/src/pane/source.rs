@@ -829,6 +829,12 @@ impl ReviewPane {
                     .child(div().text_color(p.bad).child(format!("\u{2212}{}", file.removed)))
             }))
             .children(changed.is_none().then(|| div().text_size(px(11.)).text_color(p.ink_faint).child("not changed")))
+            .children(changed.is_some().then(|| {
+                let read = self.read.contains(path);
+                self.read_box("read", "file", " (r)", read)
+                    .when(read, |sign| sign.text_color(p.good))
+                    .on_click(cx.listener(|pane, _, _, cx| pane.turn_read(cx)))
+            }))
             .child(
                 self.sign("find", IconName::Search)
                     .when(self.find.open, |sign| sign.text_color(p.accent_lt))
@@ -994,6 +1000,8 @@ impl ReviewPane {
                 }
             }
         }
+        let (boxes, veils) = self.hunk_marks(&shown.page.path, &path);
+        marked.extend(veils);
         // The kit lets go of its own marks when the pointer moves on, and what is picked stays picked.
         if let Some((on, side, Picked { lines, span: Some(span) })) = &self.source.picked
             && on == &shown.page.path
@@ -1016,7 +1024,7 @@ impl ReviewPane {
         spans
             .extend(link.map(|(at, name)| DiffSpanHighlight::new(at, name).with_underline().with_foreground(p.review)));
         let pane = cx.weak_entity();
-        let (hovers, clicks, adds) = (pane.clone(), pane.clone(), pane.clone());
+        let (hovers, clicks, adds, ticks) = (pane.clone(), pane.clone(), pane.clone(), pane.clone());
         Diff::new(state)
             .header_visible(false)
             .soft_wrap(self.wrap)
@@ -1028,6 +1036,11 @@ impl ReviewPane {
                     .unwrap_or_else(|_| div().into_any_element())
             })
             .decorations(marked)
+            .gutter_markers(boxes)
+            .render_gutter_marker(move |marker, _, cx| {
+                let drawn = ticks.update(cx, |pane, cx| pane.hunk_box(marker.position(), cx)).ok().flatten();
+                drawn.unwrap_or_else(|| div().into_any_element())
+            })
             .span_highlights(spans)
             .on_add_annotation(move |range, window, cx| {
                 adds.update(cx, |pane, cx| {

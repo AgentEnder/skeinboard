@@ -103,6 +103,17 @@ pub struct Changed {
     pub stamp: String,
 }
 
+/// One run of changed lines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    /// Its first and last line on each side.
+    pub old: Option<(usize, usize)>,
+    pub new: Option<(usize, usize)>,
+    /// Names what changed, wherever in the file it is. A file that changed in
+    /// some other way than its lines has one change with no lines.
+    pub mark: String,
+}
+
 /// One commit, shortened to what a list shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Commit {
@@ -279,6 +290,71 @@ impl Place {
     }
 }
 
+/// A path as a patch's header writes it, which quotes some characters.
+fn unquoted(path: &str) -> String {
+    let path = path.trim_end_matches('\t');
+    let Some(inner) = path.strip_prefix('"').and_then(|path| path.strip_suffix('"')) else { return path.to_string() };
+    let mut out = String::new();
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        out.push(match (c, if c == '\\' { chars.next() } else { None }) {
+            (_, Some('t')) => '\t',
+            (_, Some('n')) => '\n',
+            (_, Some(escaped)) => escaped,
+            (plain, None) => plain,
+        });
+    }
+    out
+}
+
+/// The runs of changed lines in a patch with no lines around its changes.
+fn changes_in(patch: &str) -> HashMap<String, Vec<Change>> {
+    let mut found = HashMap::new();
+    let mut lines = patch.lines().peekable();
+    while let Some(line) = lines.next() {
+        let Some(names) = line.strip_prefix("diff --git ") else { continue };
+        // Both halves are one path when nothing below names another.
+        let half = names.get(names.len() / 2 + 1..).map(unquoted).unwrap_or_default();
+        let mut path = half.strip_prefix("b/").unwrap_or(&half).to_string();
+        let (mut head, mut changes) = (String::new(), Vec::new());
+        let mut seen: HashMap<u64, usize> = HashMap::new();
+        while let Some(line) = lines.next_if(|line| !line.starts_with("diff --git ")) {
+            let Some(hunk) = hunk_of(line) else {
+                let named = |lead: &str, side: &str| {
+                    Some(unquoted(line.strip_prefix(lead)?)).and_then(|path| Some(path.strip_prefix(side)?.to_string()))
+                };
+                // The new path comes last, and a deleted file has only the old one.
+                let name = named("--- ", "a/").or_else(|| named("+++ ", "b/")).or_else(|| named("rename to ", ""));
+                path = name.unwrap_or(path);
+                head.push_str(line);
+                head.push('\n');
+                continue;
+            };
+            let count = |lines: Option<(usize, usize)>| lines.map_or(0, |(first, last)| last + 1 - first);
+            let mut text = String::new();
+            // A changed line can look like a header, so the lines are counted.
+            for line in lines.by_ref().filter(|line| !line.starts_with('\\')).take(count(hunk.old) + count(hunk.new)) {
+                text.push_str(line);
+                text.push('\n');
+            }
+            let name = hash(&text);
+            let twins = seen.entry(name).or_default();
+            changes.push(Change { old: hunk.old, new: hunk.new, mark: format!("{name:016x}.{twins}") });
+            *twins += 1;
+        }
+        if changes.is_empty() {
+            changes.push(Change { old: None, new: None, mark: format!("{:016x}", hash(&head)) });
+        }
+        found.insert(path, changes);
+    }
+    found
+}
+
+/// FNV-1a, which is the same in every build, so it can be kept.
+fn hash(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3))
+}
+
 /// Text split at its NUL bytes, with nothing for the last one.
 fn pieces(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
     bytes.split(|b| *b == 0).filter(|piece| !piece.is_empty()).map(|piece| String::from_utf8_lossy(piece).into_owned())
@@ -401,6 +477,24 @@ impl Span {
         let whole = self.diff(&["-U1000000"], &paths)?;
         let read = if whole.len() > MOST_PATCH { self.diff(&[&format!("-U{AROUND}")], &paths)? } else { whole };
         Ok(String::from_utf8_lossy(&read).into_owned())
+    }
+
+    /// Every run of changed lines, by the path of its file.
+    pub fn changes(&self, files: &[Changed]) -> Result<HashMap<String, Vec<Change>>> {
+        let patch = self.diff(&["-U0", "--full-index"], &[])?;
+        let mut found = changes_in(&String::from_utf8_lossy(&patch));
+        if let At::Tree(tree) = &self.head {
+            for file in files.iter().filter(|file| file.untracked) {
+                let text = within(tree, &file.path).ok().and_then(|at| read_text(&at));
+                let patch = match &text {
+                    Some(text) => added_patch(&file.path, text),
+                    None => format!("diff --git a/{0} b/{0}\nbinary {1}\n", file.path, file.stamp),
+                };
+                // The path is as it is on disk, where a patch may quote it.
+                found.extend(changes_in(&patch).into_values().next().map(|changes| (file.path.clone(), changes)));
+            }
+        }
+        Ok(found)
     }
 
     /// The first and last line of each hunk on the old side and the new one,
@@ -924,6 +1018,56 @@ mod tests {
         assert_eq!(paths("SECONDS"), ["src/0.rs"], "a capital makes case count");
         assert_eq!(paths("s.c"), [""; 0], "the text is not a pattern");
         assert_eq!(paths("  "), [""; 0]);
+    }
+
+    #[test]
+    fn a_change_keeps_its_mark_until_its_own_lines_change() {
+        let repo = repo();
+        let numbered = |edits: &[(usize, &str)]| -> String {
+            (1..=40)
+                .map(|at| match edits.iter().find(|(line, _)| *line == at) {
+                    Some((_, text)) => format!("{text}\n"),
+                    None => format!("{at}\n"),
+                })
+                .collect()
+        };
+        write(&repo.tree, "a b.txt", &numbered(&[]));
+        commit(&repo.tree, "base");
+        let base = sh(&repo.tree, &["rev-parse", "HEAD"]);
+        let read = || {
+            let head = At::Tree(repo.tree.clone());
+            let span = Span { dir: repo.tree.clone(), base: base.clone(), head, commit: base.clone() };
+            span.changes(&span.files().unwrap()).unwrap()
+        };
+        write(&repo.tree, "a b.txt", &numbered(&[(5, "-- x"), (20, "same"), (30, "same")]));
+        write(&repo.tree, "new.txt", "one\ntwo\n");
+        let first = read();
+        let of = &first["a b.txt"];
+        assert_eq!(
+            of.iter().map(|change| change.new).collect::<Vec<_>>(),
+            [Some((5, 5)), Some((20, 20)), Some((30, 30))]
+        );
+        assert_eq!(first["new.txt"].len(), 1);
+
+        // Committing changes nothing, and neither does an edit elsewhere.
+        commit(&repo.tree, "one");
+        assert_eq!(read(), first);
+        write(&repo.tree, "a b.txt", &format!("top\n{}", numbered(&[(5, "-- x"), (20, "other"), (30, "same")])));
+        let then = &read()["a b.txt"];
+        let marks = |changes: &[Change]| changes.iter().map(|change| change.mark.clone()).collect::<Vec<_>>();
+        let (had, has) = (marks(of), marks(then));
+        assert_eq!(has.len(), 4);
+        assert_eq!((&has[1], &has[3]), (&had[0], &had[2]));
+        assert!(!had.contains(&has[0]) && !had.contains(&has[2]));
+
+        // A file that only moved has a change of its own, under its new name.
+        sh(&repo.tree, &["checkout", "-q", "--", "."]);
+        sh(&repo.tree, &["rm", "-q", "new.txt"]);
+        write(&repo.tree, "a b.txt", &numbered(&[]));
+        sh(&repo.tree, &["mv", "a b.txt", "c d.txt"]);
+        let moved = read();
+        assert_eq!(moved.keys().collect::<Vec<_>>(), ["c d.txt"]);
+        assert_eq!((moved["c d.txt"][0].old, moved["c d.txt"][0].new), (None, None));
     }
 
     #[test]

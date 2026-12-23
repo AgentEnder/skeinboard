@@ -397,6 +397,57 @@ fn the_commit_on_screen_is_beside_the_file_and_a_press_copies_it(cx: &mut TestAp
     assert_eq!(copied, Some(commit));
 }
 
+#[gpui::test]
+fn what_is_read_folds_away_until_a_commit_changes_it(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    let read = |cx: &mut VisualTestContext| {
+        let mut read: Vec<String> = pane.read_with(cx, |pane, _| pane.read.iter().cloned().collect());
+        read.sort();
+        read
+    };
+    let folder = |cx: &mut VisualTestContext| {
+        pane.read_with(cx, |pane, _| pane.rows.iter().find(|row| row.path == "src").unwrap().what.clone())
+    };
+    // The first file changes in two places, and is read once both are.
+    click(cx, "pane-hunk-0");
+    assert!(read(cx).is_empty());
+    click(cx, "pane-hunk-0");
+    click(cx, "pane-hunk-0");
+    pane.update(cx, |pane, cx| pane.next_change(true, cx));
+    settle(cx);
+    click(cx, "pane-hunk-1");
+    assert_eq!(read(cx), ["src/a.rs"]);
+    press(cx, "r");
+    assert!(read(cx).is_empty(), "the key takes the mark off the file");
+    assert_eq!(folder(cx), super::What::Folder { open: true });
+
+    // A folder marks every file in it, and is shut then.
+    let row = bounds(cx, "tree-src").center();
+    cx.simulate_mouse_move(row, None, Modifiers::none());
+    cx.run_until_parked();
+    click(cx, "pane-read-src");
+    assert_eq!(read(cx), ["src/a.rs", "src/b.rs"]);
+    assert_eq!(folder(cx), super::What::Folder { open: false });
+    click(cx, "tree-src");
+    assert_eq!(folder(cx), super::What::Folder { open: true }, "it opens by hand");
+    click(cx, "tree-src");
+
+    // A commit that changes one file clears that one, and its folder opens.
+    let tree = bench.dir.join("trees/work");
+    std::fs::write(tree.join("src/b.rs"), code(20, &[(5, "let five = 5;")])).unwrap();
+    sh(&tree, &["commit", "-q", "-am", "count from five"]);
+    pane.update(cx, |pane, cx| pane.load(cx));
+    settle(cx);
+    assert_eq!(read(cx), ["src/a.rs"]);
+    assert_eq!(folder(cx), super::What::Folder { open: true });
+    no_failure(&pane, cx);
+
+    // The marks are kept with the task.
+    let kept = comments::read(&bench.ops.store.dir, TASK).unwrap().read;
+    assert!(kept.values().any(|files| files.contains_key("src/a.rs")), "{kept:?}");
+}
+
 /// What is found in the file on screen: how many places, which one is lit, and its line.
 fn found(pane: &Entity<ReviewPane>, cx: &mut VisualTestContext) -> (usize, Option<(usize, usize)>) {
     pane.read_with(cx, |pane, _| {

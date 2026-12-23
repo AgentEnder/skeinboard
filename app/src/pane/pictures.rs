@@ -403,6 +403,17 @@ pub fn draw(out: &Path, room: (f32, f32), cx: &mut VisualTestAppContext) {
                 pane.open_last_look(window, cx);
             }),
         ),
+        (
+            "pane-read",
+            Box::new(|pane, _, cx| {
+                pane.sheet = None;
+                pane.show_commented(false, cx);
+                pane.mark_read("tests", true, cx);
+                pane.mark_read("docs/limits.md", true, cx);
+                pane.go(super::Stop { path: Some("src/limits.rs".into()), line: Some(1), ..Default::default() }, cx);
+            }),
+        ),
+        ("pane-read-hunk", Box::new(|pane, _, cx| pane.read_first_hunk(cx))),
         ("pane-new-pr", Box::new(|pane, window, cx| pane.open_new_pr(window, cx))),
         (
             "pane-commit",

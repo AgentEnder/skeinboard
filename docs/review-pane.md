@@ -44,6 +44,14 @@ The stack holds the PRs that have a task on your board. To add one that is missi
 - A renamed file has its old and new paths above it, with the part that differs marked. One that was only renamed shows its whole text.
 - `‹` and `›` beside the file's name go back and forward through where you have been.
 
+### Mark what you have read
+
+The box in the bar over the source marks the file as read, and so does `r`. A box appears on a row of the file list under the pointer, and the one on a folder marks every changed file in it. The box beside the first line of a change marks only that change. Press a box again to take the mark off.
+
+A file is read when all its changes are. It fades in the list, and a folder closes once everything in it is read. You can still open one.
+
+A commit that alters a change makes that change unread again, and its file with it. A rebase that leaves your changes as they were leaves the marks.
+
 ### Find text
 
 `cmd-f` searches the file on screen. `enter` goes to the next match and `shift-enter` to the last one, and a match inside folded lines opens them. In the changes, removed lines are searched too.
@@ -137,6 +145,7 @@ A task with a worktree and no PR has **create PR**. The task's agent writes the 
 | `cmd-f` or `/`        | find in this file                        |
 | `cmd-g` `shift-cmd-g` | next match, last match                   |
 | `cmd-shift-f`         | find in every file                       |
+| `r`                   | mark the file as read, or as unread      |
 | `w`                   | wrap long lines, or stop                 |
 | `c`                   | comment on what is selected              |
 | `e`                   | suggest an edit of the selected lines    |

@@ -9,6 +9,7 @@ mod pick;
 #[cfg(all(feature = "pictures", unix))]
 pub mod pictures;
 mod post;
+mod read;
 mod renamed;
 mod source;
 mod stack;
@@ -69,7 +70,8 @@ struct Saved {
     here: Stop,
     split: bool,
     wrap: bool,
-    shut: Vec<String>,
+    /// The folders opened or shut by hand.
+    folders: HashMap<String, bool>,
     /// What was typed and not sent.
     writing: Vec<source::Kept>,
     say: String,
@@ -101,7 +103,12 @@ pub struct ReviewPane {
     split: bool,
     /// Long lines go on below instead of off the side.
     wrap: bool,
-    shut: HashSet<String>,
+    /// The folders opened or shut by hand.
+    folders: HashMap<String, bool>,
+    /// The files with nothing left to read.
+    read: HashSet<String>,
+    /// How often something was marked as read.
+    marked: usize,
     /// The tree holds only the files with open comments.
     commented: bool,
     rows: Vec<Row>,
@@ -186,7 +193,9 @@ impl ReviewPane {
             pages: Vec::new(),
             split: saved.split,
             wrap: saved.wrap,
-            shut: saved.shut.into_iter().collect(),
+            folders: saved.folders,
+            read: HashSet::new(),
+            marked: 0,
             commented: false,
             rows: Vec::new(),
             tree_scroll: UniformListScrollHandle::new(),
@@ -261,14 +270,20 @@ impl ReviewPane {
             return;
         }
         self.loading = true;
-        let want = Want { task: self.task.clone(), subject: self.subject.clone(), version: self.version };
+        let want = Want {
+            task: self.task.clone(),
+            subject: self.subject.clone(),
+            version: self.version,
+            marked: self.marked,
+            had: self.reading.as_ref().and_then(|reading| Some(reading.look.as_ref()?.changes.clone())),
+        };
         cx.spawn(async move |this, cx| {
             let asked = want.clone();
             let got = cx.background_executor().spawn(async move { load::read(&asked) }).await;
             this.update(cx, |pane, cx| {
                 pane.loading = false;
                 // A reading of something else than what is wanted now is dropped.
-                let stale = (&pane.subject, pane.version) != (&want.subject, want.version);
+                let stale = (&pane.subject, pane.version, pane.marked) != (&want.subject, want.version, want.marked);
                 if !stale {
                     pane.take(got, cx);
                 }
@@ -298,8 +313,10 @@ impl ReviewPane {
         self.lay_tree();
         let stands = |pane: &Self, path: &str| pane.known(path).is_some();
         if self.here.path.as_deref().is_none_or(|path| first && !stands(self, path)) {
-            self.here.path =
-                self.reading.as_ref().and_then(|reading| tree::in_order(reading.files()).into_iter().next());
+            self.here.path = self.reading.as_ref().and_then(|reading| {
+                let order = tree::in_order(reading.files());
+                order.iter().find(|path| !self.read.contains(*path)).or(order.first()).cloned()
+            });
             self.here.line = None;
         }
         if first {
@@ -326,10 +343,11 @@ impl ReviewPane {
 
     fn lay_tree(&mut self) {
         let Some(reading) = &self.reading else { return };
+        self.read = reading.read_files();
         if self.commented {
             let on = self.with_comments();
             let files: Vec<_> = reading.files().iter().filter(|file| on.contains(&file.path)).cloned().collect();
-            self.rows = tree::rows(&files, &on.into_iter().collect::<Vec<_>>(), &self.shut);
+            self.rows = tree::rows(&files, &on.into_iter().collect::<Vec<_>>(), &self.folders, &self.read);
             return;
         }
         let mut others: Vec<String> = reading
@@ -338,7 +356,10 @@ impl ReviewPane {
             .flat_map(|look| reading.comments().filter_map(|c| look.spots.get(&c.id).map(|(path, _)| path.clone())))
             .collect();
         others.extend(self.here.path.clone());
-        self.rows = tree::rows(reading.files(), &others, &self.shut);
+        self.rows = tree::rows(reading.files(), &others, &self.folders, &self.read);
+        // A folder that is as it would be by itself goes on to open and shut by itself.
+        let rows = &self.rows;
+        self.folders.retain(|path, open| rows.iter().find(|row| row.path == *path).is_none_or(|row| *open == row.read));
     }
 
     /// The files with a comment that is still open.
@@ -427,7 +448,7 @@ impl ReviewPane {
             here,
             split: self.split,
             wrap: self.wrap,
-            shut: self.shut.iter().cloned().collect(),
+            folders: self.folders.clone(),
             writing: self.writing.iter().filter(|w| !w.blank(cx)).map(|w| w.keep(cx)).collect(),
             say: self.say.read(cx).value().to_string(),
         };
@@ -661,6 +682,7 @@ impl ReviewPane {
             "n" => self.next_change(true, cx),
             "p" => self.next_change(false, cx),
             "/" => self.ask_find(false, cx),
+            "r" => self.turn_read(cx),
             "w" => self.turn_wrap(cx),
             "c" => self.comment_on_picked(false, window, cx),
             "e" => self.comment_on_picked(true, window, cx),
@@ -969,6 +991,7 @@ impl ReviewPane {
         let choices = [("all-files", heading, false), ("commented", format!("{commented} with comments"), true)];
         let choices = choices.into_iter().map(|(name, label, on)| {
             self.word(name, label)
+                .when(!on && !self.read.is_empty(), |word| word.tooltip(tip(format!("{} read", self.read.len()))))
                 .text_color(if self.commented == on { p.accent_lt } else { p.ink_faint })
                 .on_click(cx.listener(move |pane, _, _, cx| pane.show_commented(on, cx)))
         });
@@ -1045,11 +1068,26 @@ impl ReviewPane {
             _ => marks.get(&row.path).copied().unwrap_or_default(),
         };
         let folder = icon.is_some();
+        let (read, marks) = (row.read, row.what != What::File(None));
+        let hovered = SharedString::from(format!("row-{}", row.path));
+        let marked = row.path.clone();
+        let tick = marks.then(|| {
+            let what = if folder { "folder" } else { "file" };
+            let tick = self.read_box(&format!("read-{}", row.path), what, "", read).text_color(p.ink_faint);
+            let tick = tick.on_click(cx.listener(move |pane, _, _, cx| {
+                cx.stop_propagation();
+                pane.mark_read(&marked, !read, cx);
+            }));
+            // An unread row shows its box under the pointer.
+            let hovered = hovered.clone();
+            div().flex_none().when(!read, |at| at.invisible().group_hover(hovered, |at| at.visible())).child(tick)
+        });
         let (path, name) = (row.path.clone(), format!("tree-{}", row.path));
         let selector = name.clone();
         let line = div()
             .id(SharedString::from(name))
             .debug_selector(move || selector)
+            .group(hovered)
             .w_full()
             .h(px(24.))
             .flex()
@@ -1058,7 +1096,13 @@ impl ReviewPane {
             .pl(px(10. + 12. * row.depth as f32))
             .pr(px(10.))
             .text_size(px(12.))
-            .text_color(if here { p.ink } else { p.ink_dim })
+            .text_color(if here {
+                p.ink
+            } else if read {
+                mix(p.ink_faint, CLEAR, 0.6)
+            } else {
+                p.ink_dim
+            })
             .cursor_pointer()
             .when(here, |line| line.bg(mix(p.accent, CLEAR, 0.14)))
             .hover(|line| line.bg(p.card_hi))
@@ -1070,7 +1114,7 @@ impl ReviewPane {
                     .w(px(14.))
                     .font_family(MONO)
                     .text_size(px(10.))
-                    .text_color(color)
+                    .text_color(if read { mix(color, CLEAR, 0.5) } else { color })
                     .map(|mark| match icon {
                         Some(icon) => mark.child(kit::sign(icon, 14.)),
                         None => mark.child(glyph),
@@ -1099,6 +1143,7 @@ impl ReviewPane {
                     },
                 )
             }))
+            .children(tick)
             .on_click(cx.listener({
                 let path = path.clone();
                 move |pane, _, _, cx| if folder { pane.fold(&path, cx) } else { pane.open_file(&path, None, cx) }
@@ -1113,15 +1158,20 @@ impl ReviewPane {
             let copy = PopupMenuItem::new("copy path")
                 .icon(IconName::Copy)
                 .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())));
-            menu.item(comment).item(copy)
+            let (on, asked) = (pane.clone(), path.clone());
+            let label = if read { "mark as unread" } else { "mark as read" };
+            let icon = if read { IconName::Square } else { IconName::SquareCheck };
+            let mark = PopupMenuItem::new(label).icon(icon).on_click(move |_, _, cx| {
+                on.update(cx, |pane, cx| pane.mark_read(&asked, !read, cx)).ok();
+            });
+            menu.when(marks, |menu| menu.item(mark)).item(comment).item(copy)
         })
         .into_any_element()
     }
 
     fn fold(&mut self, path: &str, cx: &mut Context<Self>) {
-        if !self.shut.remove(path) {
-            self.shut.insert(path.to_string());
-        }
+        let open = self.rows.iter().any(|row| row.path == path && row.what == What::Folder { open: true });
+        self.folders.insert(path.to_string(), !open);
         self.lay_tree();
         cx.notify();
     }

@@ -4,6 +4,7 @@
 //! A task's comments are one JSON file in `<store>/comments`. The board and
 //! the agents' commands both change it, so every change is made under a lock.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -257,6 +258,9 @@ pub struct Book {
     /// The title and body an agent wrote for a pull request that is not open yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub proposal: Option<Proposal>,
+    /// The hunks the person has read, for each subject and file, by their marks.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub read: BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
     /// What the review pane comes back to when it is opened again.
     #[serde(skip_serializing_if = "Value::is_null")]
     pub pane: Value,

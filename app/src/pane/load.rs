@@ -9,7 +9,7 @@ use skbd_ops::changes::{self, Subject};
 use skbd_ops::comments::{self, Book, Comment, Side, Spot};
 use skbd_ops::posting::{Files, is_on};
 use skbd_ops::{Ops, said, thread};
-use skbd_worktrees::changes::{Changed, Span, Standing, Version};
+use skbd_worktrees::changes::{Change, Changed, Span, Standing, Version};
 
 use super::mention::Names;
 use crate::cli::{self, Done};
@@ -20,15 +20,28 @@ const MOST_TEXT: usize = 4 * 1024 * 1024;
 /// What to read. What is not picked yet is decided by the reading.
 #[derive(Clone, Debug, Default)]
 pub struct Want {
+    /// How often something was marked as read, so a reading from before the last time is told apart.
+    pub marked: usize,
+    /// The changes of the reading before, which stand while no file has changed.
+    pub had: Option<Arc<Changes>>,
     pub task: String,
     pub subject: Option<String>,
     pub version: Option<Version>,
+}
+
+/// The runs of changed lines in every file, and what they were read from.
+#[derive(Debug)]
+pub struct Changes {
+    base: String,
+    files: Vec<Changed>,
+    pub by_path: HashMap<String, Vec<Change>>,
 }
 
 /// One comparison, and where each comment is in it.
 pub struct Look {
     pub span: Arc<Span>,
     pub files: Vec<Changed>,
+    pub changes: Arc<Changes>,
     /// For each comment of this subject, the path it shows under and its place there.
     pub spots: HashMap<String, (String, Spot)>,
     /// What the words of a comment can name.
@@ -85,7 +98,7 @@ pub fn read(want: &Want) -> Done<Reading> {
             Err(_) => subject.read_version(),
         });
         let book = comments::read(&ops.store.dir, &want.task)?;
-        let (look, problem) = match look(subject, version, &book) {
+        let (look, problem) = match look(subject, version, &book, want.had.as_ref()) {
             Ok(look) => (Some(look), None),
             Err(err) => (None, Some(err.to_string())),
         };
@@ -95,7 +108,7 @@ pub fn read(want: &Want) -> Done<Reading> {
     })
 }
 
-fn look(subject: &Subject, version: Version, book: &Book) -> skbd_ops::Result<Look> {
+fn look(subject: &Subject, version: Version, book: &Book, had: Option<&Arc<Changes>>) -> skbd_ops::Result<Look> {
     let span = subject.span(version)?;
     let files = span.files()?;
     let within = Files::new(&span, &files);
@@ -109,7 +122,15 @@ fn look(subject: &Subject, version: Version, book: &Book) -> skbd_ops::Result<Lo
     let place = &subject.place;
     let roots = place.worktree.iter().chain([&place.checkout]).cloned().collect();
     let names = Arc::new(Names::new(roots, span.paths()?, &files));
-    Ok(Look { spots, names, span: Arc::new(span), files })
+    let stands = had.filter(|had| had.base == span.base && had.files == files).cloned();
+    let changes = match stands {
+        Some(changes) => changes,
+        None => {
+            let by_path = span.changes(&files)?;
+            Arc::new(Changes { base: span.base.clone(), files: files.clone(), by_path })
+        }
+    };
+    Ok(Look { spots, names, changes, span: Arc::new(span), files })
 }
 
 /// Bring what GitHub has up to date here: the pull request's commits and its threads.
