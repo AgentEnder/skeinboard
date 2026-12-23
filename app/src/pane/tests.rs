@@ -753,6 +753,21 @@ fn long_lines_wrap_when_asked_and_the_pane_remembers(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_file_that_was_only_renamed_shows_both_names_and_its_text(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let tree = bench.dir.join("trees/work");
+    sh(&tree, &["mv", "lib.rs", "src/helper.rs"]);
+    sh(&tree, &["commit", "-q", "-m", "move the helper"]);
+    let (pane, cx) = bench.open(cx);
+    assert!(cx.debug_bounds("pane-renamed").is_none(), "the first file kept its name");
+    click(cx, "tree-src/helper.rs");
+    no_failure(&pane, cx);
+    bounds(cx, "pane-renamed");
+    // The pointer finds the text, so the file's lines are drawn.
+    point_at(&pane, cx, 1, 3);
+}
+
+#[gpui::test]
 fn the_lines_under_the_three_headers_meet(cx: &mut TestAppContext) {
     let bench = Bench::new(None);
     let (_pane, cx) = bench.open(cx);

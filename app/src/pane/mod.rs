@@ -7,6 +7,7 @@ mod pick;
 #[cfg(all(feature = "pictures", unix))]
 pub mod pictures;
 mod post;
+mod renamed;
 mod source;
 mod stack;
 mod talk;

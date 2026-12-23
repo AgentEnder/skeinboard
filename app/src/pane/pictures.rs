@@ -88,6 +88,10 @@ impl Counter {
 }
 "#;
 
+const SNAP: &str = "---\nsource: tests/limits.rs\nexpression: burst(23, 59)\n---\nallowed: 1000\nrefused: 1000\nnext_at: 2026-12-21T23:59:00Z\n";
+
+const METER: &str = "import { left } from './left';\n\n/** How full the bar is, from 0 to 1. */\nexport function full(used: number): number {\n  return Math.min(1, used / 2000);\n}\n\nexport function label(used: number): string {\n  return `${left(used)} left`;\n}\n";
+
 const GH: &str = "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\ncase \"$*\" in\n  *\"headRefOid state\"*) cat \"$here/pull\" ;;\n  *reviewThreads*) cat \"$here/threads\" ;;\n  *) echo '{\"data\":{}}' ;;\nesac\n";
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -118,6 +122,8 @@ fn fill(dir: &Path) {
             ("src/server.rs", "mod limits;\n\nfn main() {\n    serve(Counter::new(Instant::now()));\n}\n"),
             ("web/usage.ts", "export const left = (used: number) => 2000 - used;\n"),
             ("docs/limits.md", "# Limits\n\nThe allowance starts again at midnight UTC.\n"),
+            ("tests/snapshots/api__fixed__limits__a_burst_at_midnight.snap", SNAP),
+            ("web/meter.ts", METER),
         ],
     );
     git(&origin, &["add", "-A"]);
@@ -136,6 +142,12 @@ fn fill(dir: &Path) {
             ("tests/rolling.rs", "#[test]\nfn a_burst_at_midnight_gets_one_allowance() {\n    // ...\n}\n"),
         ],
     );
+    let snaps = "tests/snapshots";
+    let [was, is] = ["fixed", "rolling"].map(|kind| format!("{snaps}/api__{kind}__limits__a_burst_at_midnight.snap"));
+    git(&origin, &["mv", &was, &is]);
+    std::fs::create_dir_all(origin.join("web/usage")).expect("the folder is writable");
+    git(&origin, &["mv", "web/meter.ts", "web/usage/meter.ts"]);
+    write(&origin, &[("web/usage/meter.ts", &METER.replace("2000", "allowed"))]);
     git(&origin, &["add", "-A"]);
     git(&origin, &["commit", "-q", "-m", "limits: count over a rolling window"]);
     git(&origin, &["update-ref", "refs/pull/9/head", "HEAD"]);
@@ -391,6 +403,15 @@ pub fn draw(out: &Path, room: (f32, f32), cx: &mut VisualTestAppContext) {
                 pane.stack_open = true;
             }),
         ),
+        (
+            "pane-renamed",
+            Box::new(|pane, _, cx| {
+                pane.stack_open = false;
+                pane.turn_split(cx);
+                pane.open_file("tests/snapshots/api__rolling__limits__a_burst_at_midnight.snap", None, cx);
+            }),
+        ),
+        ("pane-renamed-edited", Box::new(|pane, _, cx| pane.open_file("web/usage/meter.ts", None, cx))),
     ];
     for (name, step) in steps {
         cx.update_window(window.into(), |_, window, cx| {

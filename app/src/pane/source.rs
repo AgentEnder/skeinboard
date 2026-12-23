@@ -878,6 +878,7 @@ impl ReviewPane {
         };
         whole()
             .child(self.file_bar(&path, cx))
+            .children(reading.file(&path).and_then(|file| super::renamed::banner(file, &p)))
             .child(
                 div()
                     .id("pane-source")
@@ -900,7 +901,6 @@ impl ReviewPane {
         let p = self.palette;
         let changed = self.reading.as_ref().and_then(|reading| reading.file(path));
         let on = path.to_string();
-        let renamed = changed.and_then(|file| file.old_path.clone()).map(|old| format!("{old} \u{2192} "));
         self.column_bar("source")
             .font_family(MONO)
             .child(self.steps(cx))
@@ -910,9 +910,9 @@ impl ReviewPane {
                     .flex_1()
                     .min_w(px(0.))
                     .truncate()
-                    .child(SharedString::from(format!("{}{path}", renamed.unwrap_or_default()))),
+                    .child(SharedString::from(path.to_string())),
             )
-            .children(changed.map(|file| {
+            .children(changed.filter(|file| file.added + file.removed > 0).map(|file| {
                 div()
                     .flex()
                     .gap(px(6.))

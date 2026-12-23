@@ -154,7 +154,13 @@ pub fn page(span: &Span, changed: Option<&Changed>, path: &str) -> Done<Page> {
             Some(file) => {
                 let patch = span.patch(file).map_err(|err| cli::Failure::from(err.to_string()))?;
                 let parsed = DiffFile::parse(&patch).map_err(|err| cli::Failure::from(err.to_string()))?;
-                parsed.into_iter().next().filter(DiffFile::has_changes)
+                // A file that was only renamed has no changed lines, and is shown whole.
+                let only_renamed = |parsed: &DiffFile| {
+                    file.old_path.is_some()
+                        && parsed.additions() + parsed.deletions() == 0
+                        && !parsed.extended_headers().iter().any(|header| header.contains(" mode "))
+                };
+                parsed.into_iter().next().filter(|parsed| parsed.has_changes() && !only_renamed(parsed))
             }
             None => None,
         };
