@@ -75,8 +75,8 @@ fn shown_of(t: &TermInfo) -> (&str, &str, Option<&str>, Option<i32>) {
 }
 
 /// A button in a strip of tabs.
-pub fn tab_button(id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
-    tab_row(id).child(label.into())
+pub fn tab_button(id: impl Into<SharedString>, label: impl Into<crate::kit::Label>) -> gpui::base::Button {
+    tab_row(id).child(label.into().draw())
 }
 
 /// What hovering a terminal's tab is told to its children by.

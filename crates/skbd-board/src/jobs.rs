@@ -127,7 +127,7 @@ impl Places {
 /// What kind of work a task needs, read from its refs: `issue`, `ticket`,
 /// `ci`, `review` or `pr`.
 ///
-/// "Work it" means different things on different cards. An issue with nothing
+/// "Start work" means different things on different cards. An issue with nothing
 /// open needs the issue worker, which does not take a PR at all. A PR with a red
 /// check needs somebody to look at CI, and one with changes requested needs the
 /// review answered.
@@ -821,7 +821,7 @@ pub const LOOP_FROM: &[&str] = &["pr-open", "triaged"];
 /// The next step of a task's review loop, `review` or `fix`, or `None` when it
 /// has none to take.
 ///
-/// "Work it" starts the loop. Each time the agent hands the PR back it is
+/// "Start work" starts the loop. Each time the agent hands the PR back it is
 /// reviewed, and a review that asks for changes sends the agent to fix them.
 /// A passing verdict or the round limit ends it, and that is recorded where
 /// the verdict is.
@@ -891,9 +891,9 @@ pub fn note_ci_fix(front: &mut Front, at: &str) {
 /// wide: each is added to several briefs and has no template of its own.
 pub const PROMPT_BRIEFS: &[(&str, &str)] = &[
     ("all", "added to every brief"),
-    ("work", "added to \"work it\" and \"look at PR\""),
-    ("issue", "\"work it\" on an issue"),
-    ("ticket", "\"work it\" on a ticket"),
+    ("work", "added to \"start work\" and \"look at PR\""),
+    ("issue", "\"start work\" on an issue"),
+    ("ticket", "\"start work\" on a ticket"),
     ("pr", "\"look at PR\" on a PR"),
     ("ci", "\"fix CI\""),
     ("rebase", "PRs behind or in conflict with their base"),

@@ -922,17 +922,20 @@ impl ReviewPane {
             }))
             .children(changed.is_none().then(|| div().text_size(px(11.)).text_color(p.ink_faint).child("not changed")))
             .child(
-                self.word("comment-file", "comment")
+                self.sign("comment-file", IconName::MessageSquarePlus)
+                    .tooltip(super::tip("comment on this file"))
                     .on_click(cx.listener(move |pane, _, window, cx| pane.comment_on(&on, false, window, cx))),
             )
             .child(
-                self.word("wrap", "wrap")
-                    .when(self.wrap, |word| word.text_color(p.accent_lt))
+                self.sign("wrap", IconName::TextWrap)
+                    .when(self.wrap, |sign| sign.text_color(p.accent_lt))
                     .tooltip(super::tip("wrap long lines  w"))
                     .on_click(cx.listener(|pane, _, _, cx| pane.turn_wrap(cx))),
             )
             .child(
-                self.word("split", if self.split { "unified" } else { "split" })
+                self.sign("split", IconName::Columns2)
+                    .when(self.split, |sign| sign.text_color(p.accent_lt))
+                    .tooltip(super::tip("show side by side"))
                     .on_click(cx.listener(|pane, _, _, cx| pane.turn_split(cx))),
             )
             .into_any_element()
@@ -966,11 +969,11 @@ impl ReviewPane {
                         .child(SharedString::from(comments::place_text(&place))),
                 )
                 .child(
-                    self.gold("comment-picked", "comment  c")
+                    self.gold("comment-picked", (IconName::MessageSquarePlus, "comment  c"))
                         .on_click(cx.listener(|pane, _, window, cx| pane.comment_on_picked(false, window, cx))),
                 )
                 .children(edits.then(|| {
-                    self.button("suggest-picked", "suggest an edit  e")
+                    self.button("suggest-picked", (IconName::Pencil, "suggest an edit  e"))
                         .on_click(cx.listener(|pane, _, window, cx| pane.comment_on_picked(true, window, cx)))
                 }))
                 .into_any_element(),

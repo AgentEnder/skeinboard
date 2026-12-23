@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use gpui::assets::IconName;
 use gpui::component::Sizable as _;
 use gpui::component::checkbox::Checkbox;
 use gpui::component::scroll::ScrollableElement as _;
@@ -72,38 +73,67 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
     move |window, cx| gpui::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
 }
 
-pub const KEYS: [(&str, &str); 31] = [
-    ("j k", "move down / up the column"),
-    ("h l", "move between columns"),
-    ("1 \u{2013} 6", "jump to a column"),
-    ("enter", "open the PR or issue"),
-    ("w", "work it"),
-    ("b", "rebase"),
-    ("f", "focus agent"),
-    ("\u{2318}J", "go to the agent that most needs you"),
-    ("\u{2318}K", "command palette"),
-    ("c", "copy the task id"),
-    ("right-click", "card menu"),
-    ("\u{2318}click  x", "choose several cards"),
-    ("/", "search"),
-    ("F", "filter"),
-    ("a", "only my PRs"),
-    ("g", "scan now"),
-    ("r", "reload from disk"),
-    ("d", "show done tasks"),
-    ("t", "switch theme"),
-    ("m", "mute / unmute"),
-    ("i", "inbox / board"),
-    ("p", "review board / board"),
-    ("\u{2318}1-9", "go to a tab"),
-    ("v", "backdrop on / off"),
-    ("o", "change sort order"),
-    ("s", "ask for review on Slack"),
-    ("R", "review PRs"),
-    ("n", "new task"),
-    ("?", "keyboard shortcuts"),
-    ("esc", "close"),
-    ("\u{21e7}esc", "send esc to the terminal"),
+/// A heading in the help, and each key under it with what the key does.
+type Keys = (&'static str, &'static [(&'static str, &'static str)]);
+
+/// The keys the help lists, by what they are for. The two halves stand side by side.
+const KEYS: [[Keys; 2]; 2] = [
+    [
+        (
+            "cards",
+            &[
+                ("j k", "move down or up the column"),
+                ("h l", "move between columns"),
+                ("1 \u{2013} 6", "go to a column"),
+                ("enter", "open the PR or issue"),
+                ("w", "start work"),
+                ("b", "rebase"),
+                ("f", "focus agent"),
+                ("c", "copy the task id"),
+                ("x", "choose the card"),
+                ("\u{2318}click", "choose several cards"),
+                ("right-click", "card menu"),
+            ],
+        ),
+        (
+            "find and order",
+            &[
+                ("/", "search"),
+                ("F", "filter"),
+                ("a", "only my PRs"),
+                ("o", "change the sort order"),
+                ("d", "show done"),
+            ],
+        ),
+    ],
+    [
+        (
+            "go to",
+            &[
+                ("\u{2318}K", "command palette"),
+                ("\u{2318}J", "the agent that most needs you"),
+                ("\u{2318}1-9", "a tab"),
+                ("i", "inbox or board"),
+                ("p", "review board or main board"),
+                ("esc", "close"),
+                ("\u{21e7}esc", "send esc to the terminal"),
+                ("?", "keyboard shortcuts"),
+            ],
+        ),
+        (
+            "board",
+            &[
+                ("n", "new task"),
+                ("R", "review PRs"),
+                ("s", "ask for review on Slack"),
+                ("g", "scan now"),
+                ("r", "reload from disk"),
+                ("t", "switch theme"),
+                ("v", "backdrop on or off"),
+                ("m", "sound on or off"),
+            ],
+        ),
+    ],
 ];
 
 impl BoardView {
@@ -381,7 +411,7 @@ impl BoardView {
             return None;
         }
         Some(
-            self.button("ask-review", format!("ask for review {count}"))
+            self.button("ask-review", (IconName::Megaphone, format!("ask for review ({count})")))
                 .tooltip(tip("draft a Slack message (s)"))
                 .on_click(cx.listener(|view, _, _, cx| view.open_composer(cx)))
                 .into_any_element(),
@@ -507,7 +537,7 @@ impl BoardView {
                                 })),
                         )
                         .child(
-                            self.button("draft-link", crate::keys::shown("link  \u{2318}K"))
+                            self.button("draft-link", (IconName::Link, crate::keys::shown("link  \u{2318}K")))
                                 .tooltip(tip("link the selected text"))
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.start_link(cx);
@@ -520,7 +550,7 @@ impl BoardView {
                             cx.notify();
                         })))
                         .child(
-                            self.gold("draft-copy", crate::keys::shown("copy  \u{2318}\u{21b5}"))
+                            self.gold("draft-copy", (IconName::Copy, crate::keys::shown("copy  \u{2318}\u{21b5}")))
                                 .on_click(cx.listener(|view, _, _, cx| view.copy_draft(cx))),
                         ),
                 )
@@ -684,20 +714,31 @@ impl BoardView {
                     }
                 })
                 .child(div().mb(px(16.)).child(crate::card::lettering("keyboard shortcuts".to_string(), 13., &p)))
-                .child(div().flex().flex_col().gap(px(6.)).children(KEYS.iter().map(|(key, what)| {
-                    div()
-                        .flex()
-                        .items_baseline()
-                        .gap(px(14.))
-                        .child(
-                            div().flex().flex_none().w(px(84.)).child(
-                                gpui::component::kbd::Kbd::label(crate::keys::shown(key))
-                                    .font_family(MONO)
-                                    .text_size(px(11.))
-                                    .text_color(p.accent),
-                            ),
-                        )
-                        .child(div().text_size(px(12.)).text_color(p.ink_dim).child(*what))
+                .child(div().flex().gap(px(28.)).children(KEYS.iter().map(|half| {
+                    div().flex().flex_col().flex_1().min_w(px(0.)).gap(px(18.)).children(half.iter().map(
+                        |(section, keys)| {
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.))
+                                .child(div().text_size(px(12.)).text_color(p.ink_faint).child(*section))
+                                .children(keys.iter().map(|(key, what)| {
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(12.))
+                                        .child(
+                                            div().flex().flex_none().w(px(84.)).child(
+                                                gpui::component::kbd::Kbd::label(crate::keys::shown(key))
+                                                    .font_family(MONO)
+                                                    .text_size(px(11.))
+                                                    .text_color(p.accent),
+                                            ),
+                                        )
+                                        .child(div().text_size(px(12.)).text_color(p.ink_dim).child(*what))
+                                }))
+                        },
+                    ))
                 })))
                 // With agents off the work keys behave differently, so the sheet says so.
                 .when(!can_spawn, |sheet| {
@@ -714,7 +755,7 @@ impl BoardView {
                 });
             dialog
                 .close_button(false)
-                .w(px(520.))
+                .w(px(700.))
                 .px(px(24.))
                 .py(px(20.))
                 .rounded(px(13.))

@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use gpui::assets::IconName;
 use gpui::component::scroll::ScrollableElement as _;
 use gpui::component::slider::{Slider, SliderEvent, SliderState};
 use gpui::{
@@ -207,20 +208,15 @@ impl BoardView {
                     .child(SharedString::from(strip.label.clone())),
             )
             .when(strip.playing, |row| {
-                row.child(
-                    div()
-                        .flex_none()
-                        .text_size(px(10.))
-                        .text_color(p.accent_lt)
-                        .child(if heard && !self.audio.muted() { "playing" } else { "selected" }),
-                )
+                row.child(div().flex_none().text_size(px(10.)).text_color(p.accent_lt).child(crate::kit::sign(
+                    if heard && !self.audio.muted() { IconName::Volume2 } else { IconName::VolumeX },
+                    13.,
+                )))
             })
             .children(strip.preview.clone().map(|name| {
-                self.button(format!("mix-play-{}", strip.id), "")
-                    .child(crate::kit::sign(gpui::assets::IconName::Play, 11.))
-                    .px(px(7.))
-                    .py(px(3.))
-                    .text_size(px(9.))
+                self.button(format!("mix-play-{}", strip.id), (IconName::Play, ""))
+                    .px(px(6.))
+                    .py(px(4.))
                     .tooltip(tip("play at this level"))
                     .on_click(cx.listener(move |view, _, _, _| view.audio.play(&name)))
             }))
@@ -269,7 +265,7 @@ impl BoardView {
             effects.push(Strip {
                 id: if column { "sfx-column".into() } else { format!("sfx-{name}") },
                 key,
-                label: if column { "column enter".into() } else { name.clone() },
+                label: if column { "entering a column".into() } else { name.clone() },
                 preview: Some(name),
                 playing: false,
                 live: sfx_on,
@@ -373,10 +369,10 @@ impl BoardView {
                         ],
                         cx,
                     ))
-                    .child(heading("EFFECTS"))
+                    .child(heading("effects"))
                     .when(effects.is_empty(), |body| body.child(none("none in this theme")))
                     .children(rows(effects, cx))
-                    .child(heading("MUSIC"))
+                    .child(heading("music"))
                     .when(tracks.is_empty(), |body| body.child(none("none in this theme")))
                     .children(rows(tracks, cx)),
             )

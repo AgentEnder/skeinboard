@@ -20,6 +20,7 @@ use crate::BoardView;
 use crate::card::MONO;
 use crate::derive;
 use crate::inbox;
+use crate::kit::{Label, marked};
 use crate::menu::{self, Action, Item};
 use crate::model::{Herdr, OPEN, Ref, Task};
 use crate::term;
@@ -85,8 +86,8 @@ fn fact(name: &'static str, value: impl IntoElement, actions: Vec<AnyElement>, p
         .py(px(3.))
         .font_family(MONO)
         .text_size(px(11.))
-        .child(div().flex_none().w(px(92.)).text_color(p.ink_faint).child(name))
-        .child(div().flex_1().min_w(px(0.)).text_color(p.ink_dim).child(value))
+        .child(div().flex_none().w(px(92.)).text_color(p.ink_faint).py(px(2.)).child(name))
+        .child(div().flex_1().min_w(px(0.)).py(px(2.)).text_color(p.ink_dim).child(value))
         .children(actions)
 }
 
@@ -347,13 +348,13 @@ impl BoardView {
     }
 
     /// A small button that runs one of the card menu's actions on the task.
-    fn detail_act(&self, label: &str, item: &Item, id: &str, cx: &mut Context<Self>) -> AnyElement {
+    fn detail_act(&self, label: impl Into<Label>, item: &Item, id: &str, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let busy = self.under_way(id, &item.action);
         let done = item.action.doing().is_some_and(|doing| self.finished.get(id) == Some(&doing));
         let face = if done && !busy { Face::Done } else { Face::busy_if(busy) };
         let armed = self.confirming.as_ref().is_some_and(|(task, asked)| task == id && *asked == item.action);
-        let label = if armed { "confirm?" } else { label };
+        let label = if armed { "confirm?".into() } else { label.into() };
         let (id, action, name) = (id.to_string(), item.action.clone(), item.label.clone());
         div()
             .id(SharedString::from(format!("detail-{name}")))
@@ -369,7 +370,7 @@ impl BoardView {
             .text_color(p.accent_lt)
             .cursor_pointer()
             .when(face == Face::Words, |b| b.hover(|b| b.bg(mix(p.accent, CLEAR, 0.18))))
-            .child(SharedString::from(label.to_string()))
+            .child(label.draw())
             .map(|button| face.on(button, p.accent_lt))
             .on_click(cx.listener(move |view, _, _, cx| {
                 cx.stop_propagation();
@@ -385,20 +386,27 @@ impl BoardView {
             .into_any_element()
     }
 
+    /// The button that copies what it sits beside.
+    fn detail_copy(&self, item: &Item, id: &str, cx: &mut Context<Self>) -> AnyElement {
+        let about = item.label.clone();
+        div()
+            .id(SharedString::from(format!("copy-{about}")))
+            .flex_none()
+            .tooltip(crate::overlay::tip(about))
+            .child(self.detail_act((IconName::Copy, ""), item, id, cx))
+            .into_any_element()
+    }
+
     fn detail_ref(&self, r: &Ref, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
-        let provider = r.provider.to_uppercase();
-        let kind = match (r.provider.as_str(), r.kind.as_str()) {
-            (_, "pr") => "PR".to_string(),
-            ("github", _) => "ISSUE".to_string(),
-            _ => provider,
+        let state = match derive::pr_state(r).filter(|_| r.kind == "pr") {
+            Some((icon, word, _)) => marked(icon, word),
+            None => div().child(SharedString::from(r.state.clone().unwrap_or_default())),
         };
-        let state =
-            if r.kind == "pr" { derive::pr_state(r).0.to_string() } else { r.state.clone().unwrap_or_default() };
         let who = r.author.as_ref().filter(|_| r.theirs).map(|a| format!("@{a}"));
         let copy = r.url.clone().map(|url| {
             let item = Item { label: format!("copy link {}", r.label), hint: None, action: Action::CopyLink(url) };
-            self.detail_act("copy link", &item, "", cx)
+            self.detail_copy(&item, "", cx)
         });
         div()
             .id(SharedString::from(format!("detail-ref-{}", r.label)))
@@ -422,14 +430,14 @@ impl BoardView {
                     .gap(px(8.))
                     .font_family(MONO)
                     .text_size(px(11.))
-                    .child(div().text_color(p.ink_faint).child(kind))
+                    .child(div().flex_none().text_color(p.ink_faint).child(crate::kit::sign(derive::ref_icon(r), 13.)))
                     .child(div().text_color(p.ink).child(self.selectable(
                         format!("ref-{}", r.label),
                         r.label.clone(),
                         cx,
                     )))
-                    .child(div().text_color(p.ink_dim).child(SharedString::from(state)))
-                    .children(derive::ci_badge(r).map(|(word, _)| div().text_color(p.ink_dim).child(word)))
+                    .child(state.text_color(p.ink_dim))
+                    .children(derive::ci_badge(r).map(|(icon, word, _)| marked(icon, word).text_color(p.ink_dim)))
                     .children(derive::read_only_badge(r).map(|word| div().text_color(p.ink_dim).child(word)))
                     .children(who.map(|who| div().text_color(p.ink_faint).child(SharedString::from(who))))
                     .child(div().flex_1())
@@ -455,7 +463,7 @@ impl BoardView {
         // What can be done is the card menu's answer, so the two never disagree.
         let items: Vec<Item> = menu::items(t, self.can_spawn).concat();
         let find = |want: fn(&Action) -> bool| items.iter().find(|item| want(&item.action));
-        let act = |label: &str, item: Option<&Item>, cx: &mut Context<Self>| {
+        let act = |label: &'static str, item: Option<&Item>, cx: &mut Context<Self>| {
             item.map(|item| self.detail_act(label, item, id, cx))
         };
 
@@ -509,7 +517,7 @@ impl BoardView {
                                 .debug_selector(|| "detail-failed-copy".to_string())
                                 .cursor_pointer()
                                 .text_color(p.accent_lt)
-                                .child("copy")
+                                .child(marked(IconName::Copy, "copy"))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     cx.stop_propagation();
                                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(whole.clone()));
@@ -522,7 +530,7 @@ impl BoardView {
                                 .debug_selector(|| "detail-failed-dismiss".to_string())
                                 .cursor_pointer()
                                 .text_color(p.ink_dim)
-                                .child("dismiss")
+                                .child(marked(IconName::X, "dismiss"))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     cx.stop_propagation();
                                     view.failed.remove(&key);
@@ -537,7 +545,7 @@ impl BoardView {
         facts.push(fact(
             "task",
             self.selectable("fact-task", t.id.clone(), cx),
-            act("copy", find(|a| matches!(a, Action::CopyId)), cx).into_iter().collect(),
+            find(|a| matches!(a, Action::CopyId)).map(|item| self.detail_copy(item, id, cx)).into_iter().collect(),
             &p,
         ));
 
@@ -546,7 +554,7 @@ impl BoardView {
             items
                 .iter()
                 .filter_map(|item| match &item.action {
-                    Action::Mark(status) => Some(self.detail_act(status, item, id, cx)),
+                    Action::Mark(status) => Some(self.detail_act(*status, item, id, cx)),
                     _ => None,
                 })
                 .collect()
@@ -555,6 +563,8 @@ impl BoardView {
         };
         let status = div()
             .id("detail-status")
+            // The words sit on the same line as the name of the row.
+            .my(px(-3.))
             .debug_selector(|| "detail-status".to_string())
             .px(px(7.))
             .py(px(2.))
@@ -603,8 +613,11 @@ impl BoardView {
         }
 
         if let Some(item) = find(|a| matches!(a, Action::AutoReview(_))) {
-            let (value, label) = if t.auto_review { ("on", "turn off") } else { ("off", "turn on") };
-            facts.push(fact("auto review", value, act(label, Some(item), cx).into_iter().collect(), &p));
+            let (task, action) = (id.to_string(), item.action.clone());
+            let switch = self.switch("detail-auto-review", t.auto_review, None, None, cx, move |view, cx| {
+                view.run_menu(&task, action.clone(), cx)
+            });
+            facts.push(fact("auto review", switch, Vec::new(), &p));
         }
 
         let mut add = |name: &'static str, value: Option<String>, cx: &Context<Self>| {
@@ -626,7 +639,7 @@ impl BoardView {
             }),
             cx,
         );
-        // NOTES below already holds a note that was written to the task's record.
+        // The notes below already hold a note that was written to the task's record.
         add("note", t.note.clone().filter(|note| !t.body.contains(note.trim())), cx);
 
         let refs: Vec<AnyElement> = t.issues.iter().chain(&t.prs).map(|r| self.detail_ref(r, cx)).collect();
@@ -668,22 +681,24 @@ impl BoardView {
                 view.run_menu(&id, action.clone(), cx);
             })
         };
-        let foot = |name: String, label: SharedString, item: &Item, gold: bool| {
+        let foot = |name: String, label: Label, item: &Item, gold: bool| {
             let face = Face::busy_if(self.under_way(id, &item.action));
             let button = if gold { self.gold_as(face, name, label) } else { self.button_as(face, name, label) };
             button.on_click(run(item))
         };
         let refetch = find(|a| matches!(a, Action::Refetch)).map(|item| {
-            foot("detail-refetch".into(), "refetch".into(), item, false).debug_selector(|| "detail-refetch".to_string())
+            foot("detail-refetch".into(), (IconName::RefreshCw, "refetch").into(), item, false)
+                .debug_selector(|| "detail-refetch".to_string())
         });
         let rebase = find(|a| matches!(a, Action::Rebase))
             .map(|item| foot("detail-rebase".into(), "rebase".into(), item, false));
         let review = find(|a| matches!(a, Action::Review)).map(|item| {
             let label = if t.review.is_some() { "review again" } else { "review PR" };
-            foot("detail-review".into(), label.into(), item, false).debug_selector(|| "detail-review".to_string())
+            foot("detail-review".into(), (IconName::Bot, label).into(), item, false)
+                .debug_selector(|| "detail-review".to_string())
         });
         let open_review = find(|a| matches!(a, Action::OpenReview))
-            .map(|item| foot("detail-open-review".into(), "open review".into(), item, false));
+            .map(|item| foot("detail-open-review".into(), (IconName::FileDiff, "open review").into(), item, false));
         // With changes requested the job is the feedback, and its button says so.
         let answers = t.job == "review" && !t.feedback.is_empty();
         let dismiss = find(|a| matches!(a, Action::DismissFeedback)).map(|item| {
@@ -749,7 +764,8 @@ impl BoardView {
                         .id(SharedString::from(format!("detail-feedback-open-{n}")))
                         .cursor_pointer()
                         .text_color(p.accent_lt)
-                        .child("open")
+                        .tooltip(crate::overlay::tip("open in the browser"))
+                        .child(crate::kit::sign(IconName::ExternalLink, 12.))
                         .on_click(cx.listener(move |_, _: &gpui::ClickEvent, _, cx| cx.open_url(&url)))
                 });
                 let on = f.on.trim_start_matches("github:").trim_start_matches("linear:").to_string();
@@ -842,7 +858,7 @@ impl BoardView {
                     .opacity(0.)
                     .group_hover(term::TAB, |more| more.opacity(1.))
                     .hover(|more| more.text_color(p.ink))
-                    .child("\u{22ef}")
+                    .child(crate::kit::sign(IconName::Ellipsis, 12.))
                     .on_click(cx.listener(move |view, event: &gpui::ClickEvent, _, cx| {
                         cx.stop_propagation();
                         view.agent_menu = Some((dots.clone(), event.position()));
@@ -889,7 +905,7 @@ impl BoardView {
                 .when(self.can_spawn, |strip| {
                     let task = id.to_string();
                     strip.child(
-                        term::tab_button("detail-tab-add", "+  add agent")
+                        term::tab_button("detail-tab-add", (IconName::Plus, "add agent"))
                             .text_color(p.ink_dim)
                             .hover(|add| add.text_color(p.ink).bg(p.card))
                             .on_click(cx.listener(move |view, _, _, cx| view.open_add_agent(&task, cx))),
@@ -918,7 +934,7 @@ impl BoardView {
                     None => "open tab".to_string(),
                 };
                 return centred.child(
-                    self.button("detail-open-elsewhere", label)
+                    self.button("detail-open-elsewhere", (IconName::SquareTerminal, label))
                         .on_click(cx.listener(move |view, _, _, cx| view.focus_elsewhere(&task, agent.clone(), cx))),
                 );
             }
@@ -989,9 +1005,9 @@ impl BoardView {
             .children(failure)
             .children(reasons)
             .children(facts)
-            .when_some(feedback, |body, feedback| body.child(heading("FEEDBACK", &p)).child(feedback))
-            .when(!refs.is_empty(), |body| body.child(heading("LINKED", &p)).children(refs))
-            .when(!notes.is_empty(), |body| body.child(heading("NOTES", &p)).children(notes));
+            .when_some(feedback, |body, feedback| body.child(heading("feedback", &p)).child(feedback))
+            .when(!refs.is_empty(), |body| body.child(heading("linked", &p)).children(refs))
+            .when(!notes.is_empty(), |body| body.child(heading("notes", &p)).children(notes));
         let foot = div()
             .flex()
             .items_center()

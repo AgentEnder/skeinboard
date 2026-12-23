@@ -6,7 +6,7 @@
 use gpui::assets::IconName;
 use gpui::component::theme::{Theme, ThemeMode};
 use gpui::component::{Icon, Sizable as _};
-use gpui::{App, Hsla, div, prelude::*, px};
+use gpui::{App, Hsla, SharedString, div, prelude::*, px};
 
 use crate::theme::{BLACK, CLEAR, Palette, mix};
 
@@ -14,6 +14,8 @@ use crate::theme::{BLACK, CLEAR, Palette, mix};
 /// kit's own colours, so it is set once, before any palette is worn.
 pub fn init(cx: &mut App) {
     Theme::change(ThemeMode::Dark, None, cx);
+    // A toast stands clear of the footer.
+    Theme::global_mut(cx).notification.margins.bottom = px(52.);
     wear(&Palette::default(), cx);
 }
 
@@ -96,9 +98,71 @@ pub fn button(id: impl Into<gpui::ElementId>) -> gpui::base::Button {
     gpui::base::Button::new(id).focusable(false).justify_start().line_height(gpui::phi())
 }
 
+/// An icon and the words beside it, for the inside of a chip. Words too long for the chip are cut.
+pub fn marked(icon: IconName, words: impl Into<SharedString>) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .min_w(px(0.))
+        .child(sign(icon, 11.).flex_none())
+        .child(div().min_w(px(0.)).truncate().child(words.into()))
+}
+
 /// A Lucide icon at the size of the words beside it. It takes their color.
 pub fn sign(name: IconName, size: f32) -> Icon {
     Icon::new(name).with_size(px(size))
+}
+
+/// What a button says: its words, with an icon ahead of them or not.
+/// With no words it is the icon alone.
+/// Two spaces set off the key that presses the button, and that key is drawn dimmer.
+pub struct Label {
+    icon: Option<IconName>,
+    words: SharedString,
+}
+
+impl From<&'static str> for Label {
+    fn from(words: &'static str) -> Self {
+        Self { icon: None, words: words.into() }
+    }
+}
+
+impl From<String> for Label {
+    fn from(words: String) -> Self {
+        Self { icon: None, words: words.into() }
+    }
+}
+
+impl From<SharedString> for Label {
+    fn from(words: SharedString) -> Self {
+        Self { icon: None, words }
+    }
+}
+
+impl<W: Into<SharedString>> From<(IconName, W)> for Label {
+    fn from((icon, words): (IconName, W)) -> Self {
+        Self { icon: Some(icon), words: words.into() }
+    }
+}
+
+impl Label {
+    pub fn draw(self) -> gpui::Div {
+        let (words, key) = match self.words.split_once("  ") {
+            Some((words, key)) if !words.is_empty() => {
+                (SharedString::from(words.to_string()), Some(SharedString::from(key.trim().to_string())))
+            }
+            _ => (self.words, None),
+        };
+        let alone = words.is_empty();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .children(self.icon.map(|icon| sign(icon, if alone { 14. } else { 12. }).flex_none()))
+            .when(!alone, |label| label.child(words))
+            .children(key.map(|key| div().flex_none().opacity(0.6).child(key)))
+    }
 }
 
 /// A wide space, which gives a button that holds only an icon the height of a label.

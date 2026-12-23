@@ -1,11 +1,13 @@
 //! One task's card.
 
+use gpui::assets::IconName;
 use gpui::component::tag::Tag;
 use gpui::{
     AnyElement, BoxShadow, FontWeight, Rgba, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
 
 use crate::derive::{self, CiShape, Tone};
+use crate::kit::{marked, sign};
 use crate::model::{Herdr, Ref, Task};
 use crate::overlay::tip;
 use crate::theme::{BLACK, CLEAR, Palette, WHITE, alpha, mix};
@@ -172,7 +174,7 @@ fn tags(t: &Task, p: &Palette) -> Option<impl IntoElement> {
             .child(pill.max_w(px(130.)).max_h(px(23.)))
     };
     let priority = t.priority.as_ref().map(|pri| {
-        let label = text(format!("{} {}", derive::priority_glyph(pri.rank), pri.name));
+        let label = marked(derive::priority_icon(pri.rank), pri.name.clone());
         let base = pill().font_weight(FontWeight::SEMIBOLD).text_color(p.ink);
         let dressed = match pri.rank {
             1 => base.bg(p.accent_lt).border_color(p.accent_lt).text_color(gpui::rgb(0x111111)),
@@ -192,7 +194,7 @@ fn tags(t: &Task, p: &Palette) -> Option<impl IntoElement> {
             .mt(px(6.))
             .children(priority)
             .children(t.projects.iter().map(|name| {
-                let pill = pill().border_dashed().text_color(p.ink_dim).child(text(format!("\u{25a3} {name}")));
+                let pill = pill().border_dashed().text_color(p.ink_dim).child(marked(IconName::Box, name.clone()));
                 tag(format!("tag-project-{name}"), format!("Linear project: {name}"), pill)
             }))
             .children(
@@ -257,14 +259,14 @@ fn plain_ascii(text: &str) -> String {
 
 fn stack_row(t: &Task, p: &Palette, jump: &Jump) -> Option<impl IntoElement> {
     let stack = t.stack.as_ref()?;
-    let link = |label: String, to: &str, about: String| {
+    let link = |icon: IconName, label: String, to: &str, about: String| {
         let (jump, to) = (jump.clone(), to.to_string());
         chip(p)
             .id(SharedString::from(format!("stack-{to}")))
             .tooltip(tip(about))
             .border_dashed()
             .cursor_pointer()
-            .child(text(label))
+            .child(marked(icon, label))
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
                 jump(&to, cx);
@@ -278,13 +280,13 @@ fn stack_row(t: &Task, p: &Palette, jump: &Jump) -> Option<impl IntoElement> {
             .mt(px(6.))
             .children(stack.on.iter().map(|l| {
                 let number = l.label.rsplit('#').next().unwrap_or_default();
-                link(format!("\u{2193} on #{number}"), &l.id, format!("sits on: {}", l.title))
+                link(IconName::ArrowDown, format!("on #{number}"), &l.id, format!("sits on: {}", l.title))
                     .text_color(p.accent_lt)
                     .border_color(mix(p.accent, CLEAR, 0.45))
             }))
             .children(stack.under.iter().map(|l| {
                 let number = l.label.rsplit('#').next().unwrap_or_default();
-                link(format!("\u{2191} #{number}"), &l.id, format!("on top of this: {}", l.title))
+                link(IconName::ArrowUp, format!("#{number}"), &l.id, format!("on top of this: {}", l.title))
             })),
     )
 }
@@ -301,20 +303,16 @@ fn tone(t: Tone, p: &Palette) -> Rgba {
 
 fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
     let is_pr = r.kind == "pr";
-    // A ticket is marked with the name of the provider it came from.
-    let provider = r.provider.to_uppercase();
-    let (kind, kind_color) = match (r.provider.as_str(), is_pr) {
-        (_, true) => ("PR", p.active),
-        ("github", _) => ("ISSUE", p.review),
-        _ => (provider.as_str(), p.ink_dim),
+    let kind = derive::ref_icon(r);
+    let kind_color = match (r.provider.as_str(), is_pr) {
+        (_, true) => p.active,
+        ("github", _) => p.review,
+        _ => p.ink_dim,
     };
-    let kind = kind.to_string();
-    let kind_share = if r.provider != "github" || is_pr { 0.20 } else { 0.18 };
-    let (state, state_tone) = if is_pr {
-        let (word, t) = derive::pr_state(r);
-        (word.to_string(), t)
+    let state = if is_pr {
+        derive::pr_state(r).map(|(icon, word, t)| (Some(icon), word.to_string(), t))
     } else {
-        (r.state.clone().unwrap_or_default(), Tone::Dim)
+        r.state.clone().filter(|state| !state.is_empty() && state != "open").map(|state| (None, state, Tone::Dim))
     };
     let title = match (lane, r.unresolved) {
         ("todo", _) => String::new(),
@@ -346,16 +344,11 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
         .child(
             div()
                 .flex_none()
-                .min_w(px(36.))
-                .px(px(4.))
-                .py(px(2.))
+                .p(px(3.))
                 .rounded(px(3.))
-                .bg(mix(kind_color, CLEAR, kind_share))
-                .font_family(MONO)
-                .text_size(px(9.))
-                .text_center()
+                .bg(mix(kind_color, CLEAR, 0.2))
                 .text_color(kind_color)
-                .child(kind),
+                .child(sign(kind, 12.)),
         )
         .child(div().flex_none().font_family(MONO).text_size(px(10.)).text_color(p.ink).child(text(&r.label)))
         .children(r.author.as_ref().filter(|_| r.theirs).map(|author| {
@@ -394,25 +387,32 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
                 .text_color(p.ink_dim)
                 .child(word)
         }))
-        .children(ci.map(|(word, shape)| {
-            let base = div()
+        .children(ci.map(|(icon, word, shape)| {
+            // A build that needs nothing from you is an icon, which leaves the row to the title.
+            let quiet = matches!(shape, CiShape::Run | CiShape::Pass);
+            if quiet {
+                return div()
+                    .id(SharedString::from(format!("ci-{}", r.label)))
+                    .tooltip(tip(word))
+                    .flex_none()
+                    .text_color(if shape == CiShape::Pass { p.good } else { p.ink_dim })
+                    .child(sign(icon, 13.))
+                    .into_any_element();
+            }
+            div()
                 .flex_none()
                 .px(px(5.))
                 .py(px(2.))
                 .rounded(px(4.))
                 .font_family(MONO)
                 .text_size(px(10.))
-                .font_weight(FontWeight::SEMIBOLD);
-            match shape {
-                CiShape::Fail => base.bg(p.bad).text_color(gpui::rgb(0x14060a)),
-                CiShape::Run => base.border_1().border_dashed().border_color(p.ink_dim).text_color(p.ink_dim),
-                CiShape::Pass => {
-                    base.border_1().border_color(p.ink_faint).text_color(p.ink_dim).font_weight(FontWeight::NORMAL)
-                }
-            }
-            .child(word)
+                .font_weight(FontWeight::SEMIBOLD)
+                .bg(p.bad)
+                .text_color(gpui::rgb(0x14060a))
+                .child(marked(icon, word))
+                .into_any_element()
         }))
-        .child({
+        .children(state.map(|(icon, state, state_tone)| {
             let st = div().flex_none().font_family(MONO).text_size(px(10.)).text_color(tone(state_tone, p));
             if state_tone == Tone::Draft {
                 st.px(px(5.))
@@ -425,17 +425,20 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
             } else {
                 st
             }
-            .child(text(state))
-        })
+            .child(match icon {
+                Some(icon) => marked(icon, state),
+                None => div().child(text(state)),
+            })
+        }))
 }
 
 fn agent_pip(h: &Herdr, p: &Palette) -> impl IntoElement {
     let state = h.status.as_deref().unwrap_or("gone");
-    let glyph = match state {
-        "working" => "\u{25b6}",
-        "blocked" => "\u{25a0}",
-        "idle" => "\u{2016}",
-        _ => "\u{2205}",
+    let icon = match state {
+        "working" => IconName::CirclePlay,
+        "blocked" => IconName::OctagonAlert,
+        "idle" => IconName::CirclePause,
+        _ => IconName::Unplug,
     };
     let what = h.action.as_deref().map_or("agent".to_string(), |a| format!("{a} agent"));
     let label = match state {
@@ -444,15 +447,14 @@ fn agent_pip(h: &Herdr, p: &Palette) -> impl IntoElement {
         "idle" => format!("{what} is idle; it may be done or waiting on you"),
         _ => format!("{what}'s pane is gone"),
     };
-    let pip = chip(p).id("pip").flex().items_center().gap(px(5.)).tooltip(tip(label));
+    let pip = chip(p).id("pip").tooltip(tip(label));
     match state {
         "working" => pip.text_color(p.accent).border_color(mix(p.accent, CLEAR, 0.45)),
         "blocked" => pip.text_color(p.bad).border_color(mix(p.bad, CLEAR, 0.5)).bg(mix(p.bad, CLEAR, 0.13)),
         "idle" => pip.text_color(p.review).border_color(mix(p.review, CLEAR, 0.4)),
         _ => pip.text_color(p.ink_faint),
     }
-    .child(div().text_size(px(9.)).child(glyph))
-    .child(text(state))
+    .child(marked(icon, state.to_string()))
 }
 
 fn foot(
@@ -464,13 +466,13 @@ fn foot(
 ) -> Option<impl IntoElement> {
     let asking = match t.status.as_deref() {
         Some("failed") if t.herdr().is_some_and(|m| m.action.as_deref() == Some("review")) => {
-            Some("\u{2715} review could not finish")
+            Some((IconName::CircleX, "review could not finish"))
         }
-        Some("failed") => Some("\u{2715} agent failed"),
+        Some("failed") => Some((IconName::CircleX, "agent failed")),
         Some("needs-input") if t.agents.iter().any(|a| a.status.as_deref() == Some("blocked")) => {
-            Some("? agent is asking")
+            Some((IconName::CircleQuestionMark, "agent is asking"))
         }
-        Some("needs-input") => Some("? your move"),
+        Some("needs-input") => Some((IconName::CircleAlert, "your move")),
         _ => None,
     };
     let confidence = t.confidence.as_ref().filter(|_| lane == "todo");
@@ -494,13 +496,13 @@ fn foot(
             .items_center()
             .gap(px(5.))
             .mt(px(8.))
-            .children(asking.map(|word| {
+            .children(asking.map(|(icon, word)| {
                 let why = t
                     .note
                     .clone()
                     .or_else(|| t.reasons.first().cloned())
                     .unwrap_or_else(|| "the agent stopped without saying why".into());
-                chip(p).id("asking").debug_selector(|| "asking".to_string()).tooltip(tip(why)).child(word)
+                chip(p).id("asking").debug_selector(|| "asking".to_string()).tooltip(tip(why)).child(marked(icon, word))
             }))
             .children(confidence.map(|c| chip(p).child(text(c))))
             // A loop still running will replace this verdict, so its own chip stands in.
@@ -515,7 +517,7 @@ fn foot(
                     .border_color(mix(color, CLEAR, 0.45))
                     .bg(mix(color, CLEAR, 0.14))
                     .opacity(if r.stale { 0.6 } else { 1. })
-                    .child(r.label())
+                    .child(marked(if r.passed() { IconName::CircleCheck } else { IconName::CircleX }, r.label()))
             }))
             .children(t.review_loop.as_ref().map(|l| {
                 // A loop that has not sent a review yet is drawn dim, so a running review stands out.
@@ -533,25 +535,27 @@ fn foot(
                     .text_color(color)
                     .border_color(mix(color, CLEAR, 0.45))
                     .when(!l.waits(), |chip| chip.bg(mix(color, CLEAR, 0.14)))
-                    .child(text(l.label()))
+                    .child(marked(if l.lost { IconName::CircleX } else { IconName::Repeat }, l.label()))
             }))
             .children(t.auto_review.then(|| {
                 chip(p)
                     .id("auto-review")
                     .debug_selector(|| "auto-review".to_string())
                     .tooltip(tip("A push after changes were requested is reviewed again."))
-                    .child("\u{21bb} auto review")
+                    .child(marked(IconName::RefreshCw, "auto review"))
             }))
-            .children(t.branch.as_ref().map(|b| {
-                chip(p).max_w(px(150.)).max_h(px(25.)).overflow_hidden().line_clamp(1).text_ellipsis().child(text(b))
-            }))
+            .children(
+                t.branch
+                    .as_ref()
+                    .map(|b| chip(p).max_w(px(150.)).max_h(px(25.)).child(marked(IconName::GitBranch, b.clone()))),
+            )
             // The place in the queue says more than the request it came from.
             .children(t.request.as_ref().filter(|_| wait.is_none()).map(|r| {
                 chip(p)
                     .text_color(p.active)
                     .border_color(mix(p.active, CLEAR, 0.45))
                     .bg(mix(p.active, CLEAR, 0.14))
-                    .child(text(format!("queued: {}", r.action)))
+                    .child(marked(IconName::Clock, format!("queued: {}", r.action)))
             }))
             .children(wait.map(|(word, why)| {
                 chip(p)
@@ -561,15 +565,17 @@ fn foot(
                     .text_color(p.active)
                     .border_color(mix(p.active, CLEAR, 0.45))
                     .bg(mix(p.active, CLEAR, 0.14))
-                    .child(text(format!("⧖ {word}")))
+                    .child(marked(IconName::Hourglass, word))
             }))
             .children(t.herdr().map(|h| agent_pip(h, p)))
             .children(t.extras().map(|h| agent_pip(h, p)))
             .children(t.session_url.clone().map(|url| {
-                chip(p).id("session").cursor_pointer().child("session").on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    cx.open_url(&url);
-                })
+                chip(p).id("session").cursor_pointer().child(marked(IconName::ExternalLink, "session")).on_click(
+                    move |_, _, cx| {
+                        cx.stop_propagation();
+                        cx.open_url(&url);
+                    },
+                )
             }))
             // The buttons wrap onto another row when the card is too narrow for them.
             .child(

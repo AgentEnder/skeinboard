@@ -2,6 +2,7 @@
 //! details, under the agent's terminal, with each choice as a button and a
 //! box to type an answer in.
 
+use gpui::assets::IconName;
 use gpui::component::scroll::ScrollableElement as _;
 use gpui::{AnyElement, Context, KeyDownEvent, SharedString, Window, div, prelude::*, px};
 use skbd_ops::agents::Told;
@@ -105,11 +106,11 @@ impl BoardView {
         let (task, term) = (first.task.clone(), first.term.clone());
         let p = self.palette;
         let label = match self.asks.len() {
-            1 => "? 1 question".to_string(),
-            n => format!("? {n} questions"),
+            1 => "1 question".to_string(),
+            n => format!("{n} questions"),
         };
         Some(
-            self.button("asks", label)
+            self.button("asks", (IconName::CircleQuestionMark, label))
                 .debug_selector(|| "asks".to_string())
                 .text_color(p.mine)
                 .border_color(mix(p.mine, CLEAR, 0.4))
@@ -274,10 +275,10 @@ impl BoardView {
                         let lit = asking.picks[n].contains(&at);
                         let ask = id.clone();
                         let mark = match (question.multi_select, lit) {
-                            (true, true) => "\u{2611} ",
-                            (true, false) => "\u{2610} ",
-                            (false, true) => "\u{25c9} ",
-                            (false, false) => "\u{25cb} ",
+                            (true, true) => IconName::SquareCheck,
+                            (true, false) => IconName::Square,
+                            (false, true) => IconName::CircleDot,
+                            (false, false) => IconName::Circle,
                         };
                         div()
                             .id(SharedString::from(format!("ask-{n}-choice-{at}")))
@@ -295,14 +296,26 @@ impl BoardView {
                             .hover(move |row| row.border_color(p.accent_lt))
                             .child(
                                 div()
+                                    .flex()
+                                    .items_start()
+                                    .gap(px(7.))
                                     .text_size(px(12.))
                                     .text_color(if lit { p.ink } else { p.ink_dim })
-                                    .child(SharedString::from(format!("{mark}{}", choice.label))),
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .pt(px(3.))
+                                            .text_color(if lit { p.accent_lt } else { p.ink_faint })
+                                            .child(crate::kit::sign(mark, 13.)),
+                                    )
+                                    .child(
+                                        div().flex_1().min_w(px(0.)).child(SharedString::from(choice.label.clone())),
+                                    ),
                             )
                             .children(choice.description.as_ref().map(|about| {
                                 // The description sits under its label, in line with the label's words.
                                 div()
-                                    .pl(px(17.))
+                                    .pl(px(20.))
                                     .text_size(px(11.))
                                     .line_height(px(16.))
                                     .text_color(p.ink_faint)

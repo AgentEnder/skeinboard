@@ -27,7 +27,9 @@ impl Face {
         match self {
             Face::Words => button,
             Face::Busy => cover(button, spinner(color)),
-            Face::Done => cover(button, div().text_color(color).child("\u{2713}")),
+            Face::Done => {
+                cover(button, div().text_color(color).child(crate::kit::sign(gpui::assets::IconName::Check, 14.)))
+            }
         }
     }
 }

@@ -327,7 +327,7 @@ struct BoardView {
     /// Held for the scan and removed from the environment, so nothing else
     /// the app starts inherits it.
     linear_token: Option<String>,
-    /// Whether herdr answered, which decides if "work it" opens a tab or queues.
+    /// Whether herdr answered, which decides if "start work" opens a tab or queues.
     can_spawn: bool,
     error: Option<SharedString>,
     /// The menus drawn along the top of the window, on a system with no menu bar of its own.
@@ -1342,7 +1342,8 @@ impl BoardView {
                     .max_w(px(900.))
                     .border_color(p.bad)
                     .text_color(p.bad)
-                    .child(self.selectable(format!("failure-{id}"), format!("\u{2715} {line}"), cx))
+                    .child(kit::sign(IconName::CircleX, 14.).flex_none().mt(px(2.)))
+                    .child(self.selectable(format!("failure-{id}"), line, cx))
                     .when(self.shown_task(id).is_some(), |plate| {
                         plate.child(
                             div()
@@ -1720,7 +1721,7 @@ impl BoardView {
                 .rounded(px(6.))
                 .cursor_pointer()
                 .hover(|name| name.text_color(p.accent))
-                .child(SharedString::from(format!("shells \u{b7} {loose}")))
+                .child(kit::marked(IconName::SquareChevronRight, format!("{loose} shells")))
                 .on_click(cx.listener(|view, _, window, cx| {
                     cx.stop_propagation();
                     view.audio.play("press");
@@ -2229,7 +2230,7 @@ impl BoardView {
 
     /// The board's button: a small key that lifts under the pointer
     /// and sinks when pressed. `lit` is the text colour it takes on hover.
-    fn key(&self, id: impl Into<SharedString>, label: impl Into<SharedString>, lit: gpui::Rgba) -> gpui::base::Button {
+    fn key(&self, id: impl Into<SharedString>, label: impl Into<kit::Label>, lit: gpui::Rgba) -> gpui::base::Button {
         // An element takes one hover style, so every button's is set here.
         self.plate(id, label).hover(|b| b.text_color(lit).top(px(-1.)))
     }
@@ -2289,7 +2290,7 @@ impl BoardView {
     }
 
     /// A key that does not answer to the pointer.
-    fn plate(&self, id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
+    fn plate(&self, id: impl Into<SharedString>, label: impl Into<kit::Label>) -> gpui::base::Button {
         let p = &self.palette;
         let id = id.into();
         let name = format!("btn-{id}");
@@ -2317,15 +2318,15 @@ impl BoardView {
                     view.update(cx, |view, _| view.audio.play("press")).ok();
                 }
             })
-            .child(div().relative().child(label.into()))
+            .child(label.into().draw().relative())
     }
 
-    fn button(&self, id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
+    fn button(&self, id: impl Into<SharedString>, label: impl Into<kit::Label>) -> gpui::base::Button {
         self.button_as(Face::Words, id, label)
     }
 
     /// A button that shows its words, a spinner or a tick.
-    fn button_as(&self, face: Face, id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
+    fn button_as(&self, face: Face, id: impl Into<SharedString>, label: impl Into<kit::Label>) -> gpui::base::Button {
         let ink = self.palette.ink;
         let button = if face == Face::Words { self.key(id, label, ink) } else { self.plate(id, label) };
         face.on(button, ink)
@@ -2362,12 +2363,12 @@ impl BoardView {
     }
 
     /// The accent-coloured button, for the one thing a place is there to do.
-    fn gold(&self, id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
+    fn gold(&self, id: impl Into<SharedString>, label: impl Into<kit::Label>) -> gpui::base::Button {
         self.gold_as(Face::Words, id, label)
     }
 
     /// The accent-coloured button, showing its words, a spinner or a tick.
-    fn gold_as(&self, face: Face, id: impl Into<SharedString>, label: impl Into<SharedString>) -> gpui::base::Button {
+    fn gold_as(&self, face: Face, id: impl Into<SharedString>, label: impl Into<kit::Label>) -> gpui::base::Button {
         let p = &self.palette;
         let button = if face == Face::Words { self.key(id, label, p.accent_lt) } else { self.plate(id, label) };
         let button = button.text_color(p.accent_lt).border_color(mix(p.accent, BLACK, 0.3)).bg(linear_gradient(
@@ -2451,12 +2452,12 @@ impl BoardView {
             .child(marks)
             .children(ask.then(|| self.review_button(cx)).flatten())
             .children(new_task.then(|| {
-                self.button("new-task", "+ new task")
+                self.button("new-task", (IconName::Plus, "new task"))
                     .tooltip(overlay::tip("new task (n)"))
                     .on_click(cx.listener(|view, _, _, cx| view.open_new_task(cx)))
             }))
             .children(review_pr.then(|| {
-                self.button("review-pr", "review PRs")
+                self.button("review-pr", (IconName::GitPullRequest, "review PRs"))
                     .tooltip(overlay::tip("review PRs (R)"))
                     .on_click(cx.listener(|view, _, _, cx| view.open_review(cx)))
             }))
@@ -2464,12 +2465,12 @@ impl BoardView {
             .children(finds.then(|| self.search_box(cx)))
             .children(finds.then(|| self.filter_button(cx)))
             .children(sort.then(|| {
-                self.button("sort", self.filters.sort.label()).tooltip(overlay::tip("sort order (o)")).on_click(
-                    cx.listener(|view, _, _, cx| {
+                self.button("sort", (IconName::ArrowDownWideNarrow, self.filters.sort.label()))
+                    .tooltip(overlay::tip("sort order (o)"))
+                    .on_click(cx.listener(|view, _, _, cx| {
                         view.next_sort();
                         cx.notify();
-                    }),
-                )
+                    }))
             }))
             .children(self.scan_trouble())
             .child(
@@ -2477,6 +2478,8 @@ impl BoardView {
                     .debug_selector(|| "scan".to_string())
                     .tooltip(overlay::tip(format!("{} (g)", self.last_scan())))
                     .flex()
+                    // The icon is added after the word and stands before it.
+                    .flex_row_reverse()
                     .items_center()
                     .gap(px(5.))
                     // The icon keeps its room while the dots are up, so the button holds its size.
@@ -2523,7 +2526,7 @@ impl BoardView {
     fn notices_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let p = self.palette;
         (self.notices && notice::refused()).then(|| {
-            self.button("notices-off", "notifications are off")
+            self.button("notices-off", (IconName::BellOff, "notifications are off"))
                 .debug_selector(|| "notices-off".to_string())
                 .text_color(p.mine)
                 .tooltip(overlay::tip(notice::blocked_tip()))
@@ -2543,7 +2546,7 @@ impl BoardView {
     fn relaunch_button(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let p = self.palette;
         self.newer_build.then(|| {
-            self.button("relaunch", "\u{21bb} relaunch")
+            self.button("relaunch", (IconName::RotateCw, "relaunch"))
                 .debug_selector(|| "relaunch".to_string())
                 .tooltip(overlay::tip("a newer build is ready".to_string()))
                 .text_color(mix(p.review, WHITE, 0.4))
@@ -2586,7 +2589,7 @@ impl BoardView {
             .collect();
         let first = blocked.first()?.id.clone();
         Some(
-            self.button("blocked", format!("\u{25cf} {} blocked", blocked.len()))
+            self.button("blocked", (IconName::OctagonAlert, format!("{} blocked", blocked.len())))
                 .tooltip(overlay::tip(format!("focus {}", blocked[0].title)))
                 .text_color(mix(p.bad, WHITE, 0.55))
                 .border_color(mix(p.bad, BLACK, 0.4))
@@ -2644,7 +2647,11 @@ impl BoardView {
             line.tooltip(overlay::tip(note))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.accent_lt)
-                .child("\u{26a0} no Linear")
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .child(kit::sign(IconName::TriangleAlert, 12.))
+                .child("no Linear")
                 .into_any_element(),
         )
     }
@@ -2707,22 +2714,22 @@ impl BoardView {
                 div()
                     .id("agents-in")
                     .debug_selector(|| "agents-in".to_string())
-                    .tooltip(overlay::tip(if self.can_spawn {
-                        "where new agents run; click to change"
-                    } else {
-                        "not reachable; click to change"
+                    .tooltip(overlay::tip(match (self.can_spawn, self.board.herdr.saved.is_some()) {
+                        (false, _) => "not reachable; change where new agents run",
+                        (true, true) => "change where new agents run",
+                        (true, false) => "change where new agents run (chosen automatically)",
                     }))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
                     .px(px(8.))
                     .py(px(3.))
                     .rounded(px(6.))
                     .cursor_pointer()
                     .hover(|name| name.text_color(p.accent))
                     .when(!self.can_spawn, |name| name.text_color(p.bad))
-                    .child(SharedString::from(format!(
-                        "agents \u{b7} {}{}",
-                        self.board.herdr.driver,
-                        if self.board.herdr.saved.is_some() { "" } else { " \u{b7} auto" }
-                    )))
+                    .child(kit::sign(if self.can_spawn { IconName::Bot } else { IconName::BotOff }, 13.))
+                    .child(SharedString::from(self.board.herdr.driver.clone()))
                     .on_click(cx.listener(|view, _, _, cx| {
                         cx.stop_propagation();
                         view.audio.play("press");
@@ -2744,10 +2751,14 @@ impl BoardView {
                     .cursor_pointer()
                     .hover(|name| name.text_color(p.accent))
                     .when(asking > 0, |name| name.text_color(p.bad))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(kit::sign(IconName::SquareTerminal, 13.))
                     .child(SharedString::from(match (live, asking) {
                         (0, _) => "terminals".to_string(),
-                        (n, 0) => format!("terminals \u{b7} {n}"),
-                        (n, a) => format!("terminals \u{b7} {n} \u{b7} {a} asking"),
+                        (n, 0) => format!("{n} terminals"),
+                        (n, a) => format!("{n} terminals, {a} asking"),
                     }))
                     .on_click(cx.listener(|view, _, window, cx| {
                         cx.stop_propagation();
@@ -2759,7 +2770,11 @@ impl BoardView {
             .child(
                 div()
                     .id("themename")
-                    .tooltip(overlay::tip("choose a theme"))
+                    .tooltip(overlay::tip(if self.settings.get("pinnedTheme").is_some() {
+                        "choose a theme"
+                    } else {
+                        "choose a theme (now picked at random)"
+                    }))
                     .flex()
                     .items_center()
                     .gap(px(6.))
@@ -2769,11 +2784,10 @@ impl BoardView {
                     .cursor_pointer()
                     .hover(|name| name.text_color(p.accent))
                     .children(self.icon("logo", 14.))
-                    .child(SharedString::from(format!(
-                        "{}{}",
-                        self.pack.as_ref().map(|p| p.manifest.name.as_str()).unwrap_or_default(),
-                        if self.settings.get("pinnedTheme").is_some() { "" } else { " \u{b7} random" }
-                    )))
+                    .child(SharedString::from(self.pack.as_ref().map(|p| p.manifest.name.clone()).unwrap_or_default()))
+                    .when(self.settings.get("pinnedTheme").is_none(), |name| {
+                        name.child(kit::sign(IconName::Shuffle, 12.))
+                    })
                     .on_click(cx.listener(|view, _, _, cx| {
                         cx.stop_propagation();
                         view.picking = true;
@@ -2829,7 +2843,11 @@ impl BoardView {
         // The button that opens or focuses an agent is the gold one.
         let small = |id: &'static str, label: &'static str| {
             let gold = matches!(id, "focus" | "resume" | "merge" | "close");
-            let label = if self.asked(&t.id, id).is_some() { "confirm?" } else { label };
+            let label = match id {
+                _ if self.asked(&t.id, id).is_some() => kit::Label::from("confirm?"),
+                "failed" => (IconName::CircleX, label).into(),
+                _ => label.into(),
+            };
             let busy = starting.is_some_and(|under_way| menu::same_job(t, under_way, id));
             shows_start.set(shows_start.get() || busy);
             let face = if busy || doing == Some(id) {
@@ -2849,9 +2867,9 @@ impl BoardView {
         if READING.contains(&lane) && menu::readable(t) {
             let id = t.id.clone();
             let open = if lane == model::FOR_YOU {
-                self.gold("open-review", "open review")
+                self.gold("open-review", (IconName::FileDiff, "open review"))
             } else {
-                self.button("open-review", "open review")
+                self.button("open-review", (IconName::FileDiff, "open review"))
             };
             out.push(
                 open.px(px(7.))
@@ -2866,7 +2884,7 @@ impl BoardView {
         if self.failed.contains_key(&t.id) {
             let id = t.id.clone();
             out.push(
-                small("failed", "\u{2715} failed")
+                small("failed", "failed")
                     .text_color(p.bad)
                     .border_color(mix(p.bad, CLEAR, 0.5))
                     .tooltip(overlay::tip("open to see why"))

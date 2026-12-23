@@ -455,11 +455,11 @@ impl ReviewPane {
         // What the agent wrote in a GitHub thread is a draft that only the person can send there.
         let drafted = (comment.thread.is_some() && matches!(reply.by, By::Agent(_))).then(|| {
             let (on, words) = (comment.id.clone(), reply.text.clone());
-            self.word(&format!("draft-{place}-{id}"), "add to review").on_click(cx.listener(
-                move |pane, _, window, cx| {
+            self.word(&format!("draft-{place}-{id}"), (IconName::MessageSquarePlus, "add to review")).on_click(
+                cx.listener(move |pane, _, window, cx| {
                     pane.write_drafted(&on, words.clone(), window, cx);
-                },
-            ))
+                }),
+            )
         });
         let dropped = id.clone();
         let went = self.went(comment, reply).map(|(word, color)| {
@@ -467,7 +467,8 @@ impl ReviewPane {
             self.chip(word, color).debug_selector(move || selector).into_any_element()
         });
         let drop = unsent.then(|| {
-            self.word(&format!("drop-{id}"), "delete")
+            self.sign(&format!("drop-{id}"), IconName::Trash)
+                .tooltip(tip("delete reply"))
                 .on_click(cx.listener(move |pane, _, _, cx| pane.drop_said(&dropped, cx)))
                 .into_any_element()
         });
@@ -504,7 +505,7 @@ impl ReviewPane {
                 None => {
                     let on = id.clone();
                     out.push(
-                        self.word(&named("ask"), ask)
+                        self.word(&named("ask"), (IconName::Bot, ask))
                             .on_click(cx.listener(move |pane, _, _, cx| {
                                 pane.change(format!("ask-{on}"), &on, true, cx, |c| c.asked = Some(Asked::default()));
                             }))
@@ -515,7 +516,7 @@ impl ReviewPane {
                     let on = id.clone();
                     let why = asked.problem.clone().unwrap_or_else(|| "it has not been sent".to_string());
                     out.push(
-                        self.word(&named("unask"), "don't send")
+                        self.word(&named("unask"), (IconName::X, "don't send"))
                             .tooltip(tip(why))
                             .on_click(cx.listener(move |pane, _, _, cx| {
                                 pane.change(format!("unask-{on}"), &on, false, cx, |c| c.asked = None);
@@ -531,14 +532,19 @@ impl ReviewPane {
             let on = id.clone();
             if comment.in_review {
                 out.push(
-                    self.word(&named("unhold"), "take out of review")
+                    self.word(&named("unhold"), (IconName::MessageSquareX, "take out of review"))
                         .on_click(cx.listener(move |pane, _, _, cx| {
                             pane.change(format!("unhold-{on}"), &on, false, cx, |c| c.in_review = false);
                         }))
                         .into_any_element(),
                 );
             }
-            let (on, label) = (id.clone(), if comment.in_review { "edit" } else { "add to review" });
+            let label = if comment.in_review {
+                (IconName::Pencil, "edit")
+            } else {
+                (IconName::MessageSquarePlus, "add to review")
+            };
+            let on = id.clone();
             out.push(
                 self.word(&named("hold"), label)
                     .on_click(cx.listener(move |pane, _, window, cx| {
@@ -555,7 +561,7 @@ impl ReviewPane {
         }
         if comment.suggestion.is_some() && takes_a_push && comment.commits.is_empty() && !comment.resolved() {
             let (on, busy) = (id.clone(), self.busy());
-            let word = self.word(&named("apply"), "apply");
+            let word = self.word(&named("apply"), (IconName::Check, "apply"));
             out.push(if busy {
                 word.text_color(p.ink_faint).tooltip(tip("an agent is working in the worktree")).into_any_element()
             } else {
@@ -575,15 +581,18 @@ impl ReviewPane {
         if !comment.commits.is_empty() {
             let on = id.clone();
             out.push(
-                self.word(&named("undo"), "undo")
+                self.word(&named("undo"), (IconName::Undo2, "undo"))
                     .on_click(cx.listener(move |pane, _, _, cx| pane.undo(&on, cx)))
                     .into_any_element(),
             );
         }
+        // The ones that are only an icon stand together at the end.
+        let mut signs = Vec::new();
         if place == "at" && self.here.thread.as_ref() != Some(&id) {
             let on = id.clone();
-            out.push(
-                self.word(&format!("open-{id}"), "open in chat")
+            signs.push(
+                self.sign(&format!("open-{id}"), IconName::MessagesSquare)
+                    .tooltip(tip("open in chat"))
                     .on_click(cx.listener(move |pane, _, _, cx| pane.open_thread(&on, cx)))
                     .into_any_element(),
             );
@@ -603,15 +612,19 @@ impl ReviewPane {
             );
         }
         if let Some(url) = comment.thread.as_ref().and_then(|thread| thread.url.clone()) {
-            out.push(
-                self.word(&named("github"), "GitHub").on_click(move |_, _, cx| cx.open_url(&url)).into_any_element(),
+            signs.push(
+                self.sign(&named("github"), IconName::Github)
+                    .tooltip(tip("open on GitHub"))
+                    .on_click(move |_, _, cx| cx.open_url(&url))
+                    .into_any_element(),
             );
         }
         let sent = comment.asked.as_ref().is_some_and(|asked| asked.sent_at.is_some());
         if own && !sent && !comment.on_github() && comment.replies.is_empty() {
             let on = id.clone();
-            out.push(
-                self.word(&named("drop"), "delete")
+            signs.push(
+                self.sign(&named("drop"), IconName::Trash)
+                    .tooltip(tip("delete comment"))
                     .on_click(cx.listener(move |pane, _, _, cx| pane.drop_said(&on, cx)))
                     .into_any_element(),
             );
@@ -621,12 +634,23 @@ impl ReviewPane {
         if !resolved || comment.thread.is_none() {
             let on = id.clone();
             out.push(
-                self.word(&named("resolve"), if resolved { "reopen" } else { "resolve" })
-                    .on_click(cx.listener(move |pane, _, _, cx| pane.resolve(&on, !resolved, cx)))
-                    .into_any_element(),
+                self.word(
+                    &named("resolve"),
+                    if resolved { (IconName::RotateCcw, "reopen") } else { (IconName::CircleCheck, "resolve") },
+                )
+                .on_click(cx.listener(move |pane, _, _, cx| pane.resolve(&on, !resolved, cx)))
+                .into_any_element(),
             );
         }
-        div().flex().flex_wrap().items_center().gap_x(px(12.)).gap_y(px(4.)).children(out).into_any_element()
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(12.))
+            .gap_y(px(4.))
+            .children(out)
+            .children(signs)
+            .into_any_element()
     }
 
     // --- the chat -----------------------------------------------------------
@@ -699,9 +723,10 @@ impl ReviewPane {
     /// The open thread, with the way back to the others.
     fn open_view(&self, comment: &Comment, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
-        let back = self.word("threads", "\u{2039} all threads").on_click(cx.listener(|pane, _, _, cx| {
-            pane.go(super::Stop { thread: None, ..pane.here.clone() }, cx);
-        }));
+        let back =
+            self.word("threads", (IconName::ChevronLeft, "all threads")).on_click(cx.listener(|pane, _, _, cx| {
+                pane.go(super::Stop { thread: None, ..pane.here.clone() }, cx);
+            }));
         let place = div()
             .min_w(px(0.))
             .truncate()
@@ -770,7 +795,11 @@ impl ReviewPane {
             }))
             .children((doing.map(|(word, _)| word) == Some("working")).then(|| crate::throb::spinner(p.active)))
             .child(div().flex_1())
-            .child(self.word("terminal", "show on board").on_click(cx.listener(|pane, _, _, cx| pane.show_task(cx))))
+            .child(
+                self.sign("terminal", IconName::SquareKanban)
+                    .tooltip(tip("show on board"))
+                    .on_click(cx.listener(|pane, _, _, cx| pane.show_task(cx))),
+            )
             .child(
                 div().debug_selector(|| "pane-agent".to_string()).child(
                     Switch::new("pane-agent")

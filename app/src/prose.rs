@@ -4,6 +4,7 @@
 
 use std::ops::Range;
 
+use gpui::assets::IconName;
 use gpui::base::TextSelection;
 use gpui::component::scroll::ScrollableElement as _;
 use gpui::component::text::SelectionFormat;
@@ -211,7 +212,7 @@ impl Reading {
             None => (self.lines_of(&self.blocks[at].rows), None),
         };
         self.at = at;
-        self.writing = Some(Writing { lines: Some(lines), quote, draft: Field::default(), was: None });
+        self.writing = Some(Writing { lines: Some(lines), quote, draft: Field::default().hint("note"), was: None });
         self.show(self.block_under(lines));
     }
 
@@ -475,11 +476,11 @@ impl BoardView {
         let first = self.drafts.first()?.preview.id.clone();
         let p = self.palette;
         let label = match self.drafts.len() {
-            1 => "\u{270e} 1 draft to read".to_string(),
-            n => format!("\u{270e} {n} drafts to read"),
+            1 => "1 draft to read".to_string(),
+            n => format!("{n} drafts to read"),
         };
         Some(
-            self.button("drafts", label)
+            self.button("drafts", (IconName::FilePen, label))
                 .debug_selector(|| "drafts".to_string())
                 .text_color(p.accent_lt)
                 .border_color(mix(p.accent, CLEAR, 0.4))
@@ -493,7 +494,8 @@ impl BoardView {
         let Some(reading) = self.reading_mut() else { return };
         if whole {
             reading.settle();
-            reading.writing = Some(Writing { lines: None, quote: None, draft: Field::default(), was: None });
+            reading.writing =
+                Some(Writing { lines: None, quote: None, draft: Field::default().hint("note"), was: None });
             reading.scroll.scroll_to_item(0);
         } else {
             reading.start_note(reading.at);
@@ -722,11 +724,14 @@ impl BoardView {
                                 view.discard_draft(cx);
                             })))
                             .child(
-                                self.button("draft-add-note", crate::keys::shown("note on all  \u{21e7}\u{2318}K"))
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        cx.stop_propagation();
-                                        view.note_draft(true, cx);
-                                    })),
+                                self.button(
+                                    "draft-add-note",
+                                    (IconName::MessageSquarePlus, crate::keys::shown("note on all  \u{21e7}\u{2318}K")),
+                                )
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    cx.stop_propagation();
+                                    view.note_draft(true, cx);
+                                })),
                             ),
                     )
                     .child(
@@ -829,7 +834,7 @@ impl BoardView {
             };
             let here = at == reading.at;
             let group = SharedString::from(format!("draft-block-{at}"));
-            let tool = |name: &str, sign: &'static str, tip: &'static str| {
+            let tool = |name: &str, icon: IconName, tip: &'static str| {
                 let id = format!("draft-{name}-{at}");
                 div()
                     .id(SharedString::from(id.clone()))
@@ -846,7 +851,7 @@ impl BoardView {
                     .when(!here, |tool| tool.opacity(0.).group_hover(group.clone(), |tool| tool.opacity(1.)))
                     .hover(move |tool| tool.bg(p.accent).text_color(p.bg))
                     .tooltip(crate::overlay::tip(tip))
-                    .child(sign)
+                    .child(crate::kit::sign(icon, 12.))
             };
             let gutter = div()
                 .flex()
@@ -867,22 +872,25 @@ impl BoardView {
                 )
                 .when(editing.is_none(), |gutter| {
                     gutter
-                        .child(tool("note", "+", "note on this or the selected words (C)").on_click(cx.listener(
+                        .child(
+                            tool("note", IconName::MessageSquarePlus, "note on this or the selected words (C)")
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(reading) = view.reading_mut() {
+                                        reading.start_note(at);
+                                    }
+                                    cx.notify();
+                                })),
+                        )
+                        .child(tool("edit", IconName::Pencil, "edit (E)").on_click(cx.listener(
                             move |view, _, _, cx| {
                                 cx.stop_propagation();
                                 if let Some(reading) = view.reading_mut() {
-                                    reading.start_note(at);
+                                    reading.start_edit(at);
                                 }
                                 cx.notify();
                             },
                         )))
-                        .child(tool("edit", "\u{270e}", "edit (E)").on_click(cx.listener(move |view, _, _, cx| {
-                            cx.stop_propagation();
-                            if let Some(reading) = view.reading_mut() {
-                                reading.start_edit(at);
-                            }
-                            cx.notify();
-                        })))
                 });
             let changed = edit_under.iter().enumerate().filter(|(_, under)| **under == at);
             let changed: Vec<AnyElement> = changed.map(|(n, _)| self.edit_card(n, cx)).collect();
@@ -1049,7 +1057,7 @@ impl BoardView {
             .cursor_pointer()
             .hover(move |x| x.text_color(p.ink))
             .tooltip(crate::overlay::tip("delete note"))
-            .child(crate::kit::sign(gpui::assets::IconName::X, 12.))
+            .child(crate::kit::sign(IconName::X, 12.))
             .on_click(cx.listener(move |view, _, _, cx| {
                 cx.stop_propagation();
                 view.drop_note(at, cx);
@@ -1091,7 +1099,7 @@ impl BoardView {
                     .cursor_pointer()
                     .text_color(p.ink_dim)
                     .hover(move |x| x.text_color(p.ink))
-                    .child("\u{00d7} undo")
+                    .child(crate::kit::marked(IconName::Undo2, "undo"))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         cx.stop_propagation();
                         view.revert_edit(at, cx);

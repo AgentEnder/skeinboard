@@ -1,5 +1,7 @@
 //! What can be done to one card, built from the state it is actually in.
 
+use gpui::assets::IconName;
+
 use crate::model::{Ref, Task};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -25,7 +27,7 @@ pub enum Action {
     Review,
     /// Open the review pane.
     OpenReview,
-    /// Stop the review loop "work it" started.
+    /// Stop the review loop "start work" started.
     StopLoop,
     /// Put an open PR you can push to through the review loop.
     StartLoop,
@@ -48,6 +50,41 @@ pub enum Action {
 }
 
 impl Action {
+    /// The icon beside the action in a menu.
+    pub fn icon(&self) -> IconName {
+        match self {
+            Self::Open(_) => IconName::ExternalLink,
+            Self::AskReady(_) => IconName::GitPullRequest,
+            Self::AskApprove(_) => IconName::CirclePlay,
+            Self::Merge(_) => IconName::GitMerge,
+            Self::AskClose(_) => IconName::CircleX,
+            Self::Details => IconName::Info,
+            Self::Refetch => IconName::RefreshCw,
+            Self::Focus => IconName::SquareTerminal,
+            Self::Resume | Self::Work => IconName::Play,
+            Self::Rebase => IconName::GitBranch,
+            Self::Address => IconName::MessageSquareReply,
+            Self::Review => IconName::Bot,
+            Self::OpenReview => IconName::FileDiff,
+            Self::StopLoop => IconName::CircleStop,
+            Self::StartLoop => IconName::Repeat,
+            Self::AutoReview(_) => IconName::RefreshCw,
+            Self::DismissFeedback => IconName::X,
+            Self::Launch => IconName::BotMessageSquare,
+            Self::Fresh => IconName::Replace,
+            Self::Add => IconName::Plus,
+            Self::Detach => IconName::Unplug,
+            Self::Rename => IconName::Pencil,
+            Self::Hold(true) => IconName::Users,
+            Self::Hold(false) => IconName::Undo2,
+            Self::CopyId => IconName::Copy,
+            Self::CopyLink(_) => IconName::Link,
+            Self::Mark("dismissed") => IconName::CircleSlash,
+            Self::Mark("triaged") => IconName::CircleDashed,
+            Self::Mark(_) => IconName::CircleCheck,
+        }
+    }
+
     /// What `BoardView::doing` or `starting` holds while this action runs,
     /// which is how its button knows to show as busy.
     pub fn doing(&self) -> Option<String> {
@@ -104,7 +141,7 @@ pub fn job_label(job: &str) -> &'static str {
         "ci" => "fix CI",
         "review" => "address feedback",
         "pr" => "look at PR",
-        _ => "work it",
+        _ => "start work",
     }
 }
 
@@ -156,7 +193,7 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
     }
     groups.push(links);
 
-    let mut work = vec![item("details".into(), None, Action::Details), item("refetch".into(), None, Action::Refetch)];
+    let mut work = Vec::new();
     if live {
         work.push(item("focus agent".into(), Some("f"), Action::Focus));
     }
@@ -181,6 +218,9 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
         }
         work.push(item("detach agent".into(), None, Action::Detach));
     }
+    groups.push(work);
+
+    let mut work = Vec::new();
     if t.prs.iter().any(|r| r.is_open() && !r.read_only) {
         work.push(item("rebase".into(), Some("b"), Action::Rebase));
     }
@@ -212,17 +252,18 @@ pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
         }
         work.push(item("dismiss feedback".into(), None, Action::DismissFeedback));
     }
-    if t.held {
-        work.push(item("take back".into(), None, Action::Hold(false)));
-    } else if matches!(t.lane.as_str(), "mine" | "review" | "todo" | "reading") {
-        work.push(item("hand to the community".into(), None, Action::Hold(true)));
-    }
     groups.push(work);
 
-    let mut copy = vec![
-        item("rename\u{2026}".into(), None, Action::Rename),
-        item("copy task id".into(), Some("c"), Action::CopyId),
-    ];
+    let mut task = vec![item("details".into(), None, Action::Details), item("refetch".into(), None, Action::Refetch)];
+    if t.held {
+        task.push(item("take back".into(), None, Action::Hold(false)));
+    } else if matches!(t.lane.as_str(), "mine" | "review" | "todo" | "reading") {
+        task.push(item("hand to the community".into(), None, Action::Hold(true)));
+    }
+    task.push(item("rename\u{2026}".into(), None, Action::Rename));
+    groups.push(task);
+
+    let mut copy = vec![item("copy task id".into(), Some("c"), Action::CopyId)];
     if let Some(url) = t.prs.iter().chain(&t.issues).find_map(|r| r.url.clone()) {
         copy.push(item("copy link".into(), None, Action::CopyLink(url)));
     }
@@ -389,7 +430,7 @@ mod tests {
         let held = Task { held: true, lane: "community".into(), ..Task::default() };
         assert!(labels(&held, true).contains(&"take back".to_string()));
         let active = Task { lane: "active".into(), ..Task::default() };
-        assert!(!labels(&active, true).iter().any(|l| l == "work it" || l == "hand to the community"));
+        assert!(!labels(&active, true).iter().any(|l| l == "start work" || l == "hand to the community"));
     }
 
     #[test]

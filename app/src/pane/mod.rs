@@ -32,14 +32,15 @@ use skbd_ops::comments::{self, Comment, Place, Side, Spot};
 use skbd_ops::thread::Entry;
 use skbd_worktrees::changes::Kind;
 
+use crate::BoardView;
 use crate::card::MONO;
 use crate::cli::{self, Done};
+use crate::kit::{self, Label};
 use crate::menubar::{Command, Run};
 use crate::model::Task;
 use crate::overlay::tip;
 use crate::theme::{CLEAR, Palette, mix};
 use crate::throb::Face;
-use crate::{BoardView, kit};
 
 use load::{Reading, Want};
 use source::{Shown, Writing};
@@ -695,7 +696,7 @@ impl ReviewPane {
     // --- pieces -------------------------------------------------------------
 
     /// A button like the board's own.
-    fn button(&self, name: &str, label: impl Into<SharedString>) -> gpui::base::Button {
+    fn button(&self, name: &str, label: impl Into<Label>) -> gpui::base::Button {
         let p = self.palette;
         let id = format!("pane-{name}");
         let selector = id.clone();
@@ -715,17 +716,17 @@ impl ReviewPane {
             .text_color(p.ink_dim)
             .cursor_pointer();
         let button = if face == Face::Words { button.hover(|b| b.text_color(p.ink).bg(p.card_hi)) } else { button };
-        face.on(button.child(div().relative().child(label.into())), p.ink)
+        face.on(button.child(label.into().draw().relative()), p.ink)
     }
 
     /// The button that does the likeliest thing.
-    fn gold(&self, name: &str, label: impl Into<SharedString>) -> gpui::base::Button {
+    fn gold(&self, name: &str, label: impl Into<Label>) -> gpui::base::Button {
         let p = self.palette;
         self.button(name, label).border_color(p.accent).bg(mix(p.accent, p.card, 0.16)).text_color(p.accent_lt)
     }
 
     /// A small word that can be pressed.
-    fn word(&self, name: &str, label: impl Into<SharedString>) -> gpui::base::Button {
+    fn word(&self, name: &str, label: impl Into<Label>) -> gpui::base::Button {
         let p = self.palette;
         let id = format!("pane-{name}");
         let selector = id.clone();
@@ -737,15 +738,15 @@ impl ReviewPane {
             .text_color(p.ink_dim)
             .cursor_pointer();
         let button = if face == Face::Words { button.hover(|b| b.text_color(p.accent_lt)) } else { button };
-        face.on(button.child(label.into()), p.ink_dim)
+        face.on(button.child(label.into().draw()), p.ink_dim)
     }
 
     /// A small icon that can be pressed.
     fn sign(&self, name: &str, icon: IconName) -> gpui::base::Button {
-        self.word(name, "").flex().items_center().child(kit::sign(icon, 14.))
+        self.word(name, (icon, "")).flex().items_center()
     }
 
-    fn chip(&self, text: impl Into<SharedString>, color: gpui::Rgba) -> gpui::Div {
+    fn chip(&self, text: impl Into<Label>, color: gpui::Rgba) -> gpui::Div {
         div()
             .flex_none()
             .px(px(6.))
@@ -754,7 +755,7 @@ impl ReviewPane {
             .border_color(mix(color, CLEAR, 0.45))
             .text_size(px(10.))
             .text_color(color)
-            .child(text.into())
+            .child(text.into().draw())
     }
 
     /// The bar over a column. All three have one height, so their lines meet.
@@ -868,15 +869,15 @@ impl ReviewPane {
         let (subject, standing) = (reading.subject(), &reading.standing);
         subject.place.worktree.as_ref()?;
         let ahead = standing.unpushed.len();
-        let mut words = Vec::new();
+        let mut counts: Vec<(IconName, usize)> = Vec::new();
         if ahead > 0 {
-            words.push(format!("\u{2191}{ahead}"));
+            counts.push((IconName::ArrowUp, ahead));
         }
         if standing.behind > 0 {
-            words.push(format!("\u{2193}{}", standing.behind));
+            counts.push((IconName::ArrowDown, standing.behind));
         }
         if standing.dirty > 0 {
-            words.push(format!("\u{270e}{}", standing.dirty));
+            counts.push((IconName::Pencil, standing.dirty));
         }
         let count = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
         let mut about = vec![
@@ -891,7 +892,7 @@ impl ReviewPane {
                 .take(12)
                 .map(|commit| format!("{}  {}", commit.sha.get(..8).unwrap_or(&commit.sha), commit.subject)),
         );
-        if words.is_empty() {
+        if counts.is_empty() {
             return None;
         }
         let pushes = subject.pr.is_some() && ahead > 0 && subject.takes_a_push();
@@ -905,15 +906,18 @@ impl ReviewPane {
                     div()
                         .id("pane-standing")
                         .debug_selector(|| "pane-standing".to_string())
+                        .flex()
+                        .gap(px(7.))
                         .font_family(MONO)
                         .text_size(px(11.))
                         .text_color(p.mine)
-                        .child(SharedString::from(words.join(" ")))
+                        .children(counts.into_iter().map(|(icon, count)| kit::marked(icon, count.to_string())))
                         .tooltip(tip(about.join("\n"))),
                 )
-                .children(
-                    pushes.then(|| self.button("push", "push").on_click(cx.listener(|pane, _, _, cx| pane.push(cx)))),
-                )
+                .children(pushes.then(|| {
+                    self.button("push", (IconName::ArrowUpFromLine, "push"))
+                        .on_click(cx.listener(|pane, _, _, cx| pane.push(cx)))
+                }))
                 .into_any_element(),
         )
     }
@@ -921,7 +925,11 @@ impl ReviewPane {
     fn main_action(&self, subject: &Subject, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(pr) = &subject.pr else {
             let create = cx.listener(|pane, _, window, cx| pane.open_new_pr(window, cx));
-            return vec![self.gold("create-pr", "create PR").on_click(create).into_any_element()];
+            return vec![
+                self.gold("create-pr", (IconName::GitPullRequestCreate, "create PR"))
+                    .on_click(create)
+                    .into_any_element(),
+            ];
         };
         let mut out = Vec::new();
         if pr.state.as_deref() == Some("draft") && !pr.theirs {
@@ -1057,7 +1065,8 @@ impl ReviewPane {
             )
             .children((mark.0 > 0).then(|| {
                 let done = mark.0 == mark.1;
-                let label = if done { format!("\u{2713}{}", mark.0) } else { mark.0.to_string() };
+                let label = Label::from(mark.0.to_string());
+                let label = if done { (IconName::Check, mark.0.to_string()).into() } else { label };
                 self.chip(
                     label,
                     if done {
@@ -1077,10 +1086,11 @@ impl ReviewPane {
         line.context_menu(move |menu, _, _| {
             let (on, copied, asked) = (pane.clone(), path.clone(), path.clone());
             let label = if folder { "comment on this folder" } else { "comment on this file" };
-            let comment = PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            let comment = PopupMenuItem::new(label).icon(IconName::MessageSquarePlus).on_click(move |_, window, cx| {
                 on.update(cx, |pane, cx| pane.comment_on(&asked, folder, window, cx)).ok();
             });
             let copy = PopupMenuItem::new("copy path")
+                .icon(IconName::Copy)
                 .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())));
             menu.item(comment).item(copy)
         })

@@ -3,12 +3,14 @@
 //! the worktrees and the agent. The repos are found by typing, and tab moves
 //! between the two boxes.
 
+use gpui::assets::IconName;
 use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
 use skbd_ops::agents::{self, Launch, Launched};
 
 use crate::card::MONO;
 use crate::field::Field;
 use crate::field::{self, Typed};
+use crate::kit::Label;
 use crate::theme::{BLACK, CLEAR, mix};
 use crate::workin::{Finder, FinderBox, Found, Stroke};
 use crate::{BoardView, cli};
@@ -31,7 +33,13 @@ impl BoardView {
         // The repo a bare number means is where most new work goes.
         let usual = self.board.default_repo.clone().filter(|repo| self.board.repos.contains(repo));
         let repos = Finder { picked: usual.into_iter().collect(), ..Finder::default() };
-        self.creating = Some(NewTask { draft: Field::default(), repos, on_repos: false, busy: false, error: None });
+        self.creating = Some(NewTask {
+            draft: Field::default().hint("instructions"),
+            repos,
+            on_repos: false,
+            busy: false,
+            error: None,
+        });
         self.audio.play("press");
         cx.notify();
     }
@@ -151,8 +159,15 @@ impl BoardView {
         .detach();
     }
 
-    /// A repo to pick for a worktree, as a chip that shows whether it is picked.
-    pub fn repo_chip(&self, id: String, label: &str, on: bool) -> gpui::base::Button {
+    /// One of a few choices, as a chip that shows whether it is picked.
+    pub fn choice_chip(&self, id: String, label: &str, on: bool) -> gpui::base::Button {
+        let label = SharedString::from(label.to_string());
+        let label = if on { (IconName::Check, label).into() } else { Label::from(label) };
+        self.chip_frame(id, on).child(label.draw())
+    }
+
+    /// The frame of a chip, lit when what it stands for is picked.
+    pub fn chip_frame(&self, id: String, on: bool) -> gpui::base::Button {
         let p = self.palette;
         crate::kit::button(SharedString::from(id.clone()))
             .debug_selector(move || id)
@@ -168,7 +183,6 @@ impl BoardView {
             .text_color(if on { p.accent_lt } else { p.ink_dim })
             .cursor_pointer()
             .hover(move |chip| chip.border_color(p.accent))
-            .child(SharedString::from(if on { format!("\u{2713} {label}") } else { label.to_string() }))
     }
 
     pub fn new_task_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

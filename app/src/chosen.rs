@@ -184,7 +184,7 @@ impl BoardView {
                 .bg(p.accent_dk)
                 .text_size(px(11.))
                 .text_color(WHITE)
-                .child("\u{2713}"),
+                .child(crate::kit::sign(gpui::assets::IconName::Check, 12.)),
         ]
     }
 }
@@ -212,7 +212,7 @@ mod tests {
         assert!(labels(&[&red, &red]).contains(&"rebase".to_string()));
         let mixed = labels(&[&fresh, &red]);
         assert!(!mixed.contains(&"rebase".to_string()), "one has no PR: {mixed:?}");
-        assert!(!mixed.contains(&"work it".to_string()), "work on several is one merged job: {mixed:?}");
+        assert!(!mixed.contains(&"start work".to_string()), "work on several is one merged job: {mixed:?}");
         assert!(mixed.contains(&"mark done".to_string()));
         assert!(!mixed.iter().any(|label| label.starts_with("rename")), "a name is one task's: {mixed:?}");
         assert!(joinable(&[&fresh, &fresh], true) && !joinable(&[&fresh], true) && !joinable(&[&fresh, &red], true));

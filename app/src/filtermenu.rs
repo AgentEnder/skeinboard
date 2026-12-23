@@ -85,11 +85,11 @@ impl BoardView {
         match section {
             Section::Of(key) => {
                 let spec = self.board.facets.iter().find(|spec| spec.key == key);
-                spec.map_or(key, |spec| spec.title.as_str()).to_uppercase()
+                spec.map_or(key, |spec| spec.title.as_str()).to_lowercase()
             }
-            Section::Priority => "PRIORITY".into(),
-            Section::Project => "PROJECT".into(),
-            Section::Label => "LABEL".into(),
+            Section::Priority => "priority".into(),
+            Section::Project => "project".into(),
+            Section::Label => "label".into(),
         }
     }
 
@@ -428,13 +428,16 @@ impl BoardView {
                     .into_any_element()
             }
             Row::More { section, held } => {
-                let text = if *held > 0 { format!("\u{25be} {held} more") } else { "\u{25b4} fewer".to_string() };
+                let (icon, text) = match *held {
+                    0 => (gpui::assets::IconName::ChevronUp, "fewer".to_string()),
+                    held => (gpui::assets::IconName::ChevronDown, format!("{held} more")),
+                };
                 line(format!("facet-more-{}", section.key()))
                     .pl(px(29.))
                     .font_family(MONO)
                     .text_size(px(10.))
                     .text_color(p.ink_faint)
-                    .child(text)
+                    .child(crate::kit::marked(icon, text))
                     .into_any_element()
             }
         }

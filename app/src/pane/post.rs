@@ -445,8 +445,14 @@ impl ReviewPane {
                     .child(div().flex_1())
                     .children(add.map(|on| {
                         let id = id.clone();
-                        self.word(&format!("plan-hold-{id}"), if on { "add to review" } else { "take out of review" })
-                            .on_click(cx.listener(move |pane, _, _, cx| pane.hold(&id, on, cx)))
+                        self.word(
+                            &format!("plan-hold-{id}"),
+                            match on {
+                                true => (IconName::MessageSquarePlus, "add to review"),
+                                false => (IconName::MessageSquareX, "take out of review"),
+                            },
+                        )
+                        .on_click(cx.listener(move |pane, _, _, cx| pane.hold(&id, on, cx)))
                     })),
             )
             .child(self.words(format!("plan-text-{}", comment.id), text, cx))
@@ -487,7 +493,9 @@ impl ReviewPane {
         let mut foot = vec![div().debug_selector(|| "pane-draft".to_string()).child(draft).into_any_element()];
         if !new.asked && !self.agent_off() {
             let ask = cx.listener(|pane, _, _, cx| pane.ask_for_text(cx));
-            foot.push(self.word("ask-text", "ask agent to write this").on_click(ask).into_any_element());
+            foot.push(
+                self.word("ask-text", (IconName::Bot, "ask agent to write this")).on_click(ask).into_any_element(),
+            );
         }
         foot.extend([div().flex_1().into_any_element(), create.into_any_element()]);
         (body, Some(foot))

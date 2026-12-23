@@ -66,7 +66,7 @@ impl BoardView {
         let p = self.palette;
         let lines = closing.draft.lines("close");
         let reasons = [("completed", false), ("not planned", true)].map(|(reason, not_planned)| {
-            self.repo_chip(format!("close-as-{reason}"), reason, closing.not_planned == not_planned).on_click(
+            self.choice_chip(format!("close-as-{reason}"), reason, closing.not_planned == not_planned).on_click(
                 cx.listener(move |view, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(closing) = &mut view.closing {

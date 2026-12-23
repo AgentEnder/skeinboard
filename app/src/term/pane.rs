@@ -193,7 +193,7 @@ impl Pane {
             );
         }
         row.child(
-            tab_button("term-new", "+ shell")
+            tab_button("term-new", (gpui::assets::IconName::Plus, "shell"))
                 .text_color(p.ink_dim)
                 .on_click(cx.listener(|pane, _, _, cx| pane.new_shell(cx))),
         )

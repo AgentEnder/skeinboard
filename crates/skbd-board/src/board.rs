@@ -427,7 +427,7 @@ pub fn task_view(
     put("feedback", json!(store.feedback_of(&front)));
     put("review", json!(jobs::verdict_of(&front)));
     put("autoReview", json!(front.auto_review.is_some()));
-    // The review loop "work it" started, and the step the board owes it.
+    // The review loop "start work" started, and the step the board owes it.
     put(
         "loop",
         front.r#loop.as_ref().map_or(Value::Null, |l| json!({ "round": l.round, "max": l.max, "second": l.second, "last": l.last, "lost": store::review_lost(&front) })),

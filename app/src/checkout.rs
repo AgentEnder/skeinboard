@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use gpui::assets::IconName;
 use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
 use skbd_config::config;
 use skbd_worktrees::find::{self, Candidate, Kind};
@@ -222,11 +223,13 @@ impl BoardView {
             let path = row.path.clone();
             let remote = row.remote.clone().unwrap_or_default();
             let (mark, tone, note) = match row.kind {
-                Kind::Match => ("\u{25cf}", p.accent_lt, remote),
-                Kind::Namesake if remote.is_empty() => ("\u{25cb}", p.ink, "same name, no remote".to_string()),
-                Kind::Namesake => ("\u{25cb}", p.ink, format!("same name, remote is {remote}")),
-                Kind::Checkout => ("\u{25cb}", p.ink_dim, remote),
-                Kind::Dir => (" ", p.ink_dim, String::new()),
+                Kind::Match => (IconName::FolderGit2, p.accent_lt, remote),
+                Kind::Namesake if remote.is_empty() => {
+                    (IconName::FolderGit2, p.ink, "same name, no remote".to_string())
+                }
+                Kind::Namesake => (IconName::FolderGit2, p.ink, format!("same name, remote is {remote}")),
+                Kind::Checkout => (IconName::FolderGit2, p.ink_dim, remote),
+                Kind::Dir => (IconName::Folder, p.ink_dim, String::new()),
             };
             // A row found elsewhere shows where it is. One in the listed folder shows its name.
             let inside = picker.text.ends_with('/')
@@ -239,6 +242,7 @@ impl BoardView {
                 .id(SharedString::from(id.clone()))
                 .debug_selector(move || id)
                 .flex()
+                .items_center()
                 .gap(px(8.))
                 .px(px(8.))
                 .py(px(3.))
@@ -258,7 +262,7 @@ impl BoardView {
                         None => {}
                     }
                 }))
-                .child(div().flex_none().w(px(10.)).text_color(tone).child(mark))
+                .child(div().flex_none().text_color(tone).child(crate::kit::sign(mark, 13.)))
                 .child(div().flex_none().text_color(tone).child(SharedString::from(label)))
                 .child(div().text_color(p.ink_faint).child(SharedString::from(note)))
         });

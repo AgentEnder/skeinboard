@@ -991,7 +991,7 @@ fn a_community_pr_can_be_reviewed_and_shows_its_verdict(cx: &mut TestAppContext)
     view.update(cx, |v, cx| v.reload(cx));
     cx.run_until_parked();
     let review = view.read_with(cx, |v, _| v.task("t-o-r-4").and_then(|t| t.review.clone())).expect("a verdict");
-    assert_eq!(review.label(), "\u{2715} changes needed");
+    assert_eq!(review.label(), "changes needed");
     assert_eq!(review.note.as_deref(), Some("no test fails without it"));
 
     // Reading it is yours to do, so it waits on the review board and not on the main one.
@@ -1542,7 +1542,7 @@ fn a_link_in_the_command_palette_finds_its_task_or_makes_one(cx: &mut TestAppCon
     assert_eq!(rows(&view, cx)[0], "open second issue");
     cx.simulate_keystrokes("escape");
 
-    // A link that nothing holds offers to make its task. Agents are off here, so there is no "work it".
+    // A link that nothing holds offers to make its task. Agents are off here, so there is no "start work".
     paste("https://github.com/o/r/issues/77", cx);
     let found = rows(&view, cx);
     assert_eq!(found, ["track as a task", "open in browser"]);
@@ -1972,6 +1972,16 @@ fn a_setting_changed_in_the_window_is_written_to_the_file(cx: &mut TestAppContex
     click(cx, "config-row-ui.scan");
     cx.run_until_parked();
     assert_eq!(stored("ui.scan"), Some(false.into()));
+    // The switch is inside the row that flips it, and one press flips it once.
+    click(cx, "btn-config-switch-ui.scan");
+    cx.run_until_parked();
+    assert_eq!(stored("ui.scan"), Some(true.into()));
+
+    // A setting kept as on or off is a switch too, and is written in those words.
+    click(cx, "config-tab-agents");
+    click(cx, "btn-config-switch-work.fixCi");
+    cx.run_until_parked();
+    assert_eq!(stored("work.fixCi"), Some("off".into()));
 
     // Each section lists its own settings, and the sidebar moves between them.
     assert!(cx.debug_bounds("config-row-reposDir").is_none(), "repos are another section");

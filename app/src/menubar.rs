@@ -60,6 +60,30 @@ pub enum Command {
     Quit,
 }
 
+impl Command {
+    /// The key that runs it on the board.
+    pub fn key(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Find => "/",
+            Self::Help => "?",
+            Self::Slack => "s",
+            Self::Review => "R",
+            Self::NewTask => "n",
+            Self::Drawer => "d",
+            Self::Scan => "g",
+            Self::Reload => "r",
+            Self::Filters => "F",
+            Self::OwnPrs => "a",
+            Self::AnotherTheme => "t",
+            Self::Backdrop => "v",
+            Self::Mute => "m",
+            Self::Inbox => "i",
+            Self::Reviews => "p",
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = board, no_json)]
 pub struct Run(pub Command);
@@ -169,19 +193,15 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
                 item(either(shown.own_prs, "Show Everyone's Tasks", "Show Only My PRs"), Command::OwnPrs),
                 item("Clear Filters", Command::ClearFilters),
                 MenuItem::separator(),
-                item("Draft a Slack Message for My Reviews\u{2026}", Command::Slack),
+                item("Ask for Review on Slack\u{2026}", Command::Slack),
                 item("New Task\u{2026}", Command::NewTask),
-                item("Review a Pull Request\u{2026}", Command::Review),
+                item("Review PRs\u{2026}", Command::Review),
                 MenuItem::separator(),
                 MenuItem::submenu(Menu {
                     disabled: false,
-                    name: format!(
-                        "Agents Run In: {}{}",
-                        shown.driver,
-                        either(shown.driver_saved, "", " (where the board was started)")
-                    )
-                    .into(),
-                    items: std::iter::once(item("Wherever the Board Was Started", Command::Agents(None)))
+                    name: format!("Agents Run In: {}{}", shown.driver, either(shown.driver_saved, "", " (automatic)"))
+                        .into(),
+                    items: std::iter::once(item("Automatic", Command::Agents(None)))
                         .chain([MenuItem::separator()])
                         .chain(shown.drivers.iter().map(|d| item(d.clone(), Command::Agents(Some(d.clone())))))
                         .collect(),
@@ -195,7 +215,7 @@ pub fn menus(shown: &Shown) -> Vec<Menu> {
                 item("Open in Browser", Command::Open),
                 item("Copy ID", Command::CopyId),
                 MenuItem::separator(),
-                item("Work It", Command::Work),
+                item("Start Work", Command::Work),
                 item("Rebase", Command::Rebase),
                 item("Focus Agent", Command::Focus),
             ],

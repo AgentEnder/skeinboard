@@ -109,7 +109,7 @@ impl BoardView {
         let naming = adding.is_some_and(|adding| adding.naming);
         let kinds = adding.map(|adding| {
             let chips = adding.kinds.iter().enumerate().map(|(at, kind)| {
-                self.repo_chip(format!("add-agent-kind-{kind}"), kind, at == adding.kind).on_click(cx.listener(
+                self.choice_chip(format!("add-agent-kind-{kind}"), kind, at == adding.kind).on_click(cx.listener(
                     move |view, _, _, cx| {
                         cx.stop_propagation();
                         if let Some(adding) = view.adding.as_mut() {

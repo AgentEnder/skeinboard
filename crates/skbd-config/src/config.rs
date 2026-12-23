@@ -199,6 +199,11 @@ pub const SETTINGS: &[Setting] = &[
     setting(OFF, None, Kind::Json, Fallback::EmptyList, "the plugins that are turned off, by name"),
 ];
 
+/// Whether a setting is only ever `on` or `off`.
+pub fn is_on_off(key: &str) -> bool {
+    SETTINGS.iter().any(|s| s.key == key && matches!(s.fallback, Fallback::Text("on" | "off")))
+}
+
 /// The setting that lists the plugins turned off.
 const OFF: &str = "plugins.off";
 

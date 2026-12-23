@@ -702,7 +702,7 @@ pub enum LoopSet {
 
 /// Start or stop a task's review loop by hand.
 ///
-/// On puts an open PR of yours through the loop "work it" runs: the board
+/// On puts an open PR of yours through the loop "start work" runs: the board
 /// reviews it, sends what a review finds to the task's agent, and reviews
 /// again. Off stops it and leaves the agent and the PR as they are.
 pub fn review_loop(ops: &Ops, id: &str, on: bool) -> Result<LoopSet> {

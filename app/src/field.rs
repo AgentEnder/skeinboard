@@ -182,6 +182,7 @@ impl Field {
             }
             Some(Control::Area(state)) => bare.child(Textarea::new(state).appearance(false).text_size(px(13.))),
             Some(Control::Code(state)) => bare.h_full().child(Editor::new(state).h(gpui::relative(1.))),
+            None if self.text.is_empty() => bare.child(div().text_size(px(13.)).opacity(0.5).child(self.hint)),
             None => bare.child(gpui::SharedString::from(self.text.clone())),
         };
         vec![drawn.into_any_element()]

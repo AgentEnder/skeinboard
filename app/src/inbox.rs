@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use gpui::assets::IconName;
 use gpui::component::scroll::ScrollableElement;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px};
 use skbd_ops::thread::{self, Entry, From};
@@ -11,6 +12,7 @@ use skbd_ops::timeline::{self, Event};
 
 use crate::card::MONO;
 use crate::field::Typed;
+use crate::kit::{marked, sign};
 use crate::model::{OPEN, Talk, Task, ThreadLine};
 use crate::theme::{BLACK, CLEAR, mix};
 use crate::{BoardView, Tab, cli, derive};
@@ -108,12 +110,12 @@ fn review_asked(t: &Task) -> Option<Entry> {
 /// What the app calls setting a task's feedback aside while that is under way.
 const SET_ASIDE: &str = "dismiss feedback";
 
-/// The glyph and colour an agent program goes by. One the board does not know gets a plain mark.
-fn agent_mark(kind: &str) -> (&'static str, gpui::Rgba) {
+/// The icon and colour an agent program goes by. One the board does not know gets a plain mark.
+fn agent_mark(kind: &str) -> (IconName, gpui::Rgba) {
     match kind {
-        "claude" => ("\u{273b}", gpui::rgb(0xd97757)),
-        "codex" => ("\u{25ce}", gpui::rgb(0x19c39a)),
-        _ => ("\u{25c6}", gpui::rgb(0x9aa4b2)),
+        "claude" => (IconName::Asterisk, gpui::rgb(0xd97757)),
+        "codex" => (IconName::Aperture, gpui::rgb(0x19c39a)),
+        _ => (IconName::Bot, gpui::rgb(0x9aa4b2)),
     }
 }
 
@@ -656,7 +658,7 @@ impl BoardView {
                         .gap(px(5.))
                         .text_size(px(10.))
                         .text_color(color)
-                        .children(mark.map(|(glyph, tint)| div().text_size(px(11.)).text_color(tint).child(glyph)))
+                        .children(mark.map(|(icon, tint)| div().text_color(tint).child(sign(icon, 12.))))
                         .child(SharedString::from(who(&entry.from)))
                         .children(match &entry.from {
                             From::Feedback { url: Some(url), .. } => {
@@ -667,7 +669,8 @@ impl BoardView {
                                         .text_color(p.ink_dim)
                                         .cursor_pointer()
                                         .hover(move |link| link.text_color(p.ink))
-                                        .child("open \u{2197}")
+                                        .tooltip(crate::overlay::tip("open in the browser"))
+                                        .child(sign(IconName::ExternalLink, 11.))
                                         .on_click(cx.listener(move |view, _, _, cx| {
                                             view.audio.play("press");
                                             cx.open_url(&url);
@@ -708,7 +711,9 @@ impl BoardView {
             .text_color(p.ink_faint)
             .child(rule())
             .child(SharedString::from(event.text.clone()))
-            .when(url.is_some(), |line| line.child(div().text_color(p.ink_dim).child("\u{2197}")))
+            .when(url.is_some(), |line| {
+                line.child(div().text_color(p.ink_dim).child(sign(IconName::ExternalLink, 11.)))
+            })
             .child(self.when(format!("event-when-{n}"), &event.at, now))
             .child(rule())
             .when_some(url, |line, url| {
@@ -865,7 +870,7 @@ impl BoardView {
         let draft = self.drafts.iter().find(|d| d.preview.task.as_deref() == Some(&t.id)).map(|d| {
             let (id, title) = (d.preview.id.clone(), d.preview.title.clone());
             div().flex().flex_none().items_center().gap(px(8.)).child(
-                self.gold("thread-draft", format!("\u{270e} {title}"))
+                self.gold("thread-draft", (IconName::FilePen, title))
                     .debug_selector(|| "thread-draft".to_string())
                     .on_click(cx.listener(move |view, _, _, cx| view.open_draft(&id, cx))),
             )
@@ -876,7 +881,7 @@ impl BoardView {
         let lines = if self.inbox_typing {
             self.inbox_say.lines("thread-say")
         } else if self.inbox_say.is_empty() {
-            let hint = if live { "message agent  (r)" } else { "message an agent  (r)" };
+            let hint = if live { "message agent (r)" } else { "message an agent (r)" };
             vec![div().text_color(p.ink_faint).child(hint).into_any_element()]
         } else {
             vec![div().child(SharedString::from(self.inbox_say.text())).into_any_element()]
@@ -927,22 +932,22 @@ impl BoardView {
                             })),
                     )
                     .children(term.map(|term| {
-                        self.button("thread-terminal", "terminal")
+                        self.button("thread-terminal", (IconName::SquareTerminal, "terminal"))
                             .on_click(cx.listener(move |view, _, _, cx| view.open_terminal(&terminal, &term, cx)))
                     }))
                     .children(t.prs.iter().find(|r| r.is_open() && r.url.is_some()).map(|pr| {
                         let url = pr.url.clone().unwrap_or_default();
-                        self.icon_button("thread-pr", gpui::assets::IconName::Github)
+                        self.icon_button("thread-pr", IconName::Github)
                             .tooltip(crate::overlay::tip(format!("open PR {} in the browser", pr.label)))
                             .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
                     }))
                     .children(crate::menu::readable(t).then(|| {
                         let id = t.id.clone();
-                        self.button("thread-review", "open review")
+                        self.button("thread-review", (IconName::FileDiff, "open review"))
                             .on_click(cx.listener(move |view, _, _, cx| view.open_pane(&id, None, cx)))
                     }))
                     .child(
-                        self.button("thread-details", "details")
+                        self.button("thread-details", (IconName::Info, "details"))
                             .on_click(cx.listener(move |view, _, _, cx| view.open_detail(&details, cx))),
                     ),
             )
@@ -965,7 +970,7 @@ impl BoardView {
                     .vertical_scrollbar(&self.inbox_list),
             )
             .children(self.doing_of(t).into_iter().map(|(kind, words)| {
-                let (glyph, tint) = agent_mark(&kind);
+                let (icon, tint) = agent_mark(&kind);
                 div()
                     .debug_selector(|| "thread-doing".to_string())
                     .flex()
@@ -974,7 +979,7 @@ impl BoardView {
                     .gap(px(7.))
                     .text_size(px(11.))
                     .text_color(p.ink_dim)
-                    .child(div().text_color(tint).child(glyph))
+                    .child(div().flex_none().text_color(tint).child(sign(icon, 12.)))
                     .child(SharedString::from(words))
                     .child(crate::throb::spinner(p.ink_dim))
             }))
@@ -994,7 +999,7 @@ impl BoardView {
                 let sent = t.agents.iter().any(|a| a.status.is_some() && a.action.as_deref() == Some("address"));
                 let starting = self.is_starting(&t.id, "address");
                 if sent && !starting {
-                    let told = "\u{2713} agent is addressing the feedback";
+                    let told = marked(IconName::Check, "agent is addressing the feedback");
                     return row.child(div().text_size(px(11.)).text_color(p.ink_dim).child(told));
                 }
                 let setting_aside = self.doing.get(&t.id).map(String::as_str) == Some(SET_ASIDE);
@@ -1021,7 +1026,7 @@ impl BoardView {
                 let lead = t.agents.iter().position(|a| a.status.is_some());
                 let to = aimed.filter(|at| t.agents.get(*at).is_some_and(|a| a.status.is_some())).or(lead);
                 let chips = t.agents.iter().enumerate().filter(|(_, a)| a.status.is_some()).map(|(at, agent)| {
-                    let (glyph, tint) = agent_mark(agent.kind.as_deref().unwrap_or_default());
+                    let (icon, tint) = agent_mark(agent.kind.as_deref().unwrap_or_default());
                     let on = to == Some(at);
                     let id = t.id.clone();
                     div()
@@ -1037,7 +1042,7 @@ impl BoardView {
                         .border_color(if on { p.accent } else { p.line })
                         .text_color(if on { p.ink } else { p.ink_dim })
                         .cursor_pointer()
-                        .child(div().text_color(tint).child(glyph))
+                        .child(div().flex_none().text_color(tint).child(sign(icon, 12.)))
                         .child(SharedString::from(agent.label()))
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.audio.play("press");
@@ -1091,6 +1096,8 @@ impl BoardView {
                     )
                     .child(
                         self.gold("thread-send", crate::keys::shown("send  \u{2318}\u{21b5}"))
+                            // As tall as one line of the box beside it.
+                            .py(px(8.))
                             .debug_selector(|| "thread-send".to_string())
                             .on_click(cx.listener(|view, _, _, cx| view.send_thread(cx))),
                     ),

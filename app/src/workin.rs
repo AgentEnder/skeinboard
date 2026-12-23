@@ -1,4 +1,4 @@
-//! Asking which repos a task's work needs before "work it" starts an agent,
+//! Asking which repos a task's work needs before "start work" starts an agent,
 //! which other tasks to settle in the same PR, and what else the agent should
 //! know. Repos and tasks are found by typing. Each repo picked gets a worktree,
 //! and the agent starts in the first. Each task picked is merged into this one.
@@ -78,7 +78,7 @@ pub struct FinderBox<'a> {
     pub drop: fn(&mut BoardView, &str, &mut Context<BoardView>),
 }
 
-/// The open "work it" dialog.
+/// The open "start work" dialog.
 pub struct WorkIn {
     pub id: String,
     /// The repo of the task's issue. Its worktree is always made.
@@ -245,7 +245,7 @@ fn own_repo(t: &Task) -> Option<String> {
 }
 
 impl BoardView {
-    /// Whether "work it" on this task asks for its repos first. It does when
+    /// Whether "start work" on this task asks for its repos first. It does when
     /// the work is about to start for the first time.
     pub fn asks_repos(&self, id: &str) -> bool {
         self.can_spawn && self.shown_task(id).is_some_and(unstarted)
@@ -414,13 +414,14 @@ impl BoardView {
         let faint = |text: String| div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(text));
         let picked = finder.picked.iter().map(|key| {
             let taken = key.clone();
-            let label = if look.fixed == Some(key) { shown(key) } else { format!("{}  \u{00d7}", shown(key)) };
-            self.repo_chip(format!("{prefix}-picked-{key}"), &label, true).on_click(cx.listener(
-                move |view, _, _, cx| {
-                    cx.stop_propagation();
-                    drop(view, &taken, cx);
-                },
-            ))
+            let chip = self.chip_frame(format!("{prefix}-picked-{key}"), true).flex().items_center().gap(px(6.));
+            let chip = chip.child(SharedString::from(shown(key)));
+            let chip =
+                chip.when(look.fixed != Some(key), |chip| chip.child(crate::kit::sign(gpui::assets::IconName::X, 11.)));
+            chip.on_click(cx.listener(move |view, _, _, cx| {
+                cx.stop_propagation();
+                drop(view, &taken, cx);
+            }))
         });
         let (first, end) = if active { finder.window(found.len()) } else { (0, 0) };
         let rows = found.iter().enumerate().take(end).skip(first).map(|(at, row)| {
@@ -535,7 +536,7 @@ impl BoardView {
                 .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
                 .shadow_lg()
                 .on_click(|_, _, cx| cx.stop_propagation())
-                .child(crate::card::lettering("work it".to_string(), 13., &p))
+                .child(crate::card::lettering("start work".to_string(), 13., &p))
                 .child(div().text_size(px(12.)).text_color(p.ink_dim).child(SharedString::from(title)))
                 .child(self.work_in_finder(ask, On::Repos, &found, cx))
                 .child(self.work_in_finder(ask, On::Related, &found, cx))

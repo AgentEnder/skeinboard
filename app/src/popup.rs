@@ -6,6 +6,7 @@
 
 use std::rc::Rc;
 
+use gpui::assets::IconName;
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::{
     AnyElement, Context, DismissEvent, Entity, Focusable, Pixels, Point, SharedString, Subscription, Window, div,
@@ -20,6 +21,7 @@ type Run = Rc<dyn Fn(&mut BoardView, &mut Context<BoardView>)>;
 /// One thing a menu offers. `name` is its test selector.
 struct Row {
     name: String,
+    icon: IconName,
     label: String,
     hint: Option<&'static str>,
     run: Run,
@@ -40,9 +42,10 @@ impl BoardView {
             let task = self.task(id)?;
             let groups = menu::items(task, self.can_spawn).into_iter().map(|group| {
                 let rows = group.into_iter().map(|item| {
+                    let icon = item.action.icon();
                     let (id, action) = (id.clone(), item.action);
                     let run: Run = Rc::new(move |view, cx| view.run_menu(&id, action.clone(), cx));
-                    Row { name: format!("menu-{}", item.label), label: item.label, hint: item.hint, run }
+                    Row { name: format!("menu-{}", item.label), icon, label: item.label, hint: item.hint, run }
                 });
                 rows.collect()
             });
@@ -52,7 +55,14 @@ impl BoardView {
         let tab = self.detail_tabs(cx).into_iter().find(|tab| tab.key == *key)?;
         let rows = self.agent_menu_rows(&tab).into_iter().map(|(what, label)| {
             let run: Run = Rc::new(move |view, cx| view.run_agent_menu(what, cx));
-            Row { name: format!("agent-menu-{what}"), label, hint: None, run }
+            let icon = match what {
+                "end" => IconName::X,
+                "resume" => IconName::Play,
+                "open" => IconName::SquareTerminal,
+                "add" => IconName::Plus,
+                _ => IconName::Unplug,
+            };
+            Row { name: format!("agent-menu-{what}"), icon, label, hint: None, run }
         });
         Some((format!("agent {key}"), *at, tab.label.to_string(), vec![rows.collect()]))
     }
@@ -80,7 +90,7 @@ impl BoardView {
                 if at > 0 {
                     menu = menu.separator();
                 }
-                for Row { name, label, hint, run } in group {
+                for Row { name, icon, label, hint, run } in group {
                     let board = board.clone();
                     let drawn = move |_: &mut Window, _: &mut gpui::App| {
                         let name = name.clone();
@@ -89,8 +99,9 @@ impl BoardView {
                             .flex()
                             .flex_1()
                             .items_center()
-                            .gap(px(12.))
+                            .gap(px(9.))
                             .text_size(px(12.))
+                            .child(div().flex_none().opacity(0.7).child(crate::kit::sign(icon, 13.)))
                             .child(div().flex_1().min_w(px(0.)).truncate().child(SharedString::from(label.clone())))
                             .children(
                                 hint.map(|hint| div().flex_none().font_family(MONO).text_size(px(10.)).child(hint)),

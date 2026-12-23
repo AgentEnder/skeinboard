@@ -40,6 +40,14 @@ pub struct Row {
     pub plugin: Option<String>,
 }
 
+/// Whether a setting that is a switch is on. `None` is a setting that holds something else.
+fn switched(row: &Row) -> Option<bool> {
+    if skbd_config::config::is_on_off(&row.key) {
+        return Some(row.value.as_ref().and_then(|value| value.as_str()) == Some("on"));
+    }
+    (row.kind.as_deref() == Some("boolean")).then(|| row.value == Some(serde_json::Value::Bool(true)))
+}
+
 /// A brief an agent is sent, which a repo can add its own instructions to.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Brief {
@@ -489,8 +497,18 @@ impl BoardView {
         if config.editing.as_ref().is_some_and(|(editing, _)| editing == key) {
             return;
         }
-        if row.kind.as_deref() == Some("boolean") {
-            let flipped = if row.value == Some(serde_json::Value::Bool(true)) { "false" } else { "true" };
+        if let Some(on) = switched(row) {
+            let flipped = match (skbd_config::config::is_on_off(key), on) {
+                (true, true) => "off",
+                (true, false) => "on",
+                (false, on) => {
+                    if on {
+                        "false"
+                    } else {
+                        "true"
+                    }
+                }
+            };
             return self.write_config(key.to_string(), Some(flipped.to_string()), cx);
         }
         config.editing = Some((key.to_string(), Field::line(&row.text())));
@@ -1136,11 +1154,9 @@ impl BoardView {
             let (name, id) = (plugin.name.clone(), format!("plugin-row-{}", plugin.name));
             let turn = {
                 let (name, to) = (plugin.name.clone(), !plugin.on);
-                let label = if plugin.on { "turn off" } else { "turn on" };
-                small(self, format!("plugin-turn-{name}"), label).on_click(cx.listener(move |view, _, _, cx| {
-                    cx.stop_propagation();
-                    view.turn_plugin(name.clone(), to, cx);
-                }))
+                self.switch(format!("plugin-turn-{name}"), plugin.on, None, None, cx, move |view, cx| {
+                    view.turn_plugin(name.clone(), to, cx)
+                })
             };
             let remove = (!plugin.built_in).then(|| {
                 let name = plugin.name.clone();
@@ -1184,7 +1200,6 @@ impl BoardView {
                         .text_color(p.ink_dim)
                         .child(SharedString::from(adds.join(", "))),
                 )
-                .children((!plugin.on).then(|| div().flex_none().text_color(p.bad).child("off")))
                 .child(turn)
                 .children(remove);
             let mut more: Vec<AnyElement> = Vec::new();
@@ -1815,6 +1830,12 @@ impl BoardView {
                 .flex()
                 .flex_col()
                 .children(draft.lines("config")),
+            (None, _) if let Some(on) = switched(row) => {
+                let key = row.key.clone();
+                self.switch(format!("config-switch-{key}"), on, None, None, cx, move |view, cx| {
+                    view.edit_config(&key, cx)
+                })
+            }
             (None, None) => div().text_color(p.ink_faint).child("unset"),
             (None, Some(_)) => div()
                 .text_color(if row.from == "fallback" { p.ink_dim } else { p.accent_lt })
@@ -1828,7 +1849,6 @@ impl BoardView {
         // Where the value comes from, when that is not the file.
         let source = match (row.from.as_str(), &row.env) {
             ("env", Some(env)) => Some(format!("from {env}")),
-            ("fallback", _) => Some("default".to_string()),
             _ => None,
         };
         let (key, reset) = (row.key.clone(), row.key.clone());

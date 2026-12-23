@@ -83,7 +83,7 @@ pub enum Do {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub label: String,
-    /// What the row acts on, shown dimmed beside it.
+    /// What the row acts on, or the key that does the same, shown dimmed beside it.
     pub on: String,
     pub run: Do,
 }
@@ -116,7 +116,7 @@ pub fn link_entries(link: &Linked, can_spawn: bool) -> Vec<Entry> {
         }));
     } else {
         if link.work && can_spawn {
-            out.push(row("work it", Do::Work(link.typed.clone())));
+            out.push(row("start work", Do::Work(link.typed.clone())));
         }
         if link.review && can_spawn {
             out.push(row("review", Do::Review(link.typed.clone())));
@@ -166,7 +166,11 @@ pub fn entries(
     }
     let commands = board.iter().filter(|(label, _)| matches(label, typed));
     add(commands
-        .map(|(label, run)| Entry { label: label.clone(), on: "board".into(), run: Do::Board(run.clone()) })
+        .map(|(label, run)| Entry {
+            label: label.clone(),
+            on: run.key().map(crate::keys::shown).unwrap_or_default(),
+            run: Do::Board(run.clone()),
+        })
         .collect());
     // With nothing typed, every task would match.
     if !typed.is_empty() {
@@ -517,12 +521,12 @@ mod tests {
         assert_eq!(held.last().unwrap().run, Do::Browse("https://github.com/o/r/issues/7".into()));
 
         let issue = link_entries(&link("https://github.com/o/r/issues/7", true, false, vec![]), true);
-        assert_eq!(labels(&issue), ["work it", "track as a task", "open in browser"]);
+        assert_eq!(labels(&issue), ["start work", "track as a task", "open in browser"]);
         let pr = link_entries(&link("https://github.com/o/r/pull/7", false, true, vec![]), true);
         assert_eq!(labels(&pr), ["review", "track as a task", "open in browser"]);
         // A bare number on GitHub may be either, and an id is no link to open.
         let bare = link_entries(&link("o/r#7", true, true, vec![]), true);
-        assert_eq!(labels(&bare), ["work it", "review", "track as a task"]);
+        assert_eq!(labels(&bare), ["start work", "review", "track as a task"]);
         // With agents off, a task can still be made.
         assert_eq!(labels(&link_entries(&link("o/r#7", true, true, vec![]), false)), ["track as a task"]);
     }

@@ -1,6 +1,7 @@
 //! The theme picker: packs down the left, the chosen pack's variations on the
 //! right. Nothing chosen means chance picks, and every choice can be cleared.
 
+use gpui::assets::IconName;
 use gpui::component::Sizable as _;
 use gpui::component::scroll::ScrollableElement as _;
 use gpui::component::switch::Switch;
@@ -10,6 +11,7 @@ use gpui::{
 
 use crate::BoardView;
 use crate::card::{MONO, bevel, lettering};
+use crate::kit::sign;
 use crate::menubar::Command;
 use crate::overlay::tip;
 use crate::theme::{BLACK, CLEAR, Pack, Variation, WHITE, alpha, mix};
@@ -77,7 +79,7 @@ impl BoardView {
         let p = self.palette;
         if pinned {
             return self
-                .button(id, "clear")
+                .button(id, (IconName::Shuffle, "random"))
                 .ml_auto()
                 .px(px(8.))
                 .py(px(4.))
@@ -86,7 +88,13 @@ impl BoardView {
                 .on_click(cx.listener(move |view, _, _, cx| clear(view, cx)))
                 .into_any_element();
         }
-        div().ml_auto().font_family(MONO).text_size(px(10.)).text_color(p.ink_faint).child(words).into_any_element()
+        div()
+            .ml_auto()
+            .font_family(MONO)
+            .text_size(px(10.))
+            .text_color(p.ink_faint)
+            .child(crate::kit::marked(IconName::Shuffle, words))
+            .into_any_element()
     }
 
     fn pack_button(&self, pack: &Pack, cx: &mut Context<Self>) -> AnyElement {
@@ -95,6 +103,7 @@ impl BoardView {
         let now = self.pack.as_ref().is_some_and(|current| current.id == pack.id);
         let id = pack.id.clone();
         self.pick_row(format!("pack-{}", pack.id), pinned)
+            .when(now, |row| row.border_color(p.accent))
             .gap(px(10.))
             .px(px(10.))
             .py(px(8.))
@@ -109,6 +118,7 @@ impl BoardView {
                         .child(SharedString::from(pack.manifest.name.clone())),
                 ),
             )
+            .children(pinned.then(|| div().relative().flex_none().text_color(p.accent).child(sign(IconName::Pin, 13.))))
             // Pressing the pinned pack again lets chance choose once more.
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.audio.play("press");
@@ -132,7 +142,7 @@ impl BoardView {
                 .justify_center()
                 .bg(alpha(BLACK, 0.18))
                 .text_color(p.ink_dim)
-                .child(crate::kit::sign(gpui::assets::IconName::Play, 28.))
+                .child(crate::kit::sign(IconName::Play, 28.))
                 .into_any_element()
         } else {
             img(pack.asset(&backdrop.src)).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element()
@@ -180,8 +190,11 @@ impl BoardView {
                     .overflow_hidden()
                     .line_clamp(1)
                     .text_ellipsis()
-                    // Chosen is a thick frame and a tick, so it does not rest on colour.
-                    .child(SharedString::from(if pinned { format!("\u{2713}  {label}") } else { label })),
+                    // Kept is a thick frame and a pin, so it does not rest on colour.
+                    .child(match pinned {
+                        true => crate::kit::marked(IconName::Pin, label),
+                        false => div().child(SharedString::from(label)),
+                    }),
             )
             .when(showing, |tile| {
                 tile.child(
@@ -220,11 +233,16 @@ impl BoardView {
             .py(px(9.))
             .text_size(px(12.))
             .when(pinned, |row| row.text_color(p.ink))
-            .child(div().relative().flex_none().text_size(px(14.)).text_color(p.ink_faint).child(if playing {
-                "\u{266b}"
-            } else {
-                "\u{266a}"
-            }))
+            .child(div().relative().flex_none().text_color(if playing { p.accent_lt } else { p.ink_faint }).child(
+                sign(
+                    match (playing, self.audio.muted()) {
+                        (true, false) => IconName::Volume2,
+                        (true, true) => IconName::VolumeX,
+                        _ => IconName::Music,
+                    },
+                    14.,
+                ),
+            ))
             .child(
                 div()
                     .relative()
@@ -235,17 +253,9 @@ impl BoardView {
                     .text_ellipsis()
                     .child(SharedString::from(track.label())),
             )
-            .when(playing, |row| {
-                row.child(
-                    div()
-                        .relative()
-                        .flex_none()
-                        .text_size(px(10.))
-                        .text_color(p.accent_lt)
-                        .child(if self.audio.muted() { "selected" } else { "playing" }),
-                )
+            .when(pinned, |row| {
+                row.child(div().relative().flex_none().text_color(p.accent).child(sign(IconName::Pin, 13.)))
             })
-            .when(pinned, |row| row.child(div().relative().flex_none().text_color(p.accent).child("\u{2713}")))
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.audio.play("press");
                 view.pin_slot("music", if pinned { None } else { Some(&src) }, cx);
@@ -403,7 +413,7 @@ impl BoardView {
                     .overflow_y_scrollbar()
                     .child(
                         section()
-                            .child(heading("BACKDROP"))
+                            .child(heading("backdrop"))
                             .child(self.switch(
                                 "backdrop-switch",
                                 self.backdrop_on,
@@ -424,7 +434,7 @@ impl BoardView {
                     ))
                     .child(
                         section()
-                            .child(heading("SOUND"))
+                            .child(heading("sound"))
                             .child(self.switch(
                                 "sound-switch",
                                 !self.audio.muted(),
@@ -434,7 +444,7 @@ impl BoardView {
                                 |view, cx| view.toggle_mute(cx),
                             ))
                             .child(
-                                self.button("mixer-open", "mixer\u{2026}")
+                                self.button("mixer-open", (IconName::SlidersHorizontal, "mixer\u{2026}"))
                                     .px(px(8.))
                                     .py(px(4.))
                                     .text_size(px(10.))

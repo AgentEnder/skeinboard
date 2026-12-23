@@ -3,9 +3,11 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use gpui::assets::IconName;
+
 use crate::model::{Ref, Task};
 
-/// How a piece of text is coloured. Each tone also has its own glyph or
+/// How a piece of text is coloured. Each tone also has its own icon or
 /// wording, so nothing rests on colour alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -115,46 +117,55 @@ pub fn is_stale(r: &Ref) -> bool {
             || matches!(r.merge_state_status.as_deref(), Some("DIRTY" | "BEHIND")))
 }
 
-/// A PR's state as a glyph plus a word.
-pub fn pr_state(r: &Ref) -> (&'static str, Tone) {
+/// What kind of thing a ref is, as an icon.
+pub fn ref_icon(r: &Ref) -> IconName {
+    match (r.kind.as_str(), r.provider.as_str()) {
+        ("pr", _) => IconName::GitPullRequest,
+        (_, "github") => IconName::CircleDot,
+        _ => IconName::Ticket,
+    }
+}
+
+/// A PR's state as an icon and a word. An open PR with nothing to say about it has neither.
+pub fn pr_state(r: &Ref) -> Option<(IconName, &'static str, Tone)> {
     let merge = r.merge_state_status.as_deref();
     match r.state.as_deref() {
-        Some("merged") => return ("\u{2713} merged", Tone::Good),
-        Some("closed") => return ("\u{2715} closed", Tone::Dim),
+        Some("merged") => return Some((IconName::GitMerge, "merged", Tone::Good)),
+        Some("closed") => return Some((IconName::GitPullRequestClosed, "closed", Tone::Dim)),
         _ => {}
     }
     if r.mergeable.as_deref() == Some("CONFLICTING") || merge == Some("DIRTY") {
-        return ("\u{26a0} conflicts", Tone::Bad);
+        return Some((IconName::GitMergeConflict, "conflicts", Tone::Bad));
     }
     if merge == Some("BEHIND") {
-        return ("\u{21a7} behind", Tone::Warn);
+        return Some((IconName::ArrowDownToLine, "behind", Tone::Warn));
     }
     match r.review_decision.as_deref() {
         Some("CHANGES_REQUESTED") if r.pushed_since_review == Some(true) && r.open_threads == 0 => {
-            return ("\u{270e} changes \u{b7} pushed", Tone::Warn);
+            return Some((IconName::MessageSquareDiff, "changes \u{b7} pushed", Tone::Warn));
         }
         Some("CHANGES_REQUESTED") if r.threads_resolved => {
-            return ("\u{270e} changes \u{b7} resolved", Tone::Warn);
+            return Some((IconName::MessageSquareDiff, "changes \u{b7} resolved", Tone::Warn));
         }
-        Some("CHANGES_REQUESTED") => return ("\u{270e} changes", Tone::Bad),
-        Some("APPROVED") => return ("\u{2713} approved", Tone::Good),
+        Some("CHANGES_REQUESTED") => return Some((IconName::MessageSquareDiff, "changes", Tone::Bad)),
+        Some("APPROVED") => return Some((IconName::Check, "approved", Tone::Good)),
         _ => {}
     }
     if r.state.as_deref() == Some("draft") {
-        return ("\u{25c7} draft", Tone::Draft);
+        return Some((IconName::GitPullRequestDraft, "draft", Tone::Draft));
     }
-    ("open", Tone::Dim)
+    None
 }
 
-pub fn ci_badge(r: &Ref) -> Option<(&'static str, CiShape)> {
+pub fn ci_badge(r: &Ref) -> Option<(IconName, &'static str, CiShape)> {
     if !r.is_open() {
         return None;
     }
     match r.ci.as_deref()? {
-        "failing" => Some(("\u{2715} ci failed", CiShape::Fail)),
-        "approval" => Some(("\u{25b6} approve ci", CiShape::Fail)),
-        "pending" => Some(("\u{25cc} ci running", CiShape::Run)),
-        "passing" => Some(("\u{2713} ci passed", CiShape::Pass)),
+        "failing" => Some((IconName::CircleX, "CI failed", CiShape::Fail)),
+        "approval" => Some((IconName::CirclePause, "approve CI", CiShape::Fail)),
+        "pending" => Some((IconName::CircleDashed, "CI running", CiShape::Run)),
+        "passing" => Some((IconName::CircleCheck, "CI passed", CiShape::Pass)),
         _ => None,
     }
 }
@@ -246,12 +257,12 @@ pub fn bare_label(label: &str) -> &str {
     label
 }
 
-pub fn priority_glyph(rank: u8) -> &'static str {
+pub fn priority_icon(rank: u8) -> IconName {
     match rank {
-        1 => "\u{25b2}\u{25b2}",
-        2 => "\u{25b2}",
-        3 => "\u{25c6}",
-        _ => "\u{25bd}",
+        1 => IconName::ChevronsUp,
+        2 => IconName::ChevronUp,
+        3 => IconName::Equal,
+        _ => IconName::ChevronDown,
     }
 }
 
@@ -391,16 +402,17 @@ mod tests {
 
     #[test]
     fn a_pr_reads_by_its_most_pressing_state() {
-        assert_eq!(pr_state(&pr("merged")).1, Tone::Good);
-        assert_eq!(pr_state(&pr("draft")), ("\u{25c7} draft", Tone::Draft));
+        assert_eq!(pr_state(&pr("merged")).unwrap().2, Tone::Good);
+        assert_eq!(pr_state(&pr("draft")).unwrap().1, "draft");
+        assert!(pr_state(&pr("open")).is_none());
         let behind = Ref { merge_state_status: Some("BEHIND".into()), ..pr("open") };
-        assert_eq!(pr_state(&behind).1, Tone::Warn);
+        assert_eq!(pr_state(&behind).unwrap().2, Tone::Warn);
         let conflicted =
             Ref { mergeable: Some("CONFLICTING".into()), review_decision: Some("APPROVED".into()), ..pr("open") };
-        assert_eq!(pr_state(&conflicted).0, "\u{26a0} conflicts");
+        assert_eq!(pr_state(&conflicted).unwrap().1, "conflicts");
         let pushed =
             Ref { review_decision: Some("CHANGES_REQUESTED".into()), pushed_since_review: Some(true), ..pr("open") };
-        assert_eq!(pr_state(&pushed).1, Tone::Warn);
+        assert_eq!(pr_state(&pushed).unwrap().2, Tone::Warn);
         assert!(is_stale(&behind) && !is_stale(&pr("open")));
         assert!(!is_stale(&Ref { read_only: true, ..behind.clone() }));
         assert_eq!(read_only_badge(&Ref { read_only: true, ..pr("open") }), Some("read-only"));
@@ -411,8 +423,8 @@ mod tests {
     #[test]
     fn ci_shows_only_on_an_open_pr() {
         let held = Ref { ci: Some("approval".into()), ..pr("open") };
-        assert_eq!(ci_badge(&held), Some(("\u{25b6} approve ci", CiShape::Fail)));
-        assert_eq!(ci_badge(&Ref { ci: Some("passing".into()), ..pr("merged") }), None);
+        assert_eq!(ci_badge(&held).unwrap().1, "approve CI");
+        assert!(ci_badge(&Ref { ci: Some("passing".into()), ..pr("merged") }).is_none());
     }
 
     #[test]

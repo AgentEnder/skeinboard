@@ -212,7 +212,7 @@ pub struct Task {
     pub review: Option<Review>,
     /// Its PR is reviewed again when it is pushed after changes were requested.
     pub auto_review: bool,
-    /// The review loop "work it" started on the task.
+    /// The review loop "start work" started on the task.
     #[serde(rename = "loop")]
     pub review_loop: Option<Loop>,
     /// The step the board owes the task: a loop's `review` or `fix`, an auto `review`, or `ci`
@@ -248,8 +248,8 @@ impl Loop {
     pub fn label(&self) -> String {
         let rounds = format!("{}/{}", self.round.max(1), self.max);
         match (self.last.as_deref(), self.second.as_deref()) {
-            (_, Some(agent)) if self.lost => format!("\u{2715} {agent} review gave no verdict"),
-            (_, None) if self.lost => "\u{2715} review gave no verdict".to_string(),
+            (_, Some(agent)) if self.lost => format!("{agent} review gave no verdict"),
+            (_, None) if self.lost => "review gave no verdict".to_string(),
             (Some("work"), _) => "review loop next".to_string(),
             (Some("passed"), Some(agent)) => format!("{agent} review next"),
             (Some("fix"), Some(agent)) => format!("fixing {agent} review {rounds}"),
@@ -290,10 +290,10 @@ impl Review {
 
     pub fn label(&self) -> &'static str {
         match (self.passed(), self.stale) {
-            (true, false) => "\u{2713} review passed",
-            (false, false) => "\u{2715} changes needed",
-            (true, true) => "\u{2713} passed, pushed since",
-            (false, true) => "\u{2715} changes needed, pushed since",
+            (true, false) => "review passed",
+            (false, false) => "changes needed",
+            (true, true) => "passed, pushed since",
+            (false, true) => "changes needed, pushed since",
         }
     }
 }
@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(on(1, "review", Some("codex")), "codex reviewing 1/5");
         assert_eq!(on(1, "fix", Some("codex")), "fixing codex review 1/5");
         let lost = Loop { round: 1, max: 5, last: Some("review".into()), second: Some("codex".into()), lost: true };
-        assert_eq!(lost.label(), "\u{2715} codex review gave no verdict");
+        assert_eq!(lost.label(), "codex review gave no verdict");
     }
 
     #[test]
