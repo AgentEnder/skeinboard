@@ -301,6 +301,13 @@ fn an_agent_answers_in_the_thread_and_its_commit_is_the_comments() {
     assert!(matches!(&had.replies[0].by, By::Agent(_)));
     assert!(bench.get(&id).unread() && !had.resolved_at.is_some(), "only the person resolves");
 
+    // More from the person opens it again, and its commit can still be undone.
+    comments::reply(&bench.ops, "t-7", &id, "The heading too.", Some(Asked::default()), false).unwrap();
+    assert!(bench.get(&id).addressed.is_none());
+    assert_eq!(bench.get(&id).commits, [sha.as_str()]);
+    comments::answer(&bench.ops, &answer).unwrap();
+    assert!(bench.get(&id).addressed.is_some(), "the agent can say so again");
+
     // The next commit goes to the next comment.
     std::fs::write(tree.join("other.txt"), "more\n").unwrap();
     sh(&tree, &["commit", "-q", "-am", "More"]);

@@ -240,7 +240,7 @@ fn made_for(subject: &Subject, book: &Book) -> Option<String> {
     unpushed.into_iter().map(|commit| commit.sha).find(|sha| !book.commits.contains(sha))
 }
 
-/// Keep a reply of the person's.
+/// Keep a reply of the person's. A comment they say more on is not dealt with any longer.
 pub fn reply(ops: &Ops, task: &str, id: &str, text: &str, asked: Option<Asked>, in_review: bool) -> Result<()> {
     let text = text.trim().to_string();
     if text.is_empty() {
@@ -251,6 +251,7 @@ pub fn reply(ops: &Ops, task: &str, id: &str, text: &str, asked: Option<Asked>, 
         let Some(comment) = book.find_mut(id) else { anyhow::bail!("{task} has no comment {id}") };
         let at = now();
         comment.seen_at = Some(at.clone());
+        comment.addressed = None;
         comment.replies.push(Reply { id: reply_id, at, text, asked, in_review, ..Reply::default() });
         Ok(())
     })?;
