@@ -40,6 +40,7 @@ mod rename;
 mod review;
 mod select;
 mod settings;
+mod skin;
 mod slack;
 mod spotlight;
 mod state;
@@ -117,6 +118,13 @@ struct BoardView {
     wash: Option<backdrop::Wash>,
     /// The wash as drawn for one window size.
     wash_image: Option<((u32, u32), std::sync::Arc<gpui::RenderImage>)>,
+    /// Whether the still repeats at its own size, and it as drawn for one window size.
+    scene_tiles: bool,
+    tiled: Option<((u32, u32), std::sync::Arc<gpui::RenderImage>)>,
+    /// The pictures the pack draws its chrome with.
+    skin: std::rc::Rc<skin::Skin>,
+    /// The font files already handed to the text system.
+    fonts_loaded: std::collections::HashSet<std::path::PathBuf>,
     /// How many agents were blocked at the last look, so a new one can sound.
     blocked: usize,
     /// The tasks that waited on you at the last load. None before the first one.
@@ -464,6 +472,10 @@ impl BoardView {
             blurred: None,
             wash: None,
             wash_image: None,
+            scene_tiles: false,
+            tiled: None,
+            skin: Default::default(),
+            fonts_loaded: Default::default(),
             settings,
             focus,
             sheet_focus: cx.focus_handle(),
@@ -560,6 +572,7 @@ impl BoardView {
         };
         if let Some(pack) = pack {
             view.set_theme(pack, cx);
+            view.audio.play("start");
         }
         view.take(cli::board(), cx);
         // gpui's test scheduler takes no wake from another thread, and the watcher lives on one.
@@ -672,6 +685,8 @@ impl BoardView {
     }
 
     fn set_theme(&mut self, pack: Pack, cx: &mut Context<Self>) {
+        self.load_fonts(&pack, cx);
+        self.skin = std::rc::Rc::new(skin::Skin::load(&pack));
         self.palette = Palette::of(&pack);
         let palette = self.palette;
         kit::wear(&palette, cx);
@@ -681,8 +696,10 @@ impl BoardView {
         self.draw_icons(&pack);
         self.wash = pack.manifest.tokens.get("--bg-wash").and_then(|css| backdrop::Wash::parse(css));
         self.wash_image = None;
+        self.tiled = None;
         self.blurred = None;
         let chosen = self.pick_slot(&pack, "backdrop", &pack.manifest.backdrops);
+        self.scene_tiles = chosen.as_ref().is_some_and(|b| b.tile);
         self.backdrop_src = chosen.as_ref().map(|b| b.src.clone());
         self.scene_dim = chosen.as_ref().and_then(|b| b.dim).or(pack.manifest.backdrop_dim).unwrap_or(0.55);
         // A video that plays once needs a still to land on. One that names
@@ -717,6 +734,21 @@ impl BoardView {
         self.audio.load(&pack, track.as_ref());
         self.pack = Some(pack);
         self.remeasure = true;
+    }
+
+    /// Hand the pack's font files to the text system, each one once.
+    fn load_fonts(&mut self, pack: &Pack, cx: &mut Context<Self>) {
+        let fresh: Vec<_> = pack.manifest.fonts.files.iter().map(|rel| pack.asset(rel)).collect();
+        let fonts: Vec<_> = fresh
+            .into_iter()
+            .filter(|path| self.fonts_loaded.insert(path.clone()))
+            .filter_map(|path| std::fs::read(path).ok())
+            .map(std::borrow::Cow::Owned)
+            .collect();
+        // A file that is not a font leaves the pack on the fonts the computer has.
+        if !fonts.is_empty() {
+            cx.text_system().add_fonts(fonts).ok();
+        }
     }
 
     /// This launch's variation for a slot of a pack, remembered so the next
@@ -807,6 +839,21 @@ impl BoardView {
                     .into_any_element(),
             );
         }
+        if self.showing() && self.scene_tiles {
+            let path = self.scene.clone()?;
+            let (w, h) = (f32::from(self.area.size.width), f32::from(self.area.size.height));
+            let key = (w as u32, h as u32);
+            if self.tiled.as_ref().is_none_or(|(size, _)| *size != key) {
+                self.tiled = Some((key, backdrop::tile(&path, w, h)?));
+            }
+            let picture = self.tiled.as_ref()?.1.clone();
+            return Some(
+                layer()
+                    .child(img(picture).size_full().object_fit(gpui::ObjectFit::Fill))
+                    .child(layer().bg(mix(p.bg, CLEAR, self.scene_dim)))
+                    .into_any_element(),
+            );
+        }
         if self.showing() {
             let path = self.scene.clone()?;
             return Some(
@@ -850,6 +897,11 @@ impl BoardView {
     /// Whether a picture is behind the board right now.
     fn showing(&self) -> bool {
         self.backdrop_on && (self.scene.is_some() || self.playing().is_some())
+    }
+
+    /// Whether the chrome lets the backdrop show through.
+    fn glassy(&self) -> bool {
+        self.showing() && !self.palette.chrome.solid()
     }
 
     /// The video frame to draw, while a video is playing.
@@ -1890,6 +1942,7 @@ impl BoardView {
     /// for you, and then the reviews that are open.
     fn tabs(&self, cx: &mut Context<Self>) -> [gpui::AnyElement; 2] {
         let p = self.palette;
+        let (strong, quiet) = p.strip_inks();
         let reviews = self.visible.get(model::FOR_YOU).map_or(0, Vec::len);
         let tabs = [
             (Tab::Board, "board", 0, p.mine, "main board"),
@@ -1908,11 +1961,11 @@ impl BoardView {
                 .gap(px(6.))
                 .h_full()
                 .px(px(12.))
-                .font_family(MONO)
+                .font_family(p.label_font())
                 .text_size(px(12.))
-                .text_color(if on { p.ink } else { p.ink_dim })
+                .text_color(if on { strong } else { quiet })
                 .cursor_pointer()
-                .hover(|tab| tab.text_color(p.ink))
+                .hover(move |tab| tab.text_color(strong))
                 .tooltip(overlay::tip(about))
                 .child(name)
                 .children((count > 0).then(|| div().text_color(color).child(SharedString::from(count.to_string()))))
@@ -2291,7 +2344,18 @@ impl BoardView {
 
     /// A key that does not answer to the pointer.
     fn plate(&self, id: impl Into<SharedString>, label: impl Into<kit::Label>) -> gpui::base::Button {
+        self.plate_as("button", id, label)
+    }
+
+    /// A plate dressed in one part of the pack's skin. A skin without that part dresses it as a button.
+    fn plate_as(
+        &self,
+        part: &'static str,
+        id: impl Into<SharedString>,
+        label: impl Into<kit::Label>,
+    ) -> gpui::base::Button {
         let p = &self.palette;
+        let part = if self.skin.has(part) { part } else { "button" };
         let id = id.into();
         let name = format!("btn-{id}");
         kit::button(id)
@@ -2301,12 +2365,12 @@ impl BoardView {
             .flex_none()
             .px(px(9.))
             .py(px(6.))
-            .rounded(px(7.))
+            .rounded(px(p.radius.min(7.)))
             .border_1()
-            .border_color(p.bg)
+            .border_color(if p.chrome.solid() { p.line } else { p.bg })
             .bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.card, 1.)))
-            .shadow(card::bevel(0.09, 0.4))
-            .font_family(MONO)
+            .shadow(card::raised(p, 0.09, 0.4))
+            .font_family(p.label_font())
             .text_size(px(11.))
             .text_color(p.ink_dim)
             .cursor_pointer()
@@ -2318,6 +2382,8 @@ impl BoardView {
                     view.update(cx, |view, _| view.audio.play("press")).ok();
                 }
             })
+            .when(self.skin.has("button"), |b| b.bg(CLEAR).border_color(CLEAR).shadow(vec![]))
+            .children(self.skin.layer(part))
             .child(label.into().draw().relative())
     }
 
@@ -2370,13 +2436,16 @@ impl BoardView {
     /// The accent-coloured button, showing its words, a spinner or a tick.
     fn gold_as(&self, face: Face, id: impl Into<SharedString>, label: impl Into<kit::Label>) -> gpui::base::Button {
         let p = &self.palette;
-        let button = if face == Face::Words { self.key(id, label, p.accent_lt) } else { self.plate(id, label) };
-        let button = button.text_color(p.accent_lt).border_color(mix(p.accent, BLACK, 0.3)).bg(linear_gradient(
+        // A skin's own accent button is lettered as a title bar is.
+        let lit = if self.skin.has("primary") { p.title_ink } else { p.accent_lt };
+        let plate = self.plate_as("primary", id, label);
+        let button = if face == Face::Words { plate.hover(move |b| b.text_color(lit).top(px(-1.))) } else { plate };
+        let button = button.text_color(lit).border_color(mix(p.accent, BLACK, 0.3)).bg(linear_gradient(
             180.,
             linear_color_stop(mix(p.accent, p.card, 0.26), 0.),
             linear_color_stop(mix(p.accent, p.bg, 0.12), 1.),
         ));
-        face.on(button, p.accent_lt)
+        self.unpainted(face.on(button, lit))
     }
 
     ///
@@ -2384,7 +2453,8 @@ impl BoardView {
     /// reach are left out first, and then the marks are cut short.
     fn header(&self, wide: gpui::Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &self.palette;
-        let showing = self.showing();
+        let showing = self.glassy();
+        let stripped = self.skin.has("strip");
         // They find and order cards, and a review has none.
         let finds = self.pane_at.is_none();
         // Each mark with about the room it takes.
@@ -2431,21 +2501,30 @@ impl BoardView {
             .h(px(50.))
             .relative()
             .overflow_hidden()
-            .when(!showing, |h| {
+            .when_some(p.strip.filter(|_| !stripped), |h, strip| {
+                h.bg(linear_gradient(
+                    180.,
+                    linear_color_stop(mix(strip, WHITE, 0.78), 0.),
+                    linear_color_stop(strip, 1.),
+                ))
+            })
+            .when(p.strip.is_none() && !showing && !stripped, |h| {
                 h.bg(linear_gradient(180., linear_color_stop(p.card_hi, 0.), linear_color_stop(p.panel, 1.)))
             })
-            .when(showing, |h| h.children(self.glass(mix(p.panel, CLEAR, 0.72), true, 0.)))
+            .when(p.strip.is_none() && showing && !stripped, |h| {
+                h.children(self.glass(mix(p.panel, CLEAR, 0.72), true, 0.))
+            })
+            .children(self.skin.layer("strip"))
             .border_b_1()
             .border_color(BLACK)
             .child(
-                grip()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(9.))
-                    .h_full()
-                    .children(self.icon("logo", 18.))
-                    .child(card::lettering("skeinboard", 15., p)),
+                grip().flex().flex_none().items_center().gap(px(9.)).h_full().children(self.icon("logo", 18.)).child(
+                    if p.strip.is_some() {
+                        card::strip_lettering("skeinboard", 15., p)
+                    } else {
+                        card::lettering("skeinboard", 15., p)
+                    },
+                ),
             )
             .children(self.tabs(cx))
             .child(grip().flex_1().h_full())
@@ -2659,24 +2738,57 @@ impl BoardView {
         )
     }
 
+    /// A skinned button's own paint taken off, so only its picture shows.
+    fn unpainted(&self, button: gpui::base::Button) -> gpui::base::Button {
+        if self.skin.has("button") { button.bg(CLEAR).border_color(CLEAR).shadow(vec![]) } else { button }
+    }
+
+    /// The taskbar's start button, which opens the command palette.
+    fn start_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = &self.palette;
+        self.unpainted(self.plate_as("start", "start", ""))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .px(px(10.))
+            .py(px(4.))
+            .text_size(px(13.))
+            // A start button with its own picture fills the bar's end, as tall as the bar.
+            .when(self.skin.has("start"), |start| {
+                start.text_color(p.title_ink).h(px(TASKBAR)).py(px(0.)).pr(px(24.)).text_size(px(15.)).italic()
+            })
+            .font_weight(FontWeight::BOLD)
+            .when_some(p.heading_font, |start, family| start.font_family(family))
+            .children(self.icon("logo", 16.))
+            .child("start")
+            .on_click(cx.listener(|view, _, _, cx| {
+                cx.stop_propagation();
+                view.audio.play("press");
+                view.open_spotlight(cx);
+            }))
+    }
+
     fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &self.palette;
+        let pinned = p.taskbar && self.skin.has("start");
         let bar = div()
             .id("dbar")
             .flex()
             .items_center()
             .gap(px(8.))
             .px(px(14.))
-            .py(px(8.))
-            .font_family(MONO)
+            .py(px(if p.taskbar { 5. } else { 8. }))
+            .when(pinned, |bar| bar.pl(px(0.)).py(px(0.)).h(px(TASKBAR)))
+            .font_family(p.label_font())
             .text_size(px(11.))
-            .text_color(p.ink_faint)
+            .text_color(if p.strip.is_some() { p.strip_inks().1 } else { p.ink_faint })
             .cursor_pointer()
             .on_click(cx.listener(|view, _, _, cx| {
                 view.toggle_drawer();
                 view.audio.play("press");
                 cx.notify();
             }))
+            .children(p.taskbar.then(|| self.start_button(cx)))
             // The rest of the bar lights up one chip at a time.
             .child(
                 div()
@@ -2807,19 +2919,38 @@ impl BoardView {
                         view.picking = true;
                         cx.notify();
                     })),
-            );
+            )
+            .children(p.taskbar.then(|| {
+                div()
+                    .flex_none()
+                    .px(px(10.))
+                    .py(px(4.))
+                    .border_1()
+                    .border_color(alpha(BLACK, 0.25))
+                    .rounded(px(p.corner(4.)))
+                    .text_color(p.strip_inks().0)
+                    .child(SharedString::from(chrono::Local::now().format("%-I:%M %p").to_string()))
+            }));
         div()
             .flex()
             .flex_col()
             .flex_none()
             .border_t_1()
             .border_color(BLACK)
-            .bg(if self.showing() {
+            .relative()
+            .children(self.skin.layer("strip"))
+            .bg(if self.skin.has("strip") {
+                gpui::Background::from(CLEAR)
+            } else if let Some(strip) = p.strip {
+                linear_gradient(180., linear_color_stop(mix(strip, WHITE, 0.82), 0.), linear_color_stop(strip, 1.))
+            } else if p.chrome.solid() {
+                gpui::Background::from(p.panel)
+            } else if self.showing() {
                 gpui::Background::from(mix(p.panel, CLEAR, 0.7))
             } else {
                 linear_gradient(180., linear_color_stop(p.panel, 0.), linear_color_stop(p.bg, 1.))
             })
-            .child(bar)
+            .child(bar.relative())
             .children(self.done_list(cx))
     }
 
@@ -3051,8 +3182,17 @@ impl BoardView {
     }
 
     fn column(&self, lane: &'static str) -> impl IntoElement {
-        let showing = self.showing();
+        let showing = self.glassy();
         let p = &self.palette;
+        let solid = p.chrome.solid();
+        let barred = p.chrome == theme::Chrome::Window;
+        let (skinned, bar_skin) = (self.skin.layer("column"), self.skin.layer("bar"));
+        let (plain, plain_bar) = (skinned.is_none(), bar_skin.is_none());
+        // The pack's picture of a window's buttons, at the end of the bar it belongs to.
+        let controls = |left: bool| {
+            let controls = self.skin.controls.clone().filter(|c| c.left == left)?;
+            Some(img(controls.path).w(px(controls.width)).h(px(controls.height)).flex_none())
+        };
         let count = self.visible.get(lane).map_or(0, Vec::len);
         let look = model::like(lane);
         let color = p.lane(look);
@@ -3071,7 +3211,9 @@ impl BoardView {
             .min_w(px(0.))
             .min_h(px(0.))
             .relative()
-            .when(!showing, |col| {
+            .children(skinned)
+            .when(solid && plain, |col| col.bg(p.panel))
+            .when(!showing && !solid && plain, |col| {
                 col.bg(linear_gradient(
                     180.,
                     linear_color_stop(mix(p.panel, CLEAR, 0.85), 0.),
@@ -3085,16 +3227,18 @@ impl BoardView {
                 blur_radius: px(10.),
                 spread_radius: px(0.),
             }])
-            .when(showing, |col| col.children(self.glass(mix(p.panel, CLEAR, 0.46), false, p.radius + 1.)))
+            .when(showing && plain, |col| col.children(self.glass(mix(p.panel, CLEAR, 0.46), false, p.radius + 1.)))
             .border_1()
-            .border_color(if lane == "ready" {
+            .border_color(if !plain {
+                CLEAR
+            } else if lane == "ready" {
                 p.good
             } else if lane == self.lane {
                 p.accent_dk
             } else {
                 p.line
             })
-            .rounded(px(p.radius + 2.))
+            .rounded(px(if solid { p.radius } else { p.radius + 2. }))
             .overflow_hidden()
             .child(
                 div()
@@ -3104,21 +3248,36 @@ impl BoardView {
                     .gap(px(gap))
                     .px(px(gap + 4.))
                     .h(px(52.))
+                    .relative()
+                    .children(bar_skin)
                     .border_b_1()
-                    .border_color(p.bg)
+                    .border_color(if !plain_bar {
+                        CLEAR
+                    } else if solid {
+                        p.line
+                    } else {
+                        p.bg
+                    })
                     .rounded_tl(px(p.radius + 1.))
                     .rounded_tr(px(p.radius + 1.))
-                    .bg(linear_gradient(
-                        180.,
-                        linear_color_stop(alpha(WHITE, 0.055), 0.),
-                        linear_color_stop(alpha(WHITE, 0.), 1.),
-                    ))
+                    .bg(if !plain_bar {
+                        gpui::Background::from(CLEAR)
+                    } else if barred {
+                        linear_gradient(180., linear_color_stop(p.title_lt, 0.), linear_color_stop(p.title, 1.))
+                    } else {
+                        linear_gradient(
+                            180.,
+                            linear_color_stop(alpha(WHITE, 0.055), 0.),
+                            linear_color_stop(alpha(WHITE, 0.), 1.),
+                        )
+                    })
+                    .children(controls(true))
                     .children(icon)
-                    .child(div().flex_1().min_w(px(0.)).overflow_hidden().child(card::lettering(
-                        self.heading(lane),
-                        lettered,
-                        p,
-                    )))
+                    .child(div().flex_1().min_w(px(0.)).overflow_hidden().child(if barred {
+                        card::bar_lettering(self.heading(lane), lettered, p)
+                    } else {
+                        card::lettering(self.heading(lane), lettered, p)
+                    }))
                     .child(
                         gpui::component::tag::Tag::new()
                             .block()
@@ -3128,16 +3287,28 @@ impl BoardView {
                             .min_w(px(30.))
                             .px(px(9.))
                             .py(px(4.))
-                            .rounded(px(6.))
+                            .rounded(px(p.radius.min(6.)))
                             // An empty column has nothing to point at, so its count is plain.
-                            .bg(if count == 0 { alpha(color, 0.14) } else { color.into() })
+                            // On a title bar the count is cut out of the bar's own lettering colour.
+                            .bg(match (barred, count) {
+                                (true, 0) => alpha(p.title_ink, 0.2),
+                                (true, _) => p.title_ink.into(),
+                                (false, 0) => alpha(color, 0.14),
+                                (false, _) => color.into(),
+                            })
                             .font_family(MONO)
                             .text_size(px(11.))
                             .font_weight(FontWeight::BOLD)
                             .text_center()
-                            .text_color(if count == 0 { p.ink_dim } else { p.bg })
+                            .text_color(match (barred, count) {
+                                (true, 0) => p.title_ink,
+                                (true, _) => color,
+                                (false, 0) => p.ink_dim,
+                                (false, _) => p.bg,
+                            })
                             .child(self.count_label(lane)),
-                    ),
+                    )
+                    .children(controls(false)),
             )
             .child(
                 div()
@@ -3249,7 +3420,8 @@ impl BoardView {
                         derive::now(),
                         glow || flashing,
                         compact,
-                        self.showing(),
+                        self.glassy(),
+                        self.skin.layer("card"),
                         &jump,
                         title,
                         self.wait_on(t, shows_start),
@@ -3499,6 +3671,7 @@ impl Render for BoardView {
             .bg(p.bg)
             .text_color(p.ink)
             .text_size(px(13.))
+            .when_some(p.body_font, |root, family| root.font_family(family))
             .children(strip)
             .child(board)
             .into_any_element()
@@ -3507,6 +3680,9 @@ impl Render for BoardView {
 
 /// How readily the search box and the review tabs give up spare width, against the header's marks.
 const YIELDS: f32 = 50.;
+
+/// How tall a taskbar is when its start button fills its end.
+const TASKBAR: f32 = 30.;
 
 /// How far the kit's frame reaches past the board's edges, for its shadow, where the desktop draws no frame.
 const FRAME: gpui::Pixels = px(20.);

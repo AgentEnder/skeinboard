@@ -45,6 +45,17 @@ pub fn blur_still(path: &Path) -> Option<Blurred> {
     })
 }
 
+/// A picture repeated over a window `width` by `height` points. Each of its
+/// pixels is one point, drawn two pixels wide so it stays sharp on a dense screen.
+pub fn tile(path: &Path, width: f32, height: f32) -> Option<Arc<RenderImage>> {
+    const DENSITY: u32 = 2;
+    let source = image::open(path).ok()?.to_rgba8();
+    let (tw, th) = (source.width() * DENSITY, source.height() * DENSITY);
+    let source = imageops::resize(&source, tw, th, imageops::FilterType::Nearest);
+    let (w, h) = ((width.ceil().max(1.0) as u32) * DENSITY, (height.ceil().max(1.0) as u32) * DENSITY);
+    Some(render_image(RgbaImage::from_fn(w, h, |x, y| *source.get_pixel(x % tw, y % th))))
+}
+
 /// A CSS `radial-gradient(<rx>px <ry>px at <x>% <y>%, <color> <a>%, transparent <b>%)`,
 /// which is the only shape a pack's `--bg-wash` takes.
 #[derive(Debug, Clone, Copy, PartialEq)]

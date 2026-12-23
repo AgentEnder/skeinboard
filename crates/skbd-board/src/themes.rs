@@ -21,10 +21,15 @@ const OPTIONAL_LANES: &[&str] = &["todo", "active", "mine", "review", "community
 /// The icons a pack has to carry.
 pub const ICON_SLOTS: &[&str] = &["todo", "active", "mine", "review", "community", "done", "scan", "logo"];
 /// The sounds a pack may carry.
-pub const SFX_SLOTS: &[&str] = &["move", "lane", "act", "alert", "scan", "error", "hover", "press"];
+pub const SFX_SLOTS: &[&str] = &["move", "lane", "act", "alert", "scan", "error", "hover", "press", "start"];
 const MOTIONS: &[&str] = &["spin", "pulse", "bob"];
 const SELECTIONS: &[&str] = &["reticle", "outline", "glow"];
 const DENSITIES: &[&str] = &["cozy", "compact"];
+const CHROMES: &[&str] = &["glass", "solid", "window"];
+const EDGES: &[&str] = &["soft", "hard"];
+const FOOTERS: &[&str] = &["plain", "taskbar"];
+/// The text a pack may name a font for.
+const FONT_SLOTS: &[&str] = &["heading", "body"];
 
 /// The file types a pack may serve, each with its media type.
 pub const TYPES: &[(&str, &str)] = &[
@@ -39,10 +44,19 @@ pub const TYPES: &[(&str, &str)] = &[
     (".ogg", "audio/ogg"),
     (".mp4", "video/mp4"),
     (".webm", "video/webm"),
+    (".ttf", "font/ttf"),
+    (".otf", "font/otf"),
 ];
 const IMAGE: &[&str] = &[".svg", ".png", ".webp", ".gif", ".jpg", ".jpeg"];
 const AUDIO: &[&str] = &[".wav", ".mp3", ".ogg"];
 const BACKDROP: &[&str] = &[".svg", ".png", ".webp", ".gif", ".jpg", ".jpeg", ".mp4", ".webm"];
+const FONT: &[&str] = &[".ttf", ".otf"];
+/// A skin's pictures are cut up pixel by pixel, so they are not drawings.
+const SKIN: &[&str] = &[".png", ".webp", ".gif", ".jpg", ".jpeg"];
+/// The parts of the board a skin may dress.
+const SKIN_PARTS: &[&str] = &["column", "bar", "card", "button", "primary", "start", "strip"];
+const SIDES: &[&str] = &["left", "right"];
+const FILLS: &[&str] = &["stretch", "tile"];
 
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]*$").expect("a valid pattern"));
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^--[a-z0-9-]+$").expect("a valid pattern"));
@@ -223,6 +237,50 @@ pub fn validate(manifest: &Value, dir: Option<&Path>) -> Vec<String> {
         }
     }
 
+    for (slot, family) in entries(field("fonts")) {
+        if slot == "files" {
+            match family.as_array() {
+                Some(files) => {
+                    for (i, file) in files.iter().enumerate() {
+                        asset(&mut problems, dir, &format!("fonts.files[{i}]"), Some(file), FONT);
+                    }
+                }
+                None => problems.push("fonts.files must be a list of font files".to_string()),
+            }
+        } else if !FONT_SLOTS.contains(&slot.as_str()) {
+            problems.push(format!("fonts.{slot} is not one of {}, files", FONT_SLOTS.join(", ")));
+        } else if !family.as_str().is_some_and(|name| !name.trim().is_empty()) {
+            problems.push(format!("fonts.{slot} must be the name of a font"));
+        }
+    }
+
+    let skin = field("skin");
+    if get(skin, "scale").is_some_and(|scale| !scale.as_f64().is_some_and(|s| s > 0.0)) {
+        problems.push("skin.scale must be a number above 0".to_string());
+    }
+    if get(skin, "controlsSide").is_some_and(|side| !side.as_str().is_some_and(|s| SIDES.contains(&s))) {
+        problems.push(format!("skin.controlsSide must be one of {}", SIDES.join(", ")));
+    }
+    if let Some(controls) = get(skin, "controls") {
+        asset(&mut problems, dir, "skin.controls", Some(controls), SKIN);
+    }
+    for (name, part) in entries(get(skin, "parts")) {
+        let at = format!("skin.parts.{name}");
+        if !SKIN_PARTS.contains(&name.as_str()) {
+            problems.push(format!("{at} is not one of {}", SKIN_PARTS.join(", ")));
+            continue;
+        }
+        let part = Some(&part);
+        asset(&mut problems, dir, &format!("{at}.src"), get(part, "src"), SKIN);
+        let whole = |n: &Value| n.as_u64().is_some();
+        if !get(part, "slice").and_then(Value::as_array).is_some_and(|s| s.len() == 4 && s.iter().all(whole)) {
+            problems.push(format!("{at}.slice must be four whole numbers: top, right, bottom, left"));
+        }
+        if get(part, "fill").is_some_and(|fill| !fill.as_str().is_some_and(|f| FILLS.contains(&f))) {
+            problems.push(format!("{at}.fill must be one of {}", FILLS.join(", ")));
+        }
+    }
+
     let icons = field("icons");
     for slot in ICON_SLOTS {
         if !truthy(get(icons, slot)) {
@@ -275,6 +333,15 @@ pub fn validate(manifest: &Value, dir: Option<&Path>) -> Vec<String> {
     if one_of("density", DENSITIES) {
         problems.push(format!("layout.density must be one of {}", DENSITIES.join(", ")));
     }
+    if one_of("chrome", CHROMES) {
+        problems.push(format!("layout.chrome must be one of {}", CHROMES.join(", ")));
+    }
+    if one_of("edges", EDGES) {
+        problems.push(format!("layout.edges must be one of {}", EDGES.join(", ")));
+    }
+    if one_of("footer", FOOTERS) {
+        problems.push(format!("layout.footer must be one of {}", FOOTERS.join(", ")));
+    }
     let off_unit = |v: Option<&Value>| v.is_some_and(|v| !unit(v));
     if off_unit(field("volume")) {
         problems.push("volume must be 0 to 1".to_string());
@@ -314,6 +381,9 @@ pub fn validate(manifest: &Value, dir: Option<&Path>) -> Vec<String> {
         }
         if get(b, "loop").is_some_and(|l| !l.is_boolean()) {
             problems.push(format!("{at}.loop must be true or false"));
+        }
+        if get(b, "tile").is_some_and(|t| !t.is_boolean()) {
+            problems.push(format!("{at}.tile must be true or false"));
         }
         if off_unit(get(b, "dim")) {
             problems.push(format!("{at}.dim must be 0 to 1"));
@@ -506,6 +576,80 @@ mod tests {
     fn a_pack_may_not_reorder_the_columns() {
         let manifest = with(json!({ "layout": { "columns": ["mine", "active", "review", "todo"] } }));
         assert_eq!(validate(&manifest, Some(&skein())), ["layout.columns is not supported: column order is fixed"]);
+    }
+
+    #[test]
+    fn a_pack_chooses_its_chrome_from_the_known_ones() {
+        let chrome = |name: &str| validate(&with(json!({ "layout": { "chrome": name } })), Some(&skein()));
+        assert_eq!(chrome("window"), Vec::<String>::new());
+        assert_eq!(chrome("brushed"), ["layout.chrome must be one of glass, solid, window"]);
+    }
+
+    #[test]
+    fn a_pack_chooses_its_edges_and_its_footer_from_the_known_ones() {
+        let layout = |layout: Value| validate(&with(json!({ "layout": layout })), Some(&skein()));
+        assert_eq!(layout(json!({ "edges": "hard", "footer": "taskbar" })), Vec::<String>::new());
+        assert_eq!(layout(json!({ "edges": "sharp" })), ["layout.edges must be one of soft, hard"]);
+        assert_eq!(layout(json!({ "footer": "dock" })), ["layout.footer must be one of plain, taskbar"]);
+    }
+
+    #[test]
+    fn a_pack_names_fonts_for_the_text_it_knows() {
+        let fonts = |fonts: Value| validate(&with(json!({ "fonts": fonts })), Some(&skein()));
+        assert_eq!(fonts(json!({ "heading": "Trebuchet MS", "body": "Tahoma" })), Vec::<String>::new());
+        assert_eq!(fonts(json!({ "title": "Tahoma" })), ["fonts.title is not one of heading, body, files"]);
+        assert_eq!(fonts(json!({ "heading": 12 })), ["fonts.heading must be the name of a font"]);
+    }
+
+    #[test]
+    fn a_pack_may_bring_its_own_font_files() {
+        let fonts = |fonts: Value| validate(&with(json!({ "fonts": fonts })), None);
+        assert_eq!(
+            fonts(json!({ "heading": "Face", "files": ["fonts/face.ttf", "fonts/face-bold.otf"] })),
+            Vec::<String>::new()
+        );
+        assert_eq!(fonts(json!({ "files": "fonts/face.ttf" })), ["fonts.files must be a list of font files"]);
+        assert_eq!(
+            fonts(json!({ "files": ["fonts/face.woff"] })),
+            ["fonts.files[0]: fonts/face.woff is not one of .ttf .otf"]
+        );
+    }
+
+    #[test]
+    fn a_skin_names_pictures_and_how_they_are_cut() {
+        let skin = |skin: Value| validate(&with(json!({ "skin": skin })), None);
+        let bar = json!({ "src": "skin/bar.png", "slice": [4, 6, 2, 6], "fill": "tile" });
+        assert_eq!(
+            skin(
+                json!({ "scale": 2, "controls": "skin/controls.png", "controlsSide": "left", "parts": { "bar": bar } })
+            ),
+            Vec::<String>::new()
+        );
+        assert_eq!(skin(json!({ "controlsSide": "top" })), ["skin.controlsSide must be one of left, right"]);
+        assert_eq!(
+            skin(json!({ "parts": { "footer": { "src": "skin/x.png", "slice": [1, 1, 1, 1] } } })),
+            ["skin.parts.footer is not one of column, bar, card, button, primary, start, strip"]
+        );
+        assert_eq!(
+            skin(
+                json!({ "scale": 0, "parts": { "card": { "src": "skin/card.svg", "slice": [1, 1], "fill": "cover" } } })
+            ),
+            [
+                "skin.scale must be a number above 0",
+                "skin.parts.card.src: skin/card.svg is not one of .png .webp .gif .jpg .jpeg",
+                "skin.parts.card.slice must be four whole numbers: top, right, bottom, left",
+                "skin.parts.card.fill must be one of stretch, tile",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_backdrop_may_be_a_tile() {
+        let tile = |tile: Value| {
+            validate(&with(json!({ "backdrops": [{ "src": "icons/yarn-ball.svg", "tile": tile }] })), None)
+        };
+        assert_eq!(tile(json!(true)), Vec::<String>::new());
+        assert_eq!(tile(json!("yes")), ["backdrops[0].tile must be true or false"]);
     }
 
     #[test]
