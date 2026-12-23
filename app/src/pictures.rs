@@ -335,12 +335,27 @@ pub fn draw(args: &[String]) {
                 }),
             );
             shot(&mut cx, name);
+            // Where the pointer rests, as shares of the window. A tooltip waits before it shows.
+            let rests: &[(&str, f32, f32)] = match name {
+                "failure-offer" => &[("tip-copy", 0.701, 0.855), ("tip-labels", 0.07, 0.204)],
+                "marks" => &[("tip-notices", 0.44, 0.028), ("tip-ci", 0.804, 0.372)],
+                "terminals" => &[("tip-widen", 0.950, 0.08)],
+                _ => &[],
+            };
+            for (tip, x, y) in rests {
+                let at = point(px(wide * x), px(tall * y));
+                cx.simulate_mouse_move(window.into(), at, None, gpui::Modifiers::default());
+                cx.advance_clock(Duration::from_secs(1));
+                shot(&mut cx, tip);
+            }
         }
-        // A tooltip waits before it shows.
         set(&mut cx, Box::new(|v, cx| v.terminals.update(cx, |pane, cx| pane.hide(cx))));
-        cx.simulate_mouse_move(window.into(), point(px(wide - 283.), px(25.)), None, gpui::Modifiers::default());
-        cx.advance_clock(Duration::from_secs(1));
-        shot(&mut cx, "tooltip");
+        // Two moments of the same board, which differ in what moves.
+        for moment in ["moving-1", "moving-2"] {
+            set(&mut cx, Box::new(|_, cx| cx.notify()));
+            shot(&mut cx, moment);
+            std::thread::sleep(Duration::from_millis(230));
+        }
         return;
     }
     for (name, step) in steps {
@@ -600,6 +615,8 @@ fn states() -> Vec<(&'static str, Step)> {
                 v.failed.clear();
                 v.offer = None;
                 v.newer_build = true;
+                v.notices = true;
+                crate::notice::pretend_refused();
                 v.scan_linear = Some("linear skipped: the token was refused".into());
                 if let Some(agent) = v.board.groups.values_mut().flatten().find_map(|t| t.agents.first_mut()) {
                     agent.status = Some("blocked".into());
@@ -607,10 +624,27 @@ fn states() -> Vec<(&'static str, Step)> {
             }),
         ),
         (
+            "composer-link",
+            Box::new(|v, cx| {
+                v.newer_build = false;
+                v.notices = false;
+                v.scan_linear = None;
+                v.open_composer(cx);
+                if let Some(composer) = v.composing.as_mut() {
+                    composer.linking = Some(crate::field::Field::line("https://github.com/acme/api/issues/412"));
+                }
+            }),
+        ),
+        (
+            "checkout-use",
+            Box::new(|v, cx| {
+                v.composing = None;
+                v.open_checkout_picker(None, "acme/api", cx);
+            }),
+        ),
+        (
             "confirm",
             Box::new(|v, _| {
-                v.newer_build = false;
-                v.scan_linear = None;
                 for task in v.board.groups.values_mut().flatten() {
                     let (id, theirs) = (task.id.clone(), task.prs.iter().any(|pr| pr.theirs));
                     if let Some(pr) = task.prs.first_mut().filter(|_| !theirs) {
@@ -622,7 +656,18 @@ fn states() -> Vec<(&'static str, Step)> {
                 }
             }),
         ),
-        ("terminals", Box::new(|v, cx| v.terminals.update(cx, |pane, cx| pane.show("", cx)))),
+        (
+            "terminals",
+            Box::new(|v, cx| {
+                let shown =
+                    b"~/repos/api $ cargo test export\r\ntest result: ok. 12 passed; 0 failed\r\n~/repos/api $ ";
+                v.hub.update(cx, |hub, cx| {
+                    hub.seed("api", None, shown, cx);
+                    hub.seed("web", None, b"~/repos/web $ ", cx);
+                });
+                v.terminals.update(cx, |pane, cx| pane.show("term-api", cx));
+            }),
+        ),
     ]
 }
 

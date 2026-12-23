@@ -162,7 +162,7 @@ impl BoardView {
         let about = if adding.is_some() {
             "start a second agent beside the one already there"
         } else if self.fresh {
-            "start a new agent; the old one keeps its tab but leaves the task"
+            "start a new agent and detach the old one"
         } else if live {
             "send this to the running agent"
         } else if gone {

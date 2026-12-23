@@ -203,7 +203,11 @@ impl Pane {
         .child(
             tab_button("term-wide", (if self.wide { IconName::Minimize2 } else { IconName::Maximize2 }, ""))
                 .text_color(p.ink_dim)
-                .tooltip(tip(if self.wide { "narrow" } else { "widen" }))
+                .tooltip(tip(crate::keys::shown_in_terminal(if self.wide {
+                    "narrow (\u{2318}\u{21b5})"
+                } else {
+                    "widen (\u{2318}\u{21b5})"
+                })))
                 .on_click(cx.listener(|pane, _, _, cx| {
                     pane.wide = !pane.wide;
                     cx.notify();

@@ -29,7 +29,7 @@ pub struct Composer {
     /// Every PR out for review, and whether the message names it.
     pub picks: Vec<slack::Pick>,
     /// The address being typed for a link, while one is.
-    pub linking: Option<Field>,
+    pub(crate) linking: Option<Field>,
 }
 
 impl Composer {
@@ -377,20 +377,24 @@ impl BoardView {
         composer.linking = Some(Field::line(&offered.unwrap_or_default()));
     }
 
+    /// Link the selected text to the address typed.
+    fn finish_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(composer) = self.composing.as_mut() else { return };
+        let Some(address) = composer.linking.take() else { return };
+        if let Err(why) = composer.draft.link(address.text(), window, cx) {
+            self.say(why, cx);
+        }
+        cx.notify();
+    }
+
     /// The draft and the link's address edit themselves. The keys that come up here end something.
     pub fn compose_key(&mut self, event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let Some(composer) = self.composing.as_mut() else { return };
-        if let Some(address) = composer.linking.as_ref() {
+        if composer.linking.is_some() {
             match stroke.key.as_str() {
                 "escape" => composer.linking = None,
-                "enter" => {
-                    let url = address.text().to_string();
-                    composer.linking = None;
-                    if let Err(why) = composer.draft.link(&url, window, cx) {
-                        self.say(why, cx);
-                    }
-                }
+                "enter" => self.finish_link(window, cx),
                 _ => {}
             }
             return cx.notify();
@@ -491,7 +495,20 @@ impl BoardView {
                 .text_size(px(12.))
                 .child(div().text_color(p.ink_faint).child("link to"))
                 .child(div().flex_1().children(address))
-                .child(div().text_color(p.ink_faint).child("\u{21b5} link  \u{b7}  esc cancel"))
+                .child(self.button("draft-link-cancel", "cancel  esc").px(px(7.)).py(px(3.)).on_click(cx.listener(
+                    |view, _, _, cx| {
+                        if let Some(composer) = &mut view.composing {
+                            composer.linking = None;
+                        }
+                        cx.notify();
+                    },
+                )))
+                .child(
+                    self.gold("draft-link-done", "link  \u{21b5}")
+                        .px(px(7.))
+                        .py(px(3.))
+                        .on_click(cx.listener(|view, _, window, cx| view.finish_link(window, cx))),
+                )
         });
         Some(
             div()
@@ -538,14 +555,16 @@ impl BoardView {
                                     view.open_composer(cx);
                                 })),
                         )
-                        .child(
-                            self.button("draft-link", (IconName::Link, crate::keys::shown("link  \u{2318}K")))
-                                .tooltip(tip("link the selected text"))
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    view.start_link(cx);
-                                    cx.notify();
-                                })),
-                        )
+                        .when(composer.linking.is_none(), |row| {
+                            row.child(
+                                self.button("draft-link", (IconName::Link, crate::keys::shown("link  \u{2318}K")))
+                                    .tooltip(tip("link the selected text"))
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        view.start_link(cx);
+                                        cx.notify();
+                                    })),
+                            )
+                        })
                         .child(div().flex_1())
                         .child(self.button("draft-close", "close  esc").on_click(cx.listener(|view, _, _, cx| {
                             view.composing = None;

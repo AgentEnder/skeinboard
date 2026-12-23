@@ -99,6 +99,12 @@ pub fn refused() -> bool {
     REFUSED.load(Ordering::Relaxed)
 }
 
+/// Say the system refused, for a picture of the header.
+#[cfg(feature = "pictures")]
+pub fn pretend_refused() {
+    REFUSED.store(true, Ordering::Relaxed);
+}
+
 /// Stop saying the system refused, once the person has been sent to turn notifications on.
 pub fn forget_refusal() {
     REFUSED.store(false, Ordering::Relaxed);

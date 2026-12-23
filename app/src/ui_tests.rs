@@ -386,7 +386,9 @@ fn a_failure_for_want_of_a_checkout_offers_to_choose_one(cx: &mut TestAppContext
     view.update(cx, |v, _| v.choosing.as_mut().unwrap().text = "~/".to_string());
     cx.simulate_keystrokes("x y");
     view.read_with(cx, |v, _| assert_eq!(v.choosing.as_ref().map(|picker| picker.text.as_str()), Some("~/xy")));
-    cx.simulate_keystrokes("alt-backspace escape");
+    click(cx, "btn-checkout-up");
+    view.read_with(cx, |v, _| assert_eq!(v.choosing.as_ref().map(|picker| picker.text.as_str()), Some("~/")));
+    cx.simulate_keystrokes("escape");
     view.read_with(cx, |v, _| assert!(v.choosing.is_none() && v.failed.contains_key("t-o-r-2")));
 }
 
@@ -510,8 +512,13 @@ fn the_draft_and_the_close_button_work(cx: &mut TestAppContext) {
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("not a link".into()));
     press(cx, "cmd-k");
     view.read_with(cx, |v, _| assert_eq!(v.composing.as_ref().unwrap().linking.as_ref().map(|to| to.text()), Some("")));
+    // Its buttons do what enter and escape do, and the one that opened it is away meanwhile.
+    assert!(cx.debug_bounds("btn-draft-link").is_none() && cx.debug_bounds("btn-draft-link-done").is_some());
+    click(cx, "btn-draft-link-cancel");
+    view.read_with(cx, |v, _| assert!(v.composing.as_ref().unwrap().linking.is_none()));
+    press(cx, "cmd-k");
     cx.simulate_input("https://example.com/d");
-    cx.simulate_keystrokes("enter");
+    click(cx, "btn-draft-link-done");
     assert!(draft(&view, cx).ends_with("\n[docs](https://example.com/d)"));
 
     // A link is one piece: a single backspace takes the whole of it, and undo brings it back.

@@ -380,7 +380,7 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
         .children(derive::read_only_badge(r).map(|word| {
             div()
                 .id(SharedString::from(format!("read-only-{}", r.label)))
-                .tooltip(tip("you cannot push to this branch, because the author did not allow maintainer edits"))
+                .tooltip(tip("the author did not allow maintainer edits"))
                 .flex_none()
                 .px(px(5.))
                 .py(px(2.))

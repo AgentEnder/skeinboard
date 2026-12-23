@@ -268,11 +268,15 @@ impl BoardView {
         });
         let more = picker.rows.len().saturating_sub(first + shown.len());
         let hint = match picker.selected() {
-            _ if picker.busy => "Saving\u{2026}".to_string(),
-            None => "no matching folder".to_string(),
-            Some(row) if row.is_checkout() => crate::keys::shown("\u{21b5} use  \u{00b7}  \u{21e5} open"),
-            Some(_) => crate::keys::shown("\u{21b5} open  \u{00b7}  \u{2325}\u{232b} up a folder"),
+            _ if picker.busy => Some("saving\u{2026}"),
+            None => Some("no matching folder"),
+            Some(_) => None,
         };
+        let picked = picker.selected().filter(|_| !picker.busy);
+        let take = picked.filter(|row| row.is_checkout()).map(|row| row.path.clone());
+        // Enter takes a checkout, so opening one is left to tab.
+        let open_key = if take.is_some() { "open  \u{21e5}" } else { "open  \u{21b5}" };
+        let open = picked.map(|row| row.path.clone());
         let close = |view: &mut Self, cx: &mut Context<Self>| {
             if !view.choosing.as_ref().is_some_and(|picker| picker.busy) {
                 view.choosing = None;
@@ -327,17 +331,47 @@ impl BoardView {
                                 .child(SharedString::from(format!("\u{2026} {more} more")))
                         })),
                 )
-                .child(div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(hint)))
+                .children(hint.map(|hint| div().text_size(px(11.)).text_color(p.ink_faint).child(hint)))
                 .children(
                     picker.error.as_ref().map(|error| {
                         div().text_size(px(12.)).text_color(p.bad).child(SharedString::from(error.clone()))
                     }),
                 )
                 .child(
-                    div().flex().justify_end().gap(px(8.)).child(
-                        self.button("checkout-cancel", "cancel  esc")
-                            .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
-                    ),
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            self.button(
+                                "checkout-up",
+                                (IconName::FolderUp, crate::keys::shown("up  \u{2325}\u{232b}")),
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if let Some(picker) = view.choosing.as_mut().filter(|picker| !picker.busy) {
+                                    picker.delete_name();
+                                    cx.notify();
+                                }
+                            })),
+                        )
+                        .child(div().flex_1())
+                        .child(
+                            self.button("checkout-cancel", "cancel  esc")
+                                .on_click(cx.listener(move |view, _, _, cx| close(view, cx))),
+                        )
+                        .children(open.map(|path| {
+                            self.button("checkout-open", (IconName::FolderOpen, crate::keys::shown(open_key))).on_click(
+                                cx.listener(move |view, _, _, cx| {
+                                    if let Some(picker) = view.choosing.as_mut() {
+                                        picker.step_into(&path);
+                                        cx.notify();
+                                    }
+                                }),
+                            )
+                        }))
+                        .children(take.map(|path| {
+                            self.gold("checkout-use", "use  \u{21b5}")
+                                .on_click(cx.listener(move |view, _, _, cx| view.take_checkout(path.clone(), cx)))
+                        })),
                 )
                 .into_any_element(),
         )
