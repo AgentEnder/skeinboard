@@ -827,11 +827,11 @@ fn each_message_in_a_github_thread_says_where_it_went(cx: &mut TestAppContext) {
     .unwrap();
     let (pane, cx) = bench.open(cx);
     click(cx, &format!("talk-{id}"));
-    for (reply, went) in
-        [(posted.as_str(), "github"), ("told", "sent-to-agent"), ("answered", "not-on-github"), ("held", "in-review")]
-    {
+    for (reply, went) in [("told", "sent-to-agent"), ("answered", "not-on-github"), ("held", "in-review")] {
         bounds(cx, &format!("went-{reply}-{went}"));
     }
+    let on_github = format!("went-{posted}-github");
+    assert!(cx.debug_bounds(Box::leak(on_github.into_boxed_str())).is_none(), "its thread says so already");
     // Only what nobody else has seen can be taken back.
     assert!(cx.debug_bounds(Box::leak(format!("pane-drop-{posted}").into_boxed_str())).is_none());
     assert!(cx.debug_bounds("pane-drop-told").is_none());

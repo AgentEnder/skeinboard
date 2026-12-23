@@ -237,7 +237,12 @@ impl ReviewPane {
         } else if comment.on_github() {
             chips.push(self.chip("GitHub", p.ink_dim));
         }
-        chips.extend(comment.asked.as_ref().map(|asked| self.chip(Self::told(asked), p.active)));
+        // An answer shows that the question arrived.
+        let answered = comment.resolved()
+            || comment.addressed.is_some()
+            || comment.replies.iter().any(|reply| matches!(reply.by, By::Agent(_)));
+        let asked = comment.asked.as_ref().filter(|asked| asked.sent_at.is_none() || !answered);
+        chips.extend(asked.map(|asked| self.chip(Self::told(asked), p.active)));
         chips
     }
 
@@ -249,11 +254,11 @@ impl ReviewPane {
         }
     }
 
-    /// Where a reply went: to the pull request, to the agent, or nowhere yet.
+    /// Where a reply went, unless it is on the pull request with the rest of its thread.
     fn went(&self, comment: &Comment, reply: &Reply) -> Option<(&'static str, gpui::Rgba)> {
         let p = self.palette;
         if reply.on_github() {
-            return Some(("GitHub", p.ink_dim));
+            return (!comment.on_github()).then_some(("GitHub", p.ink_dim));
         }
         if reply.in_review {
             return Some(("in review", p.accent_lt));

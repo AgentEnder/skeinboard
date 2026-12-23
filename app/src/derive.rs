@@ -142,10 +142,10 @@ pub fn pr_state(r: &Ref) -> Option<(IconName, &'static str, Tone)> {
     }
     match r.review_decision.as_deref() {
         Some("CHANGES_REQUESTED") if r.pushed_since_review == Some(true) && r.open_threads == 0 => {
-            return Some((IconName::MessageSquareDiff, "changes \u{b7} pushed", Tone::Warn));
+            return Some((IconName::MessageSquareDiff, "re-review", Tone::Warn));
         }
         Some("CHANGES_REQUESTED") if r.threads_resolved => {
-            return Some((IconName::MessageSquareDiff, "changes \u{b7} resolved", Tone::Warn));
+            return Some((IconName::MessageSquareDiff, "re-review", Tone::Warn));
         }
         Some("CHANGES_REQUESTED") => return Some((IconName::MessageSquareDiff, "changes", Tone::Bad)),
         Some("APPROVED") => return Some((IconName::Check, "approved", Tone::Good)),
@@ -157,13 +157,42 @@ pub fn pr_state(r: &Ref) -> Option<(IconName, &'static str, Tone)> {
     None
 }
 
+/// What a PR's state word leaves out, for its tooltip.
+pub fn pr_state_about(word: &str, r: &Ref) -> Option<&'static str> {
+    match word {
+        "changes" => Some("changes requested"),
+        "re-review" if r.pushed_since_review == Some(true) => Some("pushed since changes were requested"),
+        "re-review" => Some("every review thread is resolved"),
+        "conflicts" => Some("conflicts with its base"),
+        "behind" => Some("behind its base"),
+        _ => None,
+    }
+}
+
+/// A ref's name without the owner of its repository: `api#12`.
+pub fn short_label(r: &Ref) -> &str {
+    r.label.rsplit('/').next().unwrap_or(&r.label)
+}
+
+/// The reasons a card gives in lines of their own. One that its status chip
+/// already gives is left out.
+pub fn card_reasons(t: &Task) -> Vec<&str> {
+    let said = ["agent is waiting on you", "agent failed"];
+    t.reasons.iter().map(String::as_str).filter(|why| !said.contains(why)).collect()
+}
+
+/// Whether a line on the card already says that the agent failed, and why.
+pub fn failure_said(t: &Task) -> bool {
+    t.reasons.iter().any(|why| why.starts_with("agent failed ("))
+}
+
 pub fn ci_badge(r: &Ref) -> Option<(IconName, &'static str, CiShape)> {
     if !r.is_open() {
         return None;
     }
     match r.ci.as_deref()? {
         "failing" => Some((IconName::CircleX, "CI failed", CiShape::Fail)),
-        "approval" => Some((IconName::CirclePause, "approve CI", CiShape::Fail)),
+        "approval" => Some((IconName::CirclePause, "CI held", CiShape::Fail)),
         "pending" => Some((IconName::LoaderCircle, "CI running", CiShape::Run)),
         "passing" => Some((IconName::CircleCheck, "CI passed", CiShape::Pass)),
         _ => None,
@@ -447,7 +476,11 @@ mod tests {
         assert_eq!(pr_state(&conflicted).unwrap().1, "conflicts");
         let pushed =
             Ref { review_decision: Some("CHANGES_REQUESTED".into()), pushed_since_review: Some(true), ..pr("open") };
-        assert_eq!(pr_state(&pushed).unwrap().2, Tone::Warn);
+        assert_eq!(pr_state(&pushed).unwrap().1, "re-review");
+        assert_eq!(pr_state_about("re-review", &pushed), Some("pushed since changes were requested"));
+        let resolved = Ref { pushed_since_review: None, threads_resolved: true, ..pushed };
+        assert_eq!(pr_state(&resolved).unwrap().1, "re-review");
+        assert_eq!(pr_state_about("re-review", &resolved), Some("every review thread is resolved"));
         assert!(is_stale(&behind) && !is_stale(&pr("open")));
         assert!(!is_stale(&Ref { read_only: true, ..behind.clone() }));
         assert_eq!(read_only_badge(&Ref { read_only: true, ..pr("open") }), Some("read-only"));
@@ -456,9 +489,25 @@ mod tests {
     }
 
     #[test]
+    fn a_card_says_a_stopped_agent_once() {
+        let with = |why: &str| Task { reasons: vec![why.into(), "o/r#7 is stuck".into()], ..Task::default() };
+        assert_eq!(card_reasons(&with("agent is waiting on you")), ["o/r#7 is stuck"]);
+        let bare = with("agent failed");
+        assert_eq!((card_reasons(&bare).len(), failure_said(&bare)), (1, false), "its chip says it");
+        let noted = with("agent failed (no disk)");
+        assert_eq!((card_reasons(&noted).len(), failure_said(&noted)), (2, true), "the line says more than the chip");
+    }
+
+    #[test]
+    fn a_ref_is_named_without_its_owner() {
+        assert_eq!(short_label(&pr("open")), "r#7");
+        assert_eq!(short_label(&Ref { label: "ENG-7".into(), ..Ref::default() }), "ENG-7");
+    }
+
+    #[test]
     fn ci_shows_only_on_an_open_pr() {
         let held = Ref { ci: Some("approval".into()), ..pr("open") };
-        assert_eq!(ci_badge(&held).unwrap().1, "approve CI");
+        assert_eq!(ci_badge(&held).unwrap().1, "CI held");
         assert!(ci_badge(&Ref { ci: Some("passing".into()), ..pr("merged") }).is_none());
     }
 

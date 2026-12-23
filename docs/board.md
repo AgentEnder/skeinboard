@@ -114,20 +114,19 @@ The clock in the corner is the time since the last update. In **in motion** it i
 
 ### PR rows
 
-| Marker                | Meaning                                                   |
-| --------------------- | --------------------------------------------------------- |
-| a green check         | checks passed                                             |
-| a turning arc         | checks still running                                      |
-| `CI failed`           | a check failed                                            |
-| `approve CI`          | workflow runs wait for a maintainer's approval            |
-| `draft`               | not ready for review                                      |
-| `approved`            | approved                                                  |
-| `changes`             | changes requested                                         |
-| `changes · pushed`    | the author has pushed since, and no review thread is open |
-| `changes · resolved`  | every review thread is resolved, with no push since       |
-| `conflicts`, `behind` | the branch conflicts with its base, or is behind it       |
-| `merged`, `closed`    | no longer open                                            |
-| `read-only`           | a fork branch you cannot push to                          |
+| Marker                | Meaning                                                                          |
+| --------------------- | -------------------------------------------------------------------------------- |
+| a green check         | checks passed                                                                    |
+| a turning arc         | checks still running                                                             |
+| `CI failed`           | a check failed                                                                   |
+| `CI held`             | workflow runs wait for a maintainer's approval                                   |
+| `draft`               | not ready for review                                                             |
+| `approved`            | approved                                                                         |
+| `changes`             | changes requested                                                                |
+| `re-review`           | changes were requested, and the author has since pushed or resolved every thread |
+| `conflicts`, `behind` | the branch conflicts with its base, or is behind it                              |
+| `merged`, `closed`    | no longer open                                                                   |
+| `read-only`           | a fork branch you cannot push to                                                 |
 
 ### Chips
 
@@ -136,16 +135,16 @@ Hover a chip for the detail behind it.
 | Chip                                 | Meaning                                                                  |
 | ------------------------------------ | ------------------------------------------------------------------------ |
 | `agent is asking`                    | an agent stopped at a question or a permission prompt                    |
-| `your move`                          | the task needs you for another reason                                    |
+| `waiting on you`                     | the task needs you for another reason                                    |
 | `agent failed`                       | the agent reported that it could not finish                              |
 | `high`, `medium`, `low`              | how likely an agent is to land it, in **to start**                       |
 | `review passed`, `changes needed`    | the last review's verdict. `pushed since` means it is out of date        |
-| `review loop next`                   | a review starts when the agent finishes                                  |
+| `review next`                        | a review starts when the agent finishes                                  |
 | `reviewing 2/5`, `fixing review 2/5` | the review loop is on round 2 of up to 5                                 |
 | `review gave no verdict`             | the reviewer stopped early. Pick **review > review again** from the menu |
 | `review could not finish`            | the reviewing agent failed                                               |
 | `review queued 2/4`                  | the review is second of four in line                                     |
-| `queued: review`                     | a job is queued for the task                                             |
+| `review queued`                      | a job is queued for the task                                             |
 | the branch name                      | the task's branch                                                        |
 | `working`, `blocked`, `idle`, `gone` | the state of each agent on the task                                      |
 | `session`                            | opens the agent's session link                                           |

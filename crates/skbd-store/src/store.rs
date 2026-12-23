@@ -1251,7 +1251,7 @@ pub fn reasons_of(front: Option<&Front>, stack: &Stack, beyond_rows: bool) -> Ve
         };
         let at = format!("{}{by}", strip_github(&r.r#ref));
         if beyond_rows {
-            // A row shows "changes · pushed" but not whose review it was. That it
+            // A row shows "re-review" but not whose review it was. That it
             // was yours is the whole reason the card came back to you.
             if rereview_pr(r) {
                 out.push(format!("{at} pushed since your review, so look again"));

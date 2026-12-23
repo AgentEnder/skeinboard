@@ -122,7 +122,7 @@ Close the board and open it without `--no-spawn`. In a terminal, clear the varia
 unset SKBD_NO_SPAWN
 ```
 
-With agents off, a card's buttons queue their jobs, and each card shows a chip such as `queued: work`.
+With agents off, a card's buttons queue their jobs, and each card shows a chip such as `work queued`.
 
 ## A finished task's worktree is still on disk
 

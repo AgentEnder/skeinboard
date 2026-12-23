@@ -120,7 +120,7 @@ The menu item is offered for a task that is `pr-open` or `triaged` and has an op
 
 A `passed` verdict ends the loop. So does a `changes-needed` in the last round, and the card then goes to **your move** and says the review found changes needed.
 
-The card's chip says which step the loop is on. It reads `review loop next`, drawn dim, until the first review is sent. After that it reads `reviewing 2/5` while a review runs and `fixing review 2/5` while the agent fixes what that review found. A reviewer can stop without giving a verdict, for example when its program exits early. The loop cannot go on from there, so the chip turns to `review gave no verdict` and the task moves to **your move**. Right-click the card and pick **review again** to start the loop over, or stop the loop.
+The card's chip says which step the loop is on. It reads `review next`, drawn dim, until the first review is sent. After that it reads `reviewing 2/5` while a review runs and `fixing review 2/5` while the agent fixes what that review found. A reviewer can stop without giving a verdict, for example when its program exits early. The loop cannot go on from there, so the chip turns to `review gave no verdict` and the task moves to **your move**. Right-click the card and pick **review again** to start the loop over, or stop the loop.
 
 To stop a loop, right-click the card and pick **stop review loop**. Stopping a loop leaves the agent and the PR as they are.
 

@@ -252,7 +252,7 @@ impl Loop {
         match (self.last.as_deref(), self.second.as_deref()) {
             (_, Some(agent)) if self.lost => format!("{agent} review gave no verdict"),
             (_, None) if self.lost => "review gave no verdict".to_string(),
-            (Some("work"), _) => "review loop next".to_string(),
+            (Some("work"), _) => "review next".to_string(),
             (Some("passed"), Some(agent)) => format!("{agent} review next"),
             (Some("fix"), Some(agent)) => format!("fixing {agent} review {rounds}"),
             (Some("fix"), None) => format!("fixing review {rounds}"),
@@ -496,7 +496,7 @@ mod tests {
             Loop { round, max: 5, last: Some(last.into()), second: second.map(str::to_string), lost: false }.label()
         };
         // Until the first review is sent there is no round to show.
-        assert_eq!(on(0, "work", None), "review loop next");
+        assert_eq!(on(0, "work", None), "review next");
         assert!(Loop { last: Some("work".into()), ..Loop::default() }.waits());
         assert_eq!(on(1, "review", None), "reviewing 1/5");
         assert_eq!(on(2, "fix", None), "fixing review 2/5");

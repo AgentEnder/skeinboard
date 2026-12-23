@@ -630,6 +630,8 @@ fn states() -> Vec<(&'static str, Step)> {
                 v.open_spotlight(cx);
             }),
         ),
+        ("review-board", Box::new(show_reviews)),
+        ("card-chips", Box::new(show_chips)),
         ("their-ci-detail", Box::new(|v, cx| v.open_detail("theirs", cx))),
         (
             "failures",
@@ -718,6 +720,69 @@ fn states() -> Vec<(&'static str, Step)> {
             }),
         ),
     ]
+}
+
+/// The review board with a card in each state it tends to hold.
+fn show_reviews(v: &mut BoardView, cx: &mut Context<BoardView>) {
+    let sample = v.task("s4").expect("the sample has somebody else's PR").clone();
+    let card = |id: &str, column: &str, change: &dyn Fn(&mut Task)| {
+        let mut t = sample.clone();
+        t.id = id.into();
+        t.reading = Some(crate::model::Reading { column: column.into(), ..Default::default() });
+        t.prs[0].review_decision = None;
+        change(&mut t);
+        t
+    };
+    let agent = |status: &str| {
+        let action = Some("review".to_string());
+        Herdr { kind: Some("codex".into()), action, status: Some(status.into()), ..Herdr::default() }
+    };
+    let verdict = |word: &str, stale| crate::model::Review { verdict: word.into(), stale, ..Default::default() };
+    let tasks = vec![
+        card("r1", "queued", &|t| t.auto_review = true),
+        card("r2", "agent", &|t| t.agents = vec![agent("working")]),
+        card("r3", "human", &|t| t.review = Some(verdict("changes-needed", false))),
+        card("r4", "human", &|t| {
+            t.review = Some(verdict("passed", true));
+            t.prs[0].review_decision = Some("CHANGES_REQUESTED".into());
+            t.prs[0].pushed_since_review = Some(true);
+        }),
+        card("r5", "human", &|t| {
+            t.prs[0].ci = Some("approval".into());
+            t.prs[0].read_only = true;
+        }),
+    ];
+    v.board.groups.entry("review".into()).or_default().extend(tasks);
+    v.board.fill_reading();
+    v.sync_lists();
+    v.toggle_reads(cx);
+}
+
+/// The chips that a stopped, failed or queued agent leaves on a card.
+fn show_chips(v: &mut BoardView, cx: &mut Context<BoardView>) {
+    v.toggle_reads(cx);
+    v.menu = None;
+    let sample = v.task("s7").expect("the sample has a task of yours").clone();
+    let card = |id: &str, status: &str, reason: &str, agent: &str| {
+        let mut t = sample.clone();
+        t.id = id.into();
+        t.status = Some(status.into());
+        t.reasons = Some(reason).filter(|why| !why.is_empty()).map(str::to_string).into_iter().collect();
+        t.agents[0].status = Some(agent.into());
+        t
+    };
+    let mut queued = card("c5", "triaged", "", "gone");
+    queued.agents.clear();
+    queued.request = Some(crate::model::Request { action: "review".into(), ..Default::default() });
+    let tasks = vec![
+        card("c1", "needs-input", "agent is waiting on you", "blocked"),
+        card("c2", "needs-input", "agent is waiting on you", "idle"),
+        card("c3", "failed", "agent failed (no space left on device)", "gone"),
+        card("c4", "failed", "agent failed", "gone"),
+        queued,
+    ];
+    v.board.groups.insert("mine".into(), tasks);
+    v.sync_lists();
 }
 
 /// Give a task an agent, a review loop, failing checks and a comment that waits.

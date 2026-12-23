@@ -187,7 +187,6 @@ pub fn steps() -> Vec<(&'static str, Step)> {
             Box::new(|v, cx| {
                 follow(v, "mine", |task| {
                     working(task);
-                    task.reasons = vec!["agent is waiting on you".into()];
                 });
                 let body = cli::store_dir().join("pr.md");
                 std::fs::write(&body, BODY).expect("the store is writable");

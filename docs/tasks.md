@@ -147,7 +147,7 @@ A `not-reproducible` task stays in **your move** while it holds an open GitHub i
 
 ## Jobs queued while agents are off
 
-When agents are turned off, or no multiplexer is reachable, the board cannot start work itself. A card's job button then records a request on the task, and the card shows a `queued: work` chip. The button reads **cancel**, and a press takes the request back.
+When agents are turned off, or no multiplexer is reachable, the board cannot start work itself. A card's job button then records a request on the task, and the card shows a `work queued` chip. The button reads **cancel**, and a press takes the request back.
 
 A process you run takes requests off the queue with `skbd take`. The commands are below.
 

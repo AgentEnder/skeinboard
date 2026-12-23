@@ -10,7 +10,7 @@ use crate::card::MONO;
 use crate::model::{Ref, Task};
 use crate::overlay::tip;
 use crate::theme::{BLACK, CLEAR, mix};
-use crate::{BoardView, kit};
+use crate::{BoardView, derive, kit};
 
 /// A list that opens under the header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,7 +64,7 @@ pub fn levels<'a>(tasks: impl Iterator<Item = &'a Task>, task: &str, key: &str) 
 
 /// A pull request as `nx#123`.
 fn short(pr: &Ref) -> String {
-    pr.label.rsplit('/').next().unwrap_or(&pr.label).to_string()
+    derive::short_label(pr).to_string()
 }
 
 impl BoardView {
@@ -165,11 +165,11 @@ impl ReviewPane {
         let p = self.palette;
         let rows = levels.iter().enumerate().rev().map(|(row, level)| {
             let (here, name) = (row == at, format!("stack-{}", level.pr.r#ref));
-            let (state, color) = match (level.pr.state.as_deref(), level.pr.review_decision.as_deref()) {
-                (Some("draft"), _) => ("draft", p.ink_faint),
-                (_, Some("APPROVED")) => ("approved", p.good),
-                (_, Some("CHANGES_REQUESTED")) => ("changes", p.bad),
-                _ => ("open", p.ink_faint),
+            let state = match (level.pr.state.as_deref(), level.pr.review_decision.as_deref()) {
+                (Some("draft"), _) => Some(("draft", p.ink_faint)),
+                (_, Some("APPROVED")) => Some(("approved", p.good)),
+                (_, Some("CHANGES_REQUESTED")) => Some(("changes", p.bad)),
+                _ => None,
             };
             let (selector, level_there) = (name.clone(), level.clone());
             kit::button(SharedString::from(name))
@@ -194,7 +194,7 @@ impl ReviewPane {
                         .truncate()
                         .child(SharedString::from(level.pr.title.clone().unwrap_or_default())),
                 )
-                .child(div().flex_none().text_size(px(11.)).text_color(color).child(state))
+                .children(state.map(|(word, color)| div().flex_none().text_size(px(11.)).text_color(color).child(word)))
                 .on_click(cx.listener(move |pane, event: &gpui::ClickEvent, _, cx| {
                     pane.turn_to_level(&level_there, aside(event.modifiers()), cx);
                 }))

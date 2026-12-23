@@ -115,7 +115,7 @@ An agent that reviews the PR files each finding on its lines. A finding is not p
 
 Threads from other people on the PR show on their lines, and are read again on each [sweep](./scan.md). A reply you write joins your review. **resolve** on such a thread resolves it on GitHub at once. Resolved and outdated threads start folded. An agent can draft a reply, and only you can add it to the review.
 
-Each message in such a thread says where it is. The ones that are not on the PR also have a colored edge.
+The first message in such a thread is marked **GitHub**, and the replies after it are on GitHub too unless a mark says otherwise. A reply that only you and the agent can see also has a colored edge.
 
 | Mark              | Who can see it                                 |
 | ----------------- | ---------------------------------------------- |

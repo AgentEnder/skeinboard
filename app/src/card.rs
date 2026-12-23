@@ -125,6 +125,8 @@ pub fn card(
     let (clock, stale) = derive::clock_of(t, lane, now);
     let stacked = t.stack.as_ref().is_some_and(|s| !s.on.is_empty());
     let refs = t.issues.iter().chain(&t.prs);
+    // Under its own card's title, a ref with the same one says nothing new.
+    let titled = |r: &Ref| lane != "todo" && r.title.as_ref() != Some(&t.title);
     let skinned = skin.is_some();
 
     div()
@@ -198,7 +200,7 @@ pub fn card(
         .children(tags(t, p))
         .children(reasons(t, p))
         .children(stack_row(t, p, jump))
-        .child(div().flex().flex_col().gap(px(3.)).mt(px(7.)).children(refs.map(|r| ref_row(r, lane, p))))
+        .child(div().flex().flex_col().gap(px(3.)).mt(px(7.)).children(refs.map(|r| ref_row(r, titled(r), p))))
         .children(foot(t, lane, p, wait, buttons))
         .into_any_element()
 }
@@ -277,11 +279,12 @@ fn tags(t: &Task, p: &Palette) -> Option<impl IntoElement> {
 }
 
 fn reasons(t: &Task, p: &Palette) -> Option<impl IntoElement> {
-    if t.reasons.is_empty() {
+    let lines = derive::card_reasons(t);
+    if lines.is_empty() {
         return None;
     }
     // One line each, cut with an ellipsis. The details view has the whole text.
-    Some(div().flex().flex_col().gap(px(4.)).mt(px(7.)).children(t.reasons.iter().map(|reason| {
+    Some(div().flex().flex_col().gap(px(4.)).mt(px(7.)).children(lines.into_iter().map(|reason| {
         // The row is what lets a chip shrink to the card instead of running past it.
         div().flex().child(
             div()
@@ -367,7 +370,7 @@ fn tone(t: Tone, p: &Palette) -> Rgba {
     }
 }
 
-fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
+fn ref_row(r: &Ref, titled: bool, p: &Palette) -> impl IntoElement {
     let is_pr = r.kind == "pr";
     let kind = derive::ref_icon(r);
     let kind_color = match (r.provider.as_str(), is_pr) {
@@ -380,17 +383,21 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
     } else {
         r.state.clone().filter(|state| !state.is_empty() && state != "open").map(|state| (None, state, Tone::Dim))
     };
-    let title = match (lane, r.unresolved) {
-        ("todo", _) => String::new(),
-        (_, true) => "not in the last scan".into(),
-        _ => r.title.clone().unwrap_or_default(),
+    let title = match (titled, r.unresolved) {
+        (false, _) => String::new(),
+        (true, true) => "not in the last scan".into(),
+        (true, false) => r.title.clone().unwrap_or_default(),
+    };
+    let about = match r.title.as_deref().filter(|title| !title.is_empty()) {
+        Some(title) => format!("{} {title}", r.label),
+        None => r.label.clone(),
     };
     let ci = if is_pr { derive::ci_badge(r) } else { None };
 
     let url = r.url.clone();
     div()
         .id(SharedString::from(format!("ref-{}", r.label)))
-        .when_some(r.title.clone().filter(|t| !t.is_empty()), |row, title| row.tooltip(tip(title)))
+        .tooltip(tip(about))
         .when_some(url, |row, url| {
             row.cursor_pointer().on_click(move |_, _, cx| {
                 cx.stop_propagation();
@@ -416,7 +423,14 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
                 .text_color(kind_color)
                 .child(sign(kind, 12.)),
         )
-        .child(div().flex_none().font_family(MONO).text_size(px(10.)).text_color(p.ink).child(text(&r.label)))
+        .child(
+            div()
+                .flex_none()
+                .font_family(MONO)
+                .text_size(px(10.))
+                .text_color(p.ink)
+                .child(text(derive::short_label(r))),
+        )
         .children(r.author.as_ref().filter(|_| r.theirs).map(|author| {
             div()
                 .min_w(px(0.))
@@ -429,14 +443,19 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
                 .child(text(format!("@{author}")))
         }))
         .child(
+            // With less room than its least width the title wraps under the spacer, where it is cut off.
             div()
+                .flex()
+                .flex_wrap()
+                .content_start()
                 .flex_1()
                 .min_w(px(0.))
-                .text_size(px(11.))
+                .h(px(16.))
                 .overflow_hidden()
-                .line_clamp(1)
-                .text_ellipsis()
-                .child(text(title)),
+                .text_size(px(11.))
+                .line_height(px(16.))
+                .child(div().w(px(1.)).h(px(16.)))
+                .child(div().flex_1().min_w(px(48.)).h(px(16.)).truncate().child(text(title))),
         )
         .children(derive::read_only_badge(r).map(|word| {
             div()
@@ -444,7 +463,7 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
                 .tooltip(tip("the author did not allow maintainer edits"))
                 .flex_none()
                 .px(px(5.))
-                .py(px(2.))
+                .py(px(1.))
                 .rounded(px(p.corner(4.)))
                 .border_1()
                 .border_color(p.ink_faint)
@@ -468,7 +487,10 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
                     .into_any_element();
             }
             div()
+                .id(SharedString::from(format!("ci-{}", r.label)))
+                .when(word == "CI held", |ci| ci.tooltip(tip("its workflow runs wait for approval")))
                 .flex_none()
+                .ml_auto()
                 .px(px(5.))
                 .py(px(2.))
                 .rounded(px(p.corner(4.)))
@@ -481,7 +503,15 @@ fn ref_row(r: &Ref, lane: &str, p: &Palette) -> impl IntoElement {
                 .into_any_element()
         }))
         .children(state.map(|(icon, state, state_tone)| {
-            let st = div().flex_none().font_family(MONO).text_size(px(10.)).text_color(tone(state_tone, p));
+            let st = div()
+                .id(SharedString::from(format!("state-{}", r.label)))
+                .when_some(derive::pr_state_about(&state, r).filter(|_| is_pr), |st, about| st.tooltip(tip(about)))
+                .flex_none()
+                // On a line of its own it keeps to the right edge.
+                .ml_auto()
+                .font_family(MONO)
+                .text_size(px(10.))
+                .text_color(tone(state_tone, p));
             if state_tone == Tone::Draft {
                 st.px(px(5.))
                     .py(px(2.))
@@ -536,13 +566,18 @@ fn foot(
         Some("failed") if t.herdr().is_some_and(|m| m.action.as_deref() == Some("review")) => {
             Some((IconName::CircleX, "review could not finish"))
         }
+        Some("failed") if derive::failure_said(t) => None,
         Some("failed") => Some((IconName::CircleX, "agent failed")),
         Some("needs-input") if t.agents.iter().any(|a| a.status.as_deref() == Some("blocked")) => {
             Some((IconName::CircleQuestionMark, "agent is asking"))
         }
-        Some("needs-input") => Some((IconName::CircleAlert, "your move")),
+        Some("needs-input") => Some((IconName::CircleAlert, "waiting on you")),
         _ => None,
     };
+    // An agent that is asking is blocked, and the chip that says so stands in for its own.
+    let agents = || t.herdr().into_iter().chain(t.extras());
+    let pips =
+        || agents().filter(|h| t.status.as_deref() != Some("needs-input") || h.status.as_deref() != Some("blocked"));
     let confidence = t.confidence.as_ref().filter(|_| lane == "todo");
     let any = asking.is_some()
         || confidence.is_some()
@@ -551,7 +586,7 @@ fn foot(
         || t.auto_review
         || t.request.is_some()
         || wait.is_some()
-        || t.herdr().is_some()
+        || pips().next().is_some()
         || t.session_url.is_some()
         || !buttons.is_empty();
     if !any {
@@ -570,7 +605,15 @@ fn foot(
                     .clone()
                     .or_else(|| t.reasons.first().cloned())
                     .unwrap_or_else(|| "the agent stopped without saying why".into());
-                chip(p).id("asking").debug_selector(|| "asking".to_string()).tooltip(tip(why)).child(marked(icon, word))
+                let color = if t.status.as_deref() == Some("failed") { p.bad } else { p.mine };
+                chip(p)
+                    .id("asking")
+                    .debug_selector(|| "asking".to_string())
+                    .tooltip(tip(why))
+                    .text_color(color)
+                    .border_color(mix(color, CLEAR, 0.45))
+                    .bg(mix(color, CLEAR, 0.14))
+                    .child(marked(icon, word))
             }))
             .children(confidence.map(|c| chip(p).child(text(c))))
             // A loop still running will replace this verdict, so its own chip stands in.
@@ -623,7 +666,7 @@ fn foot(
                     .text_color(p.active)
                     .border_color(mix(p.active, CLEAR, 0.45))
                     .bg(mix(p.active, CLEAR, 0.14))
-                    .child(marked(IconName::Clock, format!("queued: {}", r.action)))
+                    .child(marked(IconName::Clock, format!("{} queued", r.action)))
             }))
             .children(wait.map(|(word, why)| {
                 chip(p)
@@ -635,8 +678,7 @@ fn foot(
                     .bg(mix(p.active, CLEAR, 0.14))
                     .child(marked(IconName::Hourglass, word))
             }))
-            .children(t.herdr().map(|h| agent_pip(h, p)))
-            .children(t.extras().map(|h| agent_pip(h, p)))
+            .children(pips().map(|h| agent_pip(h, p)))
             .children(t.session_url.clone().map(|url| {
                 chip(p).id("session").cursor_pointer().child(marked(IconName::ExternalLink, "session")).on_click(
                     move |_, _, cx| {
