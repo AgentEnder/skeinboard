@@ -25,7 +25,7 @@ fn shared(tasks: &[&Task], can_spawn: bool) -> Vec<Item> {
                 | Action::Mark(_)
         )
     };
-    let mut each = tasks.iter().map(|t| menu::items(t, can_spawn).concat());
+    let mut each = tasks.iter().map(|t| menu::items(t, can_spawn));
     let mut out: Vec<Item> = each.next().unwrap_or_default().into_iter().filter(several).collect();
     for items in each {
         out.retain_mut(|item| {

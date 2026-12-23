@@ -19,17 +19,17 @@ Select a card and press `w`, or press the card's job button. The button names th
 
 **start work** also starts work on a Linear ticket, if you [use Linear](./linear.md). The first time you press it, a dialog asks which repos the work needs and takes instructions for the agent. [Worktrees](./worktrees.md#pick-the-repos-when-work-starts) covers the dialog.
 
-The job button is on cards in **to start** and **your move**. It pulses while the terminal opens, and then the card moves to **in motion**.
+The job button is on cards in **to start** and **your move**. **fix CI** is also in the card menu and the details of a card in any column but **in motion** and **done**, such as somebody else's PR you review, if its branch takes your pushes. It pulses while the terminal opens, and then the card moves to **in motion**.
 
 Other jobs have their own buttons and menu items. Right-click a card for the menu.
 
-| Job                     | On the card                                               | In the card menu                   |
-| ----------------------- | --------------------------------------------------------- | ---------------------------------- |
-| rebase the open PRs     | **rebase** when a PR is behind or conflicts, or press `b` | **rebase**                         |
-| review a PR             | **review PR** on somebody else's PR                       | **review PR** on any open PR       |
-| answer waiting comments | **address feedback**                                      | **address feedback**               |
-| start a review loop     |                                                           | **review and fix until it passes** |
-| something you type      |                                                           | **launch agent…**                  |
+| Job                     | On the card                                               | In the card menu                           |
+| ----------------------- | --------------------------------------------------------- | ------------------------------------------ |
+| rebase the open PRs     | **rebase** when a PR is behind or conflicts, or press `b` | **rebase**                                 |
+| review a PR             | **review PR** on somebody else's PR                       | **review PR** on any open PR               |
+| answer waiting comments | **address feedback**                                      | **address feedback**                       |
+| start a review loop     |                                                           | **review and fix until it passes**         |
+| something you type      |                                                           | **launch agent…**, or **agent > message…** |
 
 Work on an issue also starts a review loop on the PR it opens. [Reviews](./reviews.md) covers reviews and the loop.
 
@@ -228,7 +228,7 @@ To resume an agent and give it work in one step, send it a job or a message.
 
 ## Let an agent go
 
-Pick **detach agent** in the card menu. The task lets go of its lead agent, and the agent's terminal stays open. You can still resume the session later.
+Pick **agent > detach** in the card menu. The task lets go of its lead agent, and the agent's terminal stays open. You can still resume the session later.
 
 ## Idle agents are closed
 

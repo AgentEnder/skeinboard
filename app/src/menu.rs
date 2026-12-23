@@ -112,6 +112,59 @@ pub struct Item {
     pub action: Action,
 }
 
+/// A row of the card menu.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Entry {
+    Item(Item),
+    Sub(Sub, Vec<Item>),
+}
+
+/// The menus that open from a row of the card menu, in the order they stand.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Sub {
+    Open,
+    Agent,
+    Review,
+    Copy,
+    Mark,
+}
+
+impl Sub {
+    const ALL: [Self; 5] = [Self::Open, Self::Agent, Self::Review, Self::Copy, Self::Mark];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Agent => "agent",
+            Self::Review => "review",
+            Self::Copy => "copy",
+            Self::Mark => "mark as",
+        }
+    }
+
+    pub fn icon(self) -> IconName {
+        match self {
+            Self::Open => IconName::ExternalLink,
+            Self::Agent => IconName::Bot,
+            Self::Review => IconName::FileDiff,
+            Self::Copy => IconName::Copy,
+            Self::Mark => IconName::CircleCheck,
+        }
+    }
+
+    /// An item's label under this menu, without the words the menu's own name says.
+    pub fn within(self, label: &str) -> String {
+        let said = match self {
+            Self::Open => "open ",
+            Self::Agent => " agent",
+            Self::Review => return label.to_string(),
+            Self::Copy => "copy ",
+            Self::Mark => "mark ",
+        };
+        label.replacen(said, "", 1)
+    }
+}
+
 fn short(r: &Ref) -> String {
     if r.provider == "github" { format!("#{}", r.number()) } else { r.label.clone() }
 }
@@ -151,6 +204,18 @@ pub fn same_job(t: &Task, one: &str, other: &str) -> bool {
     one == other || (t.job == "review" && matches!((one, other), ("work", "address") | ("address", "work")))
 }
 
+/// Whether the details and the menu offer the task's job. Failing checks on a
+/// branch that takes a push are offered in every column but the ones where an
+/// agent is at work or the task is over, so somebody else's PR gets "fix CI" too.
+fn has_job(t: &Task) -> bool {
+    let here = match t.lane.as_str() {
+        "todo" | "mine" | "community" => true,
+        "active" | "done" => false,
+        _ => t.job == "ci",
+    };
+    here && offers_job(t)
+}
+
 /// Whether the task's job is offered as a button and in the menu. A PR with
 /// nothing named to do is only "look at PR", which an agent already on the
 /// task makes pointless: focus it or tell it something.
@@ -164,120 +229,168 @@ pub fn resumable(t: &Task) -> bool {
     !live && (t.herdr().is_some() || t.resumable())
 }
 
-/// The menu's groups. A separator goes between each.
-pub fn items(t: &Task, can_spawn: bool) -> Vec<Vec<Item>> {
+/// The card menu's rows in groups, with a separator between each. What moves
+/// the task on is a row of the menu, and the rest is one menu further in.
+pub fn grouped(t: &Task, can_spawn: bool) -> Vec<Vec<Entry>> {
+    let (mut about, mut moves, mut task) = (Vec::new(), Vec::new(), Vec::new());
+    let mut subs = Sub::ALL.map(|sub| (sub, Vec::new()));
+    for item in items(t, can_spawn) {
+        let sub = match &item.action {
+            Action::Open(_) if about.is_empty() => {
+                about.push(Entry::Item(item));
+                continue;
+            }
+            Action::Details => {
+                about.push(Entry::Item(item));
+                continue;
+            }
+            Action::AskReady(_)
+            | Action::AskApprove(_)
+            | Action::Merge(_)
+            | Action::AskClose(_)
+            | Action::Focus
+            | Action::Resume
+            | Action::Work
+            | Action::Address
+            | Action::Rebase => {
+                moves.push(Entry::Item(item));
+                continue;
+            }
+            Action::Refetch | Action::Hold(_) | Action::Rename => {
+                task.push(Entry::Item(item));
+                continue;
+            }
+            Action::Open(_) => Sub::Open,
+            Action::Launch | Action::Fresh | Action::Add | Action::Detach => Sub::Agent,
+            Action::OpenReview
+            | Action::Review
+            | Action::StartLoop
+            | Action::StopLoop
+            | Action::AutoReview(_)
+            | Action::DismissFeedback => Sub::Review,
+            Action::CopyId | Action::CopyLink(_) => Sub::Copy,
+            Action::Mark(_) => Sub::Mark,
+        };
+        subs.iter_mut().filter(|(of, _)| *of == sub).for_each(|(_, held)| held.push(item.clone()));
+    }
+    let mut further = Vec::new();
+    for (sub, mut held) in subs {
+        // A menu of one item is that item.
+        let entry = match held.len() {
+            0 => continue,
+            1 => Entry::Item(held.remove(0)),
+            _ => Entry::Sub(sub, held),
+        };
+        // The other links stand under the first.
+        if sub == Sub::Open { about.insert(1, entry) } else { further.push(entry) }
+    }
+    let mut groups = vec![about, moves, further, task];
+    groups.retain(|group| !group.is_empty());
+    groups
+}
+
+/// Everything that can be done to the task.
+pub fn items(t: &Task, can_spawn: bool) -> Vec<Item> {
     let item = |label: String, hint: Option<&'static str>, action: Action| Item { label, hint, action };
     let live = t.herdr().is_some_and(|h| h.status.is_some());
-    let mut groups = Vec::new();
-
-    let mut links = Vec::new();
+    let mut out = Vec::new();
     for r in t.prs.iter().filter(|r| r.url.is_some()).take(3) {
-        let hint = links.is_empty().then_some("enter");
-        links.push(item(format!("open PR {}", short(r)), hint, Action::Open(r.url.clone().unwrap_or_default())));
+        let hint = out.is_empty().then_some("enter");
+        out.push(item(format!("open PR {}", short(r)), hint, Action::Open(r.url.clone().unwrap_or_default())));
     }
     for r in t.issues.iter().filter(|r| r.url.is_some()).take(3) {
         let kind = if r.provider == "github" { "issue" } else { "ticket" };
-        links.push(item(format!("open {kind} {}", short(r)), None, Action::Open(r.url.clone().unwrap_or_default())));
+        out.push(item(format!("open {kind} {}", short(r)), None, Action::Open(r.url.clone().unwrap_or_default())));
     }
     for r in t.prs.iter().filter(|r| r.state.as_deref() == Some("draft") && !r.theirs) {
-        links.push(item(format!("mark {} ready for review", short(r)), None, Action::AskReady(r.label.clone())));
+        out.push(item(format!("mark {} ready for review", short(r)), None, Action::AskReady(r.label.clone())));
     }
     for r in t.issues.iter().filter(|r| r.closable) {
-        links.push(item(format!("close {}\u{2026}", short(r)), None, Action::AskClose(r.label.clone())));
+        out.push(item(format!("close {}\u{2026}", short(r)), None, Action::AskClose(r.label.clone())));
     }
     for r in t.prs.iter().filter(|r| r.merge_ready) {
-        links.push(item(format!("merge {}", short(r)), None, Action::Merge(r.label.clone())));
+        out.push(item(format!("merge {}", short(r)), None, Action::Merge(r.label.clone())));
     }
     for r in t.prs.iter().filter(|r| awaits_approval(r)) {
-        links.push(item(format!("approve CI on {}", short(r)), None, Action::AskApprove(r.label.clone())));
+        out.push(item(format!("approve CI on {}", short(r)), None, Action::AskApprove(r.label.clone())));
     }
-    groups.push(links);
 
-    let mut work = Vec::new();
     if live {
-        work.push(item("focus agent".into(), Some("f"), Action::Focus));
+        out.push(item("focus agent".into(), Some("f"), Action::Focus));
     }
     if resumable(t) && can_spawn {
-        work.push(item("resume agent".into(), None, Action::Resume));
+        out.push(item("resume agent".into(), None, Action::Resume));
     }
-    let job = matches!(t.lane.as_str(), "todo" | "mine" | "community") && offers_job(t);
+    let job = has_job(t);
     if job {
-        work.push(item(job_label(&t.job).into(), Some("w"), Action::Work));
+        out.push(item(job_label(&t.job).into(), Some("w"), Action::Work));
     }
     if can_spawn {
         // A gone agent comes back to be told.
         let label = if live || resumable(t) { "message agent\u{2026}" } else { "launch agent\u{2026}" };
-        work.push(item(label.into(), None, Action::Launch));
+        out.push(item(label.into(), None, Action::Launch));
     }
     if t.herdr().is_some() {
         if can_spawn {
-            work.push(item("replace agent\u{2026}".into(), None, Action::Fresh));
+            out.push(item("replace agent\u{2026}".into(), None, Action::Fresh));
             if live {
-                work.push(item("add agent\u{2026}".into(), None, Action::Add));
+                out.push(item("add agent\u{2026}".into(), None, Action::Add));
             }
         }
-        work.push(item("detach agent".into(), None, Action::Detach));
+        out.push(item("detach agent".into(), None, Action::Detach));
     }
-    groups.push(work);
 
-    let mut work = Vec::new();
     if t.prs.iter().any(|r| r.is_open() && !r.read_only) {
-        work.push(item("rebase".into(), Some("b"), Action::Rebase));
+        out.push(item("rebase".into(), Some("b"), Action::Rebase));
     }
     if readable(t) {
-        work.push(item("open review".into(), None, Action::OpenReview));
+        out.push(item("open review".into(), None, Action::OpenReview));
     }
     if let Some(label) = review_label(t) {
-        work.push(item(label.into(), None, Action::Review));
+        out.push(item(label.into(), None, Action::Review));
     }
     if let Some(active) = &t.review_loop {
         if active.lost {
-            work.push(item("review again".into(), None, Action::StartLoop));
+            out.push(item("review again".into(), None, Action::StartLoop));
         }
-        work.push(item("stop review loop".into(), None, Action::StopLoop));
+        out.push(item("stop review loop".into(), None, Action::StopLoop));
     } else if matches!(t.status.as_deref(), Some("pr-open" | "triaged"))
         && t.prs.iter().any(|r| r.is_open() && (!r.theirs || !r.read_only))
     {
-        work.push(item("review and fix until it passes".into(), None, Action::StartLoop));
+        out.push(item("review and fix until it passes".into(), None, Action::StartLoop));
     }
     if t.auto_review {
-        work.push(item("turn off auto review".into(), None, Action::AutoReview(false)));
+        out.push(item("turn off auto review".into(), None, Action::AutoReview(false)));
     } else if t.prs.iter().any(Ref::is_open) {
-        work.push(item("turn on auto review".into(), None, Action::AutoReview(true)));
+        out.push(item("turn on auto review".into(), None, Action::AutoReview(true)));
     }
     if !t.feedback.is_empty() {
         // With changes requested, the job above is this one.
         if !(job && t.job == "review") {
-            work.push(item("address feedback".into(), None, Action::Address));
+            out.push(item("address feedback".into(), None, Action::Address));
         }
-        work.push(item("dismiss feedback".into(), None, Action::DismissFeedback));
+        out.push(item("dismiss feedback".into(), None, Action::DismissFeedback));
     }
-    groups.push(work);
 
-    let mut task = vec![item("details".into(), None, Action::Details), item("refetch".into(), None, Action::Refetch)];
+    out.push(item("details".into(), None, Action::Details));
+    out.push(item("refetch".into(), None, Action::Refetch));
     if t.held {
-        task.push(item("take back".into(), None, Action::Hold(false)));
+        out.push(item("take back".into(), None, Action::Hold(false)));
     } else if matches!(t.lane.as_str(), "mine" | "review" | "todo" | "reading") {
-        task.push(item("hand to the community".into(), None, Action::Hold(true)));
+        out.push(item("hand to the community".into(), None, Action::Hold(true)));
     }
-    task.push(item("rename\u{2026}".into(), None, Action::Rename));
-    groups.push(task);
-
-    let mut copy = vec![item("copy task id".into(), Some("c"), Action::CopyId)];
+    out.push(item("rename\u{2026}".into(), None, Action::Rename));
+    out.push(item("copy task id".into(), Some("c"), Action::CopyId));
     if let Some(url) = t.prs.iter().chain(&t.issues).find_map(|r| r.url.clone()) {
-        copy.push(item("copy link".into(), None, Action::CopyLink(url)));
+        out.push(item("copy link".into(), None, Action::CopyLink(url)));
     }
-    groups.push(copy);
-
-    groups.push(
+    out.extend(
         ["done", "dismissed", "triaged"]
             .into_iter()
             .filter(|status| t.status.as_deref() != Some(status))
-            .map(|status| item(format!("mark {status}"), None, Action::Mark(status)))
-            .collect(),
+            .map(|status| item(format!("mark {status}"), None, Action::Mark(status))),
     );
-    groups.retain(|g| !g.is_empty());
-    groups
+    out
 }
 
 #[cfg(test)]
@@ -392,7 +505,7 @@ mod tests {
     }
 
     fn labels(t: &Task, can_spawn: bool) -> Vec<String> {
-        items(t, can_spawn).into_iter().flatten().map(|i| i.label).collect()
+        items(t, can_spawn).into_iter().map(|i| i.label).collect()
     }
 
     #[test]
@@ -409,7 +522,7 @@ mod tests {
         assert!(labels(&live, true).contains(&"focus agent".to_string()));
         let gone =
             Task { agents: vec![Herdr { action: Some("rebase".into()), ..Herdr::default() }], ..Task::default() };
-        let rows = items(&gone, true).into_iter().flatten().collect::<Vec<_>>();
+        let rows = items(&gone, true);
         assert!(rows.iter().any(|i| i.action == Action::Resume));
         assert!(labels(&gone, true).contains(&"message agent\u{2026}".to_string()));
         assert!(labels(&Task::default(), true).contains(&"launch agent\u{2026}".to_string()));
@@ -434,6 +547,57 @@ mod tests {
     }
 
     #[test]
+    fn failing_checks_are_offered_wherever_no_agent_is_at_work() {
+        let offers = |lane: &str, job: &str| {
+            let t = Task { lane: lane.into(), job: job.into(), prs: vec![pr("open", true)], ..Task::default() };
+            labels(&t, true).iter().any(|l| l == job_label(job))
+        };
+        assert!(offers("reading", "ci"), "somebody else's PR whose branch takes a push");
+        assert!(offers("review", "ci") && offers("mine", "ci"));
+        assert!(!offers("active", "ci") && !offers("done", "ci"));
+        assert!(!offers("reading", "pr"), "their PR is reviewed, not looked at");
+    }
+
+    #[test]
+    fn the_menu_groups_every_item_once() {
+        let two = vec![pr("open", false), Ref { label: "o/r#8".into(), ..pr("open", false) }];
+        let agents = vec![Herdr { status: Some("idle".into()), ..Herdr::default() }];
+        let feedback = vec![Feedback::default()];
+        let t = Task { lane: "mine".into(), job: "ci".into(), prs: two, agents, feedback, ..Task::default() };
+        let groups = grouped(&t, true);
+        let mut held: Vec<String> = Vec::new();
+        let mut subs = Vec::new();
+        for entry in groups.iter().flatten() {
+            match entry {
+                Entry::Item(item) => held.push(item.label.clone()),
+                Entry::Sub(sub, items) => {
+                    subs.push(sub.label());
+                    held.extend(items.iter().map(|item| item.label.clone()));
+                }
+            }
+        }
+        let mut all = labels(&t, true);
+        all.sort();
+        held.sort();
+        assert_eq!(held, all);
+        // The second link is alone, so it is a row and has no menu of its own.
+        assert_eq!(subs, ["agent", "review", "copy", "mark as"]);
+        let top = |label: &str| {
+            groups.iter().flatten().any(|entry| matches!(entry, Entry::Item(item) if item.label == label))
+        };
+        assert!(top("fix CI") && top("rebase") && top("focus agent") && top("open PR #8"));
+    }
+
+    #[test]
+    fn a_label_leaves_out_what_its_menu_says() {
+        assert_eq!(Sub::Agent.within("message agent\u{2026}"), "message\u{2026}");
+        assert_eq!(Sub::Mark.within("mark done"), "done");
+        assert_eq!(Sub::Copy.within("copy task id"), "task id");
+        assert_eq!(Sub::Open.within("open ticket ENG-1"), "ticket ENG-1");
+        assert_eq!(Sub::Review.within("open review"), "open review");
+    }
+
+    #[test]
     fn addressing_a_review_is_the_same_job_under_either_name() {
         let asked = Task { job: "review".into(), ..Task::default() };
         assert!(same_job(&asked, "address", "work") && same_job(&asked, "work", "address"));
@@ -445,7 +609,7 @@ mod tests {
     #[test]
     fn the_first_link_carries_the_enter_hint() {
         let t = Task { prs: vec![pr("open", false)], ..Task::default() };
-        let first = &items(&t, true)[0][0];
+        let first = &items(&t, true)[0];
         assert_eq!((first.label.as_str(), first.hint), ("open PR #7", Some("enter")));
     }
 }

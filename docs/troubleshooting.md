@@ -96,7 +96,7 @@ Right-click the card and pick **review again** to start the loop over. To leave 
 skbd set <id> pr-open
 ```
 
-To put the PR through the loop again, pick **review and fix until it passes** in the card menu. The loop is described in [Reviews and the review loop](./reviews.md#the-review-loop).
+To put the PR through the loop again, pick **review > review and fix until it passes** in the card menu. The loop is described in [Reviews and the review loop](./reviews.md#the-review-loop).
 
 ## The second reviewer never runs
 

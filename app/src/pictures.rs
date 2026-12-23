@@ -491,6 +491,18 @@ pub fn draw(args: &[String]) {
             }),
         );
         shot(&mut cx, name);
+        // Pointing at a row that opens a menu shows it.
+        if name == "busy-menu" {
+            let row = cx
+                .update_window(window.into(), |_, window, _| {
+                    let all = gpui::base::test_support::snapshots(window);
+                    all.iter().find(|one| one.label() == Some("review")).map(|one| one.bounds().center())
+                })
+                .expect("the window is open")
+                .expect("the menu has a review row");
+            cx.simulate_mouse_move(window.into(), row, None, bare);
+            shot(&mut cx, "busy-menu-open");
+        }
     }
 
     // The menus as Linux and Windows have them, along the top of the window.
@@ -590,6 +602,18 @@ fn dialogs() -> Vec<(&'static str, Step)> {
 /// What shows only when something goes wrong or waits on a second press.
 fn states() -> Vec<(&'static str, Step)> {
     vec![
+        (
+            "their-ci-menu",
+            Box::new(|v, _| {
+                let mut theirs = v.task("s8").expect("the sample has a red PR").clone();
+                theirs.lane = "reading".into();
+                theirs.prs.iter_mut().for_each(|pr| pr.theirs = true);
+                theirs.id = "theirs".into();
+                v.board.groups.entry("reading".into()).or_default().push(theirs);
+                v.menu = Some(("theirs".into(), point(px(420.), px(90.))));
+            }),
+        ),
+        ("their-ci-detail", Box::new(|v, cx| v.open_detail("theirs", cx))),
         (
             "failures",
             Box::new(|v, _| {

@@ -108,7 +108,7 @@ pub fn link_entries(link: &Linked, can_spawn: bool) -> Vec<Entry> {
         });
     }
     if let Some(t) = link.holders.first() {
-        let offered = menu::items(t, can_spawn).concat().into_iter();
+        let offered = menu::items(t, can_spawn).into_iter();
         out.extend(offered.filter(|item| item.action != menu::Action::Details).map(|item| Entry {
             label: item.label,
             on: t.id.clone(),
@@ -159,7 +159,7 @@ pub fn entries(
         out.extend(found);
     };
     if let Some(t) = task {
-        let offered = menu::items(t, can_spawn).concat().into_iter().filter(|item| matches(&item.label, typed));
+        let offered = menu::items(t, can_spawn).into_iter().filter(|item| matches(&item.label, typed));
         add(offered
             .map(|item| Entry { label: item.label, on: t.id.clone(), run: Do::Task(t.id.clone(), item.action) })
             .collect());

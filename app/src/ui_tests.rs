@@ -392,6 +392,17 @@ fn a_failure_for_want_of_a_checkout_offers_to_choose_one(cx: &mut TestAppContext
     view.read_with(cx, |v, _| assert!(v.choosing.is_none() && v.failed.contains_key("t-o-r-2")));
 }
 
+/// Press down in a card's open menu until the row that opens `sub` is lit, which shows it.
+fn to_submenu(view: &Entity<BoardView>, cx: &mut VisualTestContext, id: &str, sub: crate::menu::Sub) {
+    let rows = view.read_with(cx, |v, _| crate::menu::grouped(v.task(id).unwrap(), v.can_spawn).concat());
+    let is = |entry: &crate::menu::Entry| matches!(entry, crate::menu::Entry::Sub(at, _) if *at == sub);
+    // Nothing is lit until the first arrow, which lights the first row.
+    for _ in 0..=rows.iter().position(is).expect("the menu has that row") {
+        cx.simulate_keystrokes("down");
+    }
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 fn clicks_select_open_the_menu_and_run_its_actions(cx: &mut TestAppContext) {
     let store = Fixture::new("clicks");
@@ -444,18 +455,9 @@ fn clicks_select_open_the_menu_and_run_its_actions(cx: &mut TestAppContext) {
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
     view.read_with(cx, |v, _| assert_eq!(v.menu.as_ref().map(|(id, _)| id.as_str()), Some("t-o-r-3")));
-    let rows = view.read_with(cx, |v, _| {
-        crate::menu::items(v.task("t-o-r-3").unwrap(), v.can_spawn)
-            .into_iter()
-            .flatten()
-            .map(|i| i.label)
-            .collect::<Vec<_>>()
-    });
-    let down = rows.iter().position(|label| label == "mark done").expect("the menu offers mark done");
-    // Nothing is lit until the first arrow, which lights the first row.
-    for _ in 0..=down {
-        cx.simulate_keystrokes("down");
-    }
+    to_submenu(&view, cx, "t-o-r-3", crate::menu::Sub::Mark);
+    // The right arrow goes into the menu beside it and lights its first item, "done".
+    cx.simulate_keystrokes("right");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     view.read_with(cx, |v, _| assert!(v.menu.is_none()));
@@ -473,6 +475,7 @@ fn clicks_select_open_the_menu_and_run_its_actions(cx: &mut TestAppContext) {
     let at = title_of(cx, "card-t-o-r-1");
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
+    to_submenu(&view, cx, "t-o-r-1", crate::menu::Sub::Copy);
     click(cx, "menu-copy task id");
     view.read_with(cx, |v, _| assert!(v.menu.is_none()));
     assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("t-o-r-1"));
@@ -1346,7 +1349,6 @@ fn an_agent_is_launched_from_a_card_with_typed_instructions(cx: &mut TestAppCont
     let offered = |view: &Entity<BoardView>, cx: &mut VisualTestContext| {
         view.read_with(cx, |v, _| {
             crate::menu::items(v.task("t-o-r-3").unwrap(), v.can_spawn)
-                .concat()
                 .iter()
                 .any(|item| item.action == crate::menu::Action::Launch)
         })

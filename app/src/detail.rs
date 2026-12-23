@@ -472,7 +472,7 @@ impl BoardView {
         let on_tab = self.detail_tab.as_ref().and_then(|key| tabs.iter().find(|tab| tab.key == *key));
         let on_term = on_tab.map(|tab| tab.key.clone());
         // What can be done is the card menu's answer, so the two never disagree.
-        let items: Vec<Item> = menu::items(t, self.can_spawn).concat();
+        let items: Vec<Item> = menu::items(t, self.can_spawn);
         let find = |want: fn(&Action) -> bool| items.iter().find(|item| want(&item.action));
         let act = |label: &'static str, item: Option<&Item>, cx: &mut Context<Self>| {
             item.map(|item| self.detail_act(label, item, id, cx))
