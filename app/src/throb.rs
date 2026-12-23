@@ -1,9 +1,13 @@
 //! A button that is busy or just done: its words give way to the kit's
 //! spinner or a tick, and it keeps the size the words gave it.
 
-use gpui::component::Sizable as _;
+use std::time::Duration;
+
 use gpui::component::spinner::Spinner;
-use gpui::{InteractiveElement, ParentElement, Rgba, Styled, div};
+use gpui::component::{Icon, Sizable as _};
+use gpui::{
+    Animation, AnimationExt as _, InteractiveElement, ParentElement, Rgba, Styled, Transformation, div, percentage,
+};
 
 use crate::theme::CLEAR;
 
@@ -39,10 +43,15 @@ pub fn spinner(color: Rgba) -> gpui::Div {
     div().flex().items_center().child(Spinner::new().color(color.into()).xsmall())
 }
 
+/// How long the arc takes to turn once. A CI run lasts minutes and a board shows several, so it is unhurried.
+const TURN: Duration = Duration::from_millis(1600);
+
 /// An arc that turns, for work going on elsewhere, such as a CI run. It stands in a row of icons.
 pub fn arc(color: Rgba, size: f32) -> gpui::Div {
-    let icon = gpui::component::Icon::new(gpui::assets::IconName::LoaderCircle);
-    let turning = Spinner::new().icon(icon).ease(|done| done).color(color.into()).with_size(gpui::px(size));
+    let icon = Icon::new(gpui::assets::IconName::LoaderCircle).text_color(color).with_size(gpui::px(size));
+    let turning = icon.with_animation("arc", Animation::new(TURN).repeat(), |icon, done| {
+        icon.transform(Transformation::rotate(percentage(done)))
+    });
     div().flex().flex_none().items_center().child(turning)
 }
 
