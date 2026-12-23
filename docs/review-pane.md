@@ -39,6 +39,7 @@ The stack holds the PRs that have a task on your board. To add one that is missi
 - **with comments** above the files leaves only the files with an open comment, and the count of files beside it brings the rest back. `j` and `k` keep to the files that are left.
 - `cmd`-click a name to look for it in the whole repository, at the version on screen. Likely definitions come first. A file outside the changes opens read-only.
 - The columns icon shows the two sides next to each other. The wrap icon folds long lines instead of running them off the side.
+- The commit you are reading is beside the file name. Press it to copy the whole SHA.
 - A renamed file has its old and new paths above it, with the part that differs marked. One that was only renamed shows its whole text.
 - `‹` and `›` beside the file's name go back and forward through where you have been.
 

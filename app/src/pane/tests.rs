@@ -384,6 +384,19 @@ fn a_name_is_looked_for_in_the_whole_repository(cx: &mut TestAppContext) {
     assert_eq!(here(&pane, cx), "src/a.rs");
 }
 
+#[gpui::test]
+fn the_commit_on_screen_is_beside_the_file_and_a_press_copies_it(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    let (path, sha) = (bounds(cx, "pane-path"), bounds(cx, "pane-sha"));
+    assert!(sha.left() > path.right() && sha.left() - path.right() < px(12.), "{path:?} {sha:?}");
+    let commit =
+        pane.read_with(cx, |pane, _| pane.reading.as_ref().unwrap().look.as_ref().unwrap().span.commit.clone());
+    click(cx, "pane-sha");
+    let copied = cx.update(|_, cx| cx.read_from_clipboard()).and_then(|item| item.text());
+    assert_eq!(copied, Some(commit));
+}
+
 /// What is found in the file on screen: how many places, which one is lit, and its line.
 fn found(pane: &Entity<ReviewPane>, cx: &mut VisualTestContext) -> (usize, Option<(usize, usize)>) {
     pane.read_with(cx, |pane, _| {

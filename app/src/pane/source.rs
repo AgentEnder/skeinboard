@@ -15,6 +15,7 @@ use gpui::{
     px,
 };
 use serde::{Deserialize, Serialize};
+use skbd_ops::changes::Version;
 use skbd_ops::comments::{self, Asked, Comment, Place, Side, Spot};
 
 use super::find::Search;
@@ -805,11 +806,19 @@ impl ReviewPane {
             .child(self.steps(cx))
             .child(
                 div()
-                    .debug_selector(|| "pane-path".to_string())
+                    .flex()
                     .flex_1()
                     .min_w(px(0.))
-                    .truncate()
-                    .child(SharedString::from(path.to_string())),
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .debug_selector(|| "pane-path".to_string())
+                            .min_w(px(0.))
+                            .truncate()
+                            .child(SharedString::from(path.to_string())),
+                    )
+                    .children(self.commit_mark()),
             )
             .children(changed.filter(|file| file.added + file.removed > 0).map(|file| {
                 div()
@@ -844,6 +853,28 @@ impl ReviewPane {
                     .on_click(cx.listener(|pane, _, _, cx| pane.turn_split(cx))),
             )
             .into_any_element()
+    }
+
+    /// The commit the source is read at. A press copies the whole of it.
+    fn commit_mark(&self) -> Option<AnyElement> {
+        let reading = self.reading.as_ref()?;
+        let whole = reading.look.as_ref()?.span.commit.clone();
+        let edits = match (reading.version, reading.standing.dirty) {
+            (Version::Pushed, _) | (_, 0) => String::new(),
+            (_, 1) => "\nand uncommitted edits in 1 file".to_string(),
+            (_, many) => format!("\nand uncommitted edits in {many} files"),
+        };
+        let short = whole.get(..8).unwrap_or(&whole);
+        Some(
+            self.word("sha", format!("({short})"))
+                .flex_none()
+                .font_family(MONO)
+                .text_size(px(11.))
+                .text_color(self.palette.ink_faint)
+                .tooltip(super::tip(format!("copy {whole}{edits}")))
+                .on_click(move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(whole.clone())))
+                .into_any_element(),
+        )
     }
 
     /// What can be done with the lines or the words that are picked.
