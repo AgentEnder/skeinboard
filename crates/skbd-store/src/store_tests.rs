@@ -831,6 +831,33 @@ fn a_manual_hold() {
 }
 
 #[test]
+fn a_hold_is_over_once_the_work_lands() {
+    let ticket = || json!({ "ref": "linear:NXC-9", "kind": "issue", "stateType": "started" });
+    let theirs = |state: &str| pr("github:o/r#1", json!({ "state": state, "theirs": true }));
+    let own = |state: &str| pr("github:o/r#2", json!({ "state": state }));
+    let held = |before: Value| {
+        let task = front(json!({ "status": "pr-open", "refs": before }));
+        Front { hold: Some(hold_for(&task, None)), ..task }
+    };
+    let then = |task: Front, after: Value| Front { refs: refs_of(after), ..task };
+
+    let merged = then(held(json!([theirs("open")])), json!([theirs("merged")]));
+    assert_eq!((lane(&merged), hold_of(&merged)), ("done", None), "somebody else's PR that merged leaves the board");
+    let closed = then(held(json!([theirs("open")])), json!([theirs("closed")]));
+    assert_eq!(lane(&closed), "done", "and so does one that was closed with nothing else open");
+    let one = then(held(json!([theirs("open"), own("open")])), json!([theirs("open"), own("merged")]));
+    assert_eq!(lane(&one), "community", "a PR that is still open is still waited on");
+    let left = then(held(json!([own("open"), ticket()])), json!([own("merged"), ticket()]));
+    assert_eq!(lane(&left), "mine", "a ticket that is left open is yours again");
+    assert_eq!(reasons(&left)[0], "the hold lapsed: the PR merged");
+
+    let after = held(json!([own("merged"), ticket()]));
+    assert_eq!(lane(&after), "community", "a hold placed after the merge waits for something else");
+    let back = Front { reopened: Some("2026-12-01T00:00:00Z".into()), ..held(json!([theirs("merged")])) };
+    assert_eq!(lane(&back), "community", "and so does one on a task that was put back");
+}
+
+#[test]
 fn reasons_of_names_the_pr_and_the_problem() {
     let stale = front(json!({ "refs": [
         pr("github:nrwl/nx#37730", json!({ "mergeStateStatus": "BEHIND", "ci": "failing" })),

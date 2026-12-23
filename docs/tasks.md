@@ -48,7 +48,7 @@ A sweep keeps the merged work together, two PRs included. To take a ref out agai
 
 A hold says that you looked and the task is waiting on somebody else. A held task sits in **with others**. Its details read `the community` beside **waiting on**.
 
-The hold records the last commit of each open PR and lapses when one of them gets a new commit, so the card comes back when the other person acts. A task whose agent stopped to ask, or failed, stays in **your move** even while held.
+The hold records the last commit of each open PR and lapses when one of them gets a new commit, so the card comes back when the other person acts. The hold is over once the PR merges or nothing on the task is left open, and a task with nothing left to do goes to the done drawer. A task whose agent stopped to ask, or failed, stays in **your move** even while held.
 
 ## Where records live
 

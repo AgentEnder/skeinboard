@@ -701,11 +701,19 @@ fn approved_theirs(r: &Ref, stack: &Stack) -> bool {
 /// A hold says "I looked, this is waiting on somebody else", a judgement the
 /// refs cannot make. It records each open PR's last commit when it is placed
 /// and lapses the moment one of them moves, so a held card comes back on its
-/// own when the other person acts.
+/// own when the other person acts. It is over once the PR it waited on has
+/// merged, or nothing is left open on a task that nobody put back.
 pub fn hold_of(front: &Front) -> Option<&Hold> {
     let hold = front.hold.as_ref()?;
     let moved = front.open_prs().any(|r| hold.commits.get(&r.r#ref).cloned().flatten() != r.last_commit_at);
-    (!moved).then_some(hold)
+    let over = hold_landed(front) || (settled(front) && front.reopened.is_none());
+    (!moved && !over).then_some(hold)
+}
+
+/// Whether a PR that was open when the hold was placed has merged, with no PR left open.
+fn hold_landed(front: &Front) -> bool {
+    let waited = |r: &Ref| front.hold.as_ref().is_some_and(|hold| hold.commits.contains_key(&r.r#ref));
+    front.open_prs().next().is_none() && front.prs().any(|r| r.state_is("merged") && waited(r))
 }
 
 /// Whether a link between two refs is one the board was told not to follow.
@@ -1196,7 +1204,9 @@ pub fn reasons_of(front: Option<&Front>, stack: &Stack, beyond_rows: bool) -> Ve
     if let Some(hold) = hold_of(front) {
         let note = hold.note.as_deref().filter(|n| !n.is_empty()).map(|n| format!(" ({n})")).unwrap_or_default();
         out.push(format!("held: waiting on the community{note}"));
-    } else if front.hold.is_some() {
+    } else if hold_landed(front) {
+        out.push("the hold lapsed: the PR merged".to_string());
+    } else if front.hold.is_some() && front.open_prs().next().is_some() {
         out.push("the hold lapsed: the branch moved".to_string());
     }
     if review_lost(front) {
