@@ -37,5 +37,13 @@ skbd-scan = { version = "0.1.0", path = "crates/skbd-scan" }
 skbd-store = { version = "0.1.0", path = "crates/skbd-store" }
 skbd-worktrees = { version = "0.1.0", path = "crates/skbd-worktrees" }
 
+# A backtrace still names its lines. The rest of the debug info is left out,
+# because it is most of what a debug build takes on disk.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 opt-level = 3
