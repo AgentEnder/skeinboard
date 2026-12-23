@@ -29,13 +29,13 @@ Treat **your move** as your to-do list. You never drag a card, because it moves 
 
 ## 3. Read a card
 
-A card shows the task's title, with a row for each issue and pull request in it. A pull request's row carries its checks and its review, such as `✓ ci passed` and `✓ approved`. Below the rows, chips show the branch, the last review and what the agent is doing. The `LINEAR` rows in the picture are tickets, which you see only if you [connect Linear](./linear.md).
+A card shows the task's title, with a row for each issue and pull request in it. A pull request's row carries its checks and its review, such as a green check and `approved`. Below the rows, chips show the branch, the last review and what the agent is doing. The rows with a ticket icon in the picture are Linear tickets, which you see only if you [connect Linear](./linear.md).
 
 Click a card to open its details. Right-click it for its menu. `j` and `k` move between cards, and `?` lists every key.
 
 ## 4. Put an agent on it
 
-Press `w` on the card, or press its **work it** button. A dialog asks which repos the work needs, with the issue's own repo already picked, and takes any instructions you want to add. Press `cmd-enter` to start. On Linux and Windows, hold `ctrl` wherever these guides say `cmd`.
+Press `w` on the card, or press its **start work** button. A dialog asks which repos the work needs, with the issue's own repo already picked, and takes any instructions you want to add. Press `cmd-enter` to start. On Linux and Windows, hold `ctrl` wherever these guides say `cmd`.
 
 Skeinboard makes a git worktree for the issue, then starts Claude Code or Codex in it with a brief written from the issue. The card moves to **in motion**.
 
@@ -45,11 +45,11 @@ Press `f`, or the card's **focus** button, to watch the agent work. `cmd-j` clos
 
 ## 5. Answer the agent when it asks
 
-When the agent needs a decision, the card moves to **your move** and the header shows **? 1 question**. Press it, pick an answer or type your own, and press **send**.
+When the agent needs a decision, the card moves to **your move** and the header shows **1 question**. Press it, pick an answer or type your own, and press **send**.
 
 ![The agent's question in a form under its terminal, with two answers to pick from](../docs-site/public/pictures/agent-asks.jpg)
 
-An agent can also stop in its terminal without asking through the board, for example at a permission prompt. The header then shows **● 1 blocked**, and pressing that takes you to the terminal.
+An agent can also stop in its terminal without asking through the board, for example at a permission prompt. The header then shows **1 blocked**, and pressing that takes you to the terminal.
 
 ## 6. See it come back with a PR
 

@@ -55,7 +55,7 @@ A sweep can see the new PR before the agent reports it, and it makes a second ta
 
 ## Pick the repos when work starts
 
-**work it** on an issue or a ticket asks which repos the work needs before it starts the first agent. Type part of a repo's name and press `enter` to add it. A repo that is not listed can be typed in full, as `owner/repo`.
+**start work** on an issue or a ticket asks which repos the work needs before it starts the first agent. Type part of a repo's name and press `enter` to add it. A repo that is not listed can be typed in full, as `owner/repo`.
 
 | Task                 | Picked to begin with                         | What you can change                   |
 | -------------------- | -------------------------------------------- | ------------------------------------- |

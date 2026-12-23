@@ -35,13 +35,13 @@ Messages run oldest first.
 | `you`                                 | what you sent from the inbox or typed in the agent's terminal                   |
 | `the agent asked`                     | a question, with your answer                                                    |
 | `the agent showed a draft`            | a draft, with your verdict                                                      |
-| `<name> reviewed`, `<name> commented` | a review or comment nobody has dealt with yet. **open ↗** goes to it            |
+| `<name> reviewed`, `<name> commented` | a review or comment nobody has dealt with yet. the link icon opens it           |
 | `<name> asks for your review`         | somebody else's open PR                                                         |
 | `record`                              | what the task was opened with                                                   |
 
 Each comment on the task's changes is one line, with its file and line number. Press it to open the review pane at that code.
 
-Quiet lines between the messages mark what happened to the task, such as `CI passed`, `new commits`, `approved` and `merged`. Press one with **↗** to open the PR or issue.
+Quiet lines between the messages mark what happened to the task, such as `CI passed`, `new commits`, `approved` and `merged`. Press one with a link icon to open the PR or issue.
 
 While an agent works, a line under the messages says what it is doing, as in `✻ Claude is running Bash`. An agent that `is waiting on background work` has ended its turn, but something it started is still running.
 

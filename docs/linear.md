@@ -22,11 +22,11 @@ An OAuth access token works too. The board never writes the token to disk, and n
 - A sweep also reads the unfinished tickets assigned to you.
 - A ticket and an issue that Linear links to each other share a card. A ticket with a pull request attached shows on that pull request's card.
 - Cards show each ticket's row and its project, and the filter has a section for Linear teams.
-- **work it** on a ticket asks which repos the work needs, because a ticket does not name one.
+- **start work** on a ticket asks which repos the work needs, because a ticket does not name one.
 
 Skeinboard reads Linear and writes nothing to it.
 
-## The header says **⚠ no Linear**
+## The header says **no Linear**
 
 The mark shows when the last sweep could not read Linear and you use it. Hover over it for the reason.
 

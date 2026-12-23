@@ -145,7 +145,7 @@ To ignore an author for good, add the login to `feedback.ignore` in the **Sweeps
 
 ## Held workflow runs
 
-GitHub holds the Actions runs on a first-time contributor's PR until a maintainer approves them. The held runs are left out of the PR's status, so the PR can look green on the strength of the checks that did run. The sweep asks about every open PR that is somebody else's and records `ci: approval` on a held one. The PR's row on the card then reads `▶ approve ci`.
+GitHub holds the Actions runs on a first-time contributor's PR until a maintainer approves them. The held runs are left out of the PR's status, so the PR can look green on the strength of the checks that did run. The sweep asks about every open PR that is somebody else's and records `ci: approval` on a held one. The PR's row on the card then reads `approve ci`.
 
 Press **approve CI** on the card, then **confirm?** within six seconds. A task with more than one held PR has one **approve CI on `#N`** item for each in the card menu.
 
@@ -154,7 +154,7 @@ Press **approve CI** on the card, then **confirm?** within six seconds. A task w
 
 ## PRs that need a rebase
 
-The sweep records each PR's merge state. A PR row reads `⚠ conflicts` or `↧ behind`, and the card has a **rebase** button that sends the rebase to an agent.
+The sweep records each PR's merge state. A PR row reads `conflicts` or `behind`, and the card has a **rebase** button that sends the rebase to an agent.
 
 ## API quota
 

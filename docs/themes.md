@@ -8,7 +8,7 @@ A theme sets the board's colours, icons, sounds, music and backdrop. Two are bui
 
 ## Choose a theme
 
-With nothing chosen, the board picks a theme at random each time it opens, and it avoids the one it showed last time. The footer shows the pack's name, with `· random` after it while none is kept.
+With nothing chosen, the board picks a theme at random each time it opens, and it avoids the one it showed last time. The footer shows the pack's name, with a shuffle icon after it while none is kept.
 
 - Press `t` on the board to switch to another pack at random. This lets go of a kept theme.
 - Click the theme's name in the footer to open the picker, and click a pack to keep it. Click it again to go back to a random pick. **Skeinboard > Themes…** opens the same picker.

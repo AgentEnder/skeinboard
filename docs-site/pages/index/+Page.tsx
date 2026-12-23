@@ -91,8 +91,8 @@ export default function LandingPage() {
         <div className="max-lg:order-first">
           <h2 className="t-heading mb-3">Put an agent on a card</h2>
           <p className="leading-relaxed mb-4">
-            <strong>work it</strong> starts Claude Code or Codex on the issue, in a git worktree of
-            its own. When the agent needs a decision, it asks you on the board and waits.
+            <strong>start work</strong> starts Claude Code or Codex on the issue, in a git worktree
+            of its own. When the agent needs a decision, it asks you on the board and waits.
           </p>
           <p className="leading-relaxed mb-4">
             A second agent reviews the draft, and the first one fixes what it finds. You read the

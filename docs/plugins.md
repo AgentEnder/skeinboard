@@ -65,7 +65,7 @@ Compiling a plugin has no such limits either. Its build scripts run on your mach
 
 ## Turn a plugin off
 
-Press **turn off** beside the plugin in the settings window, or use the command line.
+Turn off the switch beside the plugin in the settings window, or use the command line.
 
 ```sh
 skbd plugin off linear

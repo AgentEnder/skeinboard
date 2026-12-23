@@ -10,14 +10,14 @@ Select a card and press `w`, or press the card's job button. The button names th
 
 | Label                | The task has                               | What the agent does                                                     |
 | -------------------- | ------------------------------------------ | ----------------------------------------------------------------------- |
-| **work it**          | an issue and no open PR                    | works on the issue in a new worktree                                    |
+| **start work**       | an issue and no open PR                    | works on the issue in a new worktree                                    |
 | **fix CI**           | an open PR with failing checks             | finds out why the check is red, and fixes what is yours to fix          |
 | **address feedback** | an open PR with unanswered change requests | answers the review                                                      |
 | **look at PR**       | any other open PR                          | works out what the PR needs to land, and reports before it changes code |
 
 ![An agent at work in a tab of its task](../docs-site/public/pictures/agent-working.jpg)
 
-**work it** also starts work on a Linear ticket, if you [use Linear](./linear.md). The first time you press it, a dialog asks which repos the work needs and takes instructions for the agent. [Worktrees](./worktrees.md#pick-the-repos-when-work-starts) covers the dialog.
+**start work** also starts work on a Linear ticket, if you [use Linear](./linear.md). The first time you press it, a dialog asks which repos the work needs and takes instructions for the agent. [Worktrees](./worktrees.md#pick-the-repos-when-work-starts) covers the dialog.
 
 The job button is on cards in **to start** and **your move**. It pulses while the terminal opens, and then the card moves to **in motion**.
 
@@ -35,7 +35,7 @@ Work on an issue also starts a review loop on the PR it opens. [Reviews](./revie
 
 ### Work several tasks in one PR
 
-Pick the others under **related tasks** in the **work it** dialog. Type words from a title, or a number such as `#123`, and press `enter` to add the match. Issues and tickets that nobody has started are offered, and those in the same repo or project come first.
+Pick the others under **related tasks** in the **start work** dialog. Type words from a title, or a number such as `#123`, and press `enter` to add the match. Issues and tickets that nobody has started are offered, and those in the same repo or project come first.
 
 You can also [choose the cards on the board](./board.md#act-on-several-cards) and press **merge `N` issues and work on them**.
 
@@ -88,7 +88,7 @@ Jobs that change code run in the task's worktree, which is made when it is missi
 
 ## An agent asks you a question
 
-An agent that needs a decision asks in the board and waits. The board plays its alert, sends a notification and shows **? 1 question** in the header. The task moves to **your move**.
+An agent that needs a decision asks in the board and waits. The board plays its alert, sends a notification and shows **1 question** in the header. The task moves to **your move**.
 
 ![A question from an agent, in a form under its terminal](../docs-site/public/pictures/agent-asks.jpg)
 
@@ -136,23 +136,23 @@ Claude Code has a question tool of its own, `AskUserQuestion`. In a task's built
 
 ## An agent shows you a draft
 
-An agent can show you a PR body, a reply or a message before it goes out. The board plays its alert, sends a notification and shows **✎ 1 draft to read** in the header. Press it to open the draft.
+An agent can show you a PR body, a reply or a message before it goes out. The board plays its alert, sends a notification and shows **1 draft to read** in the header. Press it to open the draft.
 
 ![A draft PR body on the right, beside the terminal of the agent that wrote it](../docs-site/public/pictures/draft.jpg)
 
 You can note on the text or edit it in place. An edit is a suggestion and leaves the agent's file alone. A block with a note has an amber bar. A block you changed has a green one, and **× put back** undoes your edit.
 
-| To                         | Do this                                                               |
-| -------------------------- | --------------------------------------------------------------------- |
-| move between blocks        | press `↑` and `↓`, or `k` and `j`                                     |
-| note on a block            | press **+** beside it, or `c`                                         |
-| note on some words         | drag across them, then press `c`                                      |
-| note on the whole draft    | press **note on all**, or `shift-cmd-k`                               |
-| suggest an edit            | press **✎** beside the block, or `e`. Leave it empty to cut the block |
-| keep the note or edit      | press `cmd-enter`. `esc` drops it                                     |
-| put the draft away for now | press **later**, or `esc`. Your notes and edits are kept              |
-| give your verdict          | press **approve**, **ask for changes** or **reject**                  |
-| take the draft down        | press **discard**. The agent gets no verdict                          |
+| To                         | Do this                                                                    |
+| -------------------------- | -------------------------------------------------------------------------- |
+| move between blocks        | press `↑` and `↓`, or `k` and `j`                                          |
+| note on a block            | press **+** beside it, or `c`                                              |
+| note on some words         | drag across them, then press `c`                                           |
+| note on the whole draft    | press **note on all**, or `shift-cmd-k`                                    |
+| suggest an edit            | press the pencil beside the block, or `e`. Leave it empty to cut the block |
+| keep the note or edit      | press `cmd-enter`. `esc` drops it                                          |
+| put the draft away for now | press **later**, or `esc`. Your notes and edits are kept                   |
+| give your verdict          | press **approve**, **ask for changes** or **reject**                       |
+| take the draft down        | press **discard**. The agent gets no verdict                               |
 
 With no box open, `cmd-enter` approves a draft you left untouched and asks for changes on one you marked. Some drafts say above the text what approving lets the agent do.
 
@@ -186,7 +186,7 @@ The status is `approved`, `changes`, `rejected`, `cancelled` when you discarded 
 | To go to                               | Do this                                             |
 | -------------------------------------- | --------------------------------------------------- |
 | one task's agent                       | press `f` on the card, or its **focus** button      |
-| an agent that is blocked               | click **● N blocked** in the header                 |
+| an agent that is blocked               | click **N blocked** in the header                   |
 | the built-in agent that most needs you | press `cmd-j`, or click **terminals** in the footer |
 | every agent of one task                | open the card's details, where each agent has a tab |
 

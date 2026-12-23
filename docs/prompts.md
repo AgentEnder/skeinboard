@@ -33,8 +33,8 @@ An entry whose file is gone is marked in red, in the sidebar, in the list and ab
 | --------------- | --------------------------------------------- | -------- |
 | `all`           | added to every brief below                    | no       |
 | `work`          | added to `issue`, `ticket` and `pr`           | no       |
-| `issue`         | **work it** on an issue                       | yes      |
-| `ticket`        | **work it** on a ticket                       | yes      |
+| `issue`         | **start work** on an issue                    | yes      |
+| `ticket`        | **start work** on a ticket                    | yes      |
 | `pr`            | **look at PR** on a PR                        | yes      |
 | `ci`            | **fix CI**                                    | yes      |
 | `rebase`        | a rebase                                      | yes      |

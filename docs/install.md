@@ -98,4 +98,4 @@ mise run setup
 
 This builds the app into `app/target` and links `skbd` into `~/.local/bin`. On Linux it also adds the board to your desktop's menu. On Windows, add `app\target\Skeinboard` to your `PATH` yourself.
 
-Run `mise run build` after you pull changes. A board that is open during the rebuild shows **↻ relaunch** in its header, and a click restarts it in the new build.
+Run `mise run build` after you pull changes. A board that is open during the rebuild shows **relaunch** in its header, and a click restarts it in the new build.

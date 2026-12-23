@@ -13,9 +13,9 @@ Whatever hosts the terminals is called a driver. Four ship with Skeinboard.
 | `tmux`    | a detached session named after the task  |
 | `orca`    | a terminal in the Orca app               |
 
-The footer shows the driver in use, as in `agents · builtin`. Click it to switch to the next one, or pick from **Board > Agents Run In**. The label turns red when the board cannot reach the driver.
+The footer shows the driver in use, such as `builtin`. Click it to switch to the next one, or pick from **Board > Agents Run In**. The name turns red when the board cannot reach the driver.
 
-Until you choose, the label ends in `· auto`. New agents then open in whatever the board was started from, which is `builtin` unless you ran `skbd ui` inside herdr, tmux or Orca. **Wherever the Board Was Started** in the same menu goes back to that. `SKBD_MUX` overrides everything for one run.
+Until you choose, new agents open in whatever the board was started from, which is `builtin` unless you ran `skbd ui` inside herdr, tmux or Orca. **Automatic** in the same menu goes back to that. `SKBD_MUX` overrides everything for one run.
 
 A task remembers which driver opened its agent, so switching does not strand agents that are already running.
 
@@ -50,7 +50,7 @@ A block is what `open` answered, as the task's record keeps it. In `status`, `ro
 
 Each agent's terminal is a tab of its task's details. [The board](./board.md#agent-tabs) lists the tabs' keys. Agents keep running when you close the board, because a background process called the daemon owns their terminals.
 
-A terminal that belongs to no task shows in [the terminal pane](./board.md#the-terminal-pane). Press `cmd-t` (`ctrl-shift-t` in a terminal on Linux and Windows) or **+ shell** there to open a shell of your own.
+A terminal that belongs to no task shows in [the terminal pane](./board.md#the-terminal-pane). Press `cmd-t` (`ctrl-shift-t` in a terminal on Linux and Windows) or **shell** there to open a shell of your own.
 
 On macOS and Linux a command runs through your login shell, so it finds the same programs a terminal window does.
 
@@ -82,7 +82,7 @@ You do nothing after you install a new build. The daemon reloads itself at the n
 
 If the new build cannot take the terminals over, the daemon carries on as it was and says why in `daemon.log`. `skbd daemon restart` then loads the new build, but it ends every terminal.
 
-The app is separate. When a newer build of it is installed, **↻ relaunch** appears in the header.
+The app is separate. When a newer build of it is installed, **relaunch** appears in the header.
 
 ## On Windows
 

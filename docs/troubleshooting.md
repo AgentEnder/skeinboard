@@ -4,7 +4,7 @@ Each section names a symptom, then its cause and the fix. Paths written as `<sto
 
 ## Where to look first
 
-On the board, a failed action stays on its task until you dismiss it or act on the task again. A bar at the foot of the window shows it with **details**, **copy** and **dismiss**. The card has a **✕ failed** button, and the task's details have the whole error text.
+On the board, a failed action stays on its task until you dismiss it or act on the task again. A bar at the foot of the window shows it with **details**, **copy** and **dismiss**. The card has a **failed** button, and the task's details have the whole error text.
 
 `skbd` with no arguments opens the board and stays attached to the terminal. It prints the log's lines as they are written, with failures in red.
 
@@ -14,15 +14,15 @@ On the board, a failed action stays on its task until you dismiss it or act on t
 | `<store>/daemon.log`   | what the daemon does. It lists the terminals it opens and closes, the sweeps it runs, and why it could not start                                                      |
 | `<store>/events.jsonl` | the journal. One JSON line each time a task record changes, with the time, the task, its status and its refs. A removed task gets a line too                          |
 
-## The header shows `⚠ no Linear`
+## The header shows `no Linear`
 
-The last sweep could not read Linear. Hover over the mark for the reason, and see [Linear](./linear.md#the-header-says--no-linear) for what to do about each one.
+The last sweep could not read Linear. Hover over the mark for the reason, and see [Linear](./linear.md#the-header-says-no-linear) for what to do about each one.
 
 ## A multiplexer "is not reachable"
 
-The chosen multiplexer did not answer. The footer's **agents** label turns red, and the card buttons queue their jobs and open no agent. A `skbd spawn` or `skbd review` run in a terminal stops with a message that starts with the driver's name, such as `herdr is not reachable`.
+The chosen multiplexer did not answer. The driver's name in the footer turns red, and the card buttons queue their jobs and open no agent. A `skbd spawn` or `skbd review` run in a terminal stops with a message that starts with the driver's name, such as `herdr is not reachable`.
 
-Start the chosen multiplexer, or choose one that is reachable. Click the **agents** label to switch to the next driver, or pick one under **Board > Agents Run In**. **Wherever the Board Was Started** forgets the choice and goes by where the board was started.
+Start the chosen multiplexer, or choose one that is reachable. Click the name in the footer to switch to the next driver, or pick one under **Board > Agents Run In**. **Automatic** forgets the choice and goes by where the board was started.
 
 `SKBD_MUX` overrides the saved choice for one run, so check that it is not set to a driver you do not run. How the driver is picked is in [Terminals](./terminals.md#multiplexers).
 
@@ -86,7 +86,7 @@ A terminal that no longer exists is the usual cause. Orca hands out new terminal
 
 `orca agent launch failed (...)` and `orca terminal create failed (...)` use the same reasons. The driver has already tried `orca repo add` for the checkout before it reports either one.
 
-## A card says `✕ review gave no verdict`
+## A card says `review gave no verdict`
 
 A reviewer in a review loop ended without recording a verdict, so the loop cannot go on. The card moves to **your move**.
 

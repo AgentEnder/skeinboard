@@ -20,14 +20,14 @@ Somebody else's PR is only on this board while its review is yours to do. When y
 
 ## Review somebody's pull request
 
-Press `R`, or the **review PRs** button in the header. **Board > Review a Pull Request…** opens the same box.
+Press `R`, or the **review PRs** button in the header. **Board > Review PRs…** opens the same box.
 
 1. Paste one GitHub PR link per line. An `owner/repo#N` ref works too. The box starts with any PR links on the clipboard.
 2. Press `cmd-enter`, or **review**, to queue them. `esc` cancels.
 
 For each link the board finds the task that holds the PR, or makes one, and queues a review on it. A task you finished or dismissed comes back to the board. A task made from a bare link reads its PR from GitHub first, so the card has a title, an author and a CI state from the start.
 
-A card that already holds somebody else's open PR has a **review PR** button, which puts the review in the queue. It starts at once when a place is free. The card shows `⧖ review queued 2/4` while a review waits its turn, with its place among the reviews waiting, and **cancel review** takes it out of the queue.
+A card that already holds somebody else's open PR has a **review PR** button, which puts the review in the queue. It starts at once when a place is free. The card shows `review queued 2/4` while a review waits its turn, with its place among the reviews waiting, and **cancel review** takes it out of the queue.
 
 A review makes no worktree. The agent starts in the worktree that has the PR's branch checked out, and in the repo's main checkout when there is none. [Worktrees](./worktrees.md#a-review-makes-no-worktree) covers the rule.
 
@@ -55,11 +55,11 @@ A review ends when the reviewer records a verdict. `passed` means the reviewer w
 
 ### On the card
 
-The card shows a chip that reads `✓ review passed` or `✕ changes needed`, with the reviewer's note as its tooltip. The task's details have a **review** row with the same verdict and note.
+The card shows a chip that reads `review passed` or `changes needed`, with the reviewer's note as its tooltip. The task's details have a **review** row with the same verdict and note.
 
-The verdict is stored with the PR's last commit. When the PR gets a newer commit the chip dims and reads `✓ passed, pushed since` or `✕ changes needed, pushed since`, and the review button reads **review again**.
+The verdict is stored with the PR's last commit. When the PR gets a newer commit the chip dims and reads `passed, pushed since` or `changes needed, pushed since`, and the review button reads **review again**.
 
-A reviewer that cannot finish marks the task failed, and the card shows `✕ review could not finish` with the reason as its tooltip.
+A reviewer that cannot finish marks the task failed, and the card shows `review could not finish` with the reason as its tooltip.
 
 ### How a verdict moves the card
 
@@ -77,7 +77,7 @@ Lanes and their rules are described in [The board](./board.md).
 
 A task with auto review on gets a new review each time its PR is pushed after a review requested changes. The request can be a `changes-needed` verdict from the board, or your own **Request changes** on GitHub. A request from another person does not count.
 
-Right-click the card and pick **turn on auto review**, or use the **auto review** row in the details. The card shows an `↻ auto review` chip while it is on. It works on anybody's PR, and you can [turn it on for several cards at once](./board.md#act-on-several-cards).
+Right-click the card and pick **turn on auto review**, or use the **auto review** row in the details. The card shows an `auto review` chip while it is on. It works on anybody's PR, and you can [turn it on for several cards at once](./board.md#act-on-several-cards).
 
 - A sweep finds the push, so the review starts after the next [sweep](./scan.md), while the board is open.
 - Each push is reviewed once. A rebase or a merge from the base branch counts as a push.
@@ -104,7 +104,7 @@ Each round is one review. `work.reviewRounds` sets how many rounds one reviewer 
 
 ### How it starts
 
-- **work it** on an issue or a ticket starts a loop, and so does a new task started from the board. The loop takes its first step when the agent hands back a PR.
+- **start work** on an issue or a ticket starts a loop, and so does a new task started from the board. The loop takes its first step when the agent hands back a PR.
 - For a PR that already exists, right-click the card and pick **review and fix until it passes**.
 
 The menu item is offered for a task that is `pr-open` or `triaged` and has an open PR you can push to.
@@ -118,7 +118,7 @@ The menu item is offered for a task that is `pr-open` or `triaged` and has an op
 
 A `passed` verdict ends the loop. So does a `changes-needed` in the last round, and the card then goes to **your move** and says the review found changes needed.
 
-The card's chip says which step the loop is on. It reads `review loop next`, drawn dim, until the first review is sent. After that it reads `reviewing 2/5` while a review runs and `fixing review 2/5` while the agent fixes what that review found. A reviewer can stop without giving a verdict, for example when its program exits early. The loop cannot go on from there, so the chip turns to `✕ review gave no verdict` and the task moves to **your move**. Right-click the card and pick **review again** to start the loop over, or stop the loop.
+The card's chip says which step the loop is on. It reads `review loop next`, drawn dim, until the first review is sent. After that it reads `reviewing 2/5` while a review runs and `fixing review 2/5` while the agent fixes what that review found. A reviewer can stop without giving a verdict, for example when its program exits early. The loop cannot go on from there, so the chip turns to `review gave no verdict` and the task moves to **your move**. Right-click the card and pick **review again** to start the loop over, or stop the loop.
 
 To stop a loop, right-click the card and pick **stop review loop**. Stopping a loop leaves the agent and the PR as they are.
 

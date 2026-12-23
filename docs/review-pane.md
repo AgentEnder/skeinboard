@@ -4,7 +4,7 @@ The review pane shows a task's changes in a tab of the board. You read the diff 
 
 Open it with **open review** in a [card's menu](./board.md#the-card-menu), in the task's details, on a card of the [review board](./reviews.md#the-review-board), or in the [inbox](./inbox.md). A task needs an open PR or a worktree. Each task has one tab, and opening it again brings that tab to the front.
 
-The pane has three parts. The files are on the left, the source is in the middle, and the chat is on the right. Drag the lines between them to resize them. Close a tab with its **✕**, a middle click or `cmd-w`. A pane you close comes back to the same file and line, with what you had typed. Tabs left open are still there when the board starts again.
+The pane has three parts. The files are on the left, the source is in the middle, and the chat is on the right. Drag the lines between them to resize them. Close a tab with its close button, a middle click or `cmd-w`. A pane you close comes back to the same file and line, with what you had typed. Tabs left open are still there when the board starts again.
 
 ## Two versions of the changes
 
@@ -14,11 +14,11 @@ Reading a PR makes no worktree. The board fetches the PR's commits into the repo
 
 Beside the switch, the pane says how the worktree stands.
 
-| Mark | Meaning                                |
-| ---- | -------------------------------------- |
-| `↑2` | two commits are not pushed             |
-| `↓1` | the PR has a commit the worktree lacks |
-| `✎3` | three files have uncommitted edits     |
+| Mark             | Meaning                                |
+| ---------------- | -------------------------------------- |
+| `↑2`             | two commits are not pushed             |
+| `↓1`             | the PR has a commit the worktree lacks |
+| a pencil and `3` | three files have uncommitted edits     |
 
 **push** sends the commits that are not pushed. **mark ready** takes your draft PR out of draft.
 
@@ -35,10 +35,10 @@ The stack holds the PRs that have a task on your board. To add one that is missi
 
 ## Read the source
 
-- Click a file to show it. Click a folder to close or open it. A number on a file counts its open comments, and `✓` means an agent has addressed all of them.
+- Click a file to show it. Click a folder to close or open it. A number on a file counts its open comments, and a check means an agent has addressed all of them.
 - **with comments** above the files leaves only the files with an open comment, and the count of files beside it brings the rest back. `j` and `k` keep to the files that are left.
 - `cmd`-click a name to look for it in the whole repository, at the version on screen. Likely definitions come first. A file outside the changes opens read-only.
-- **split** shows the two sides next to each other. **wrap** folds long lines instead of running them off the side.
+- The columns icon shows the two sides next to each other. The wrap icon folds long lines instead of running them off the side.
 - `‹` and `›` beside the file's name go back and forward through where you have been.
 
 The pane colors TypeScript, JavaScript, JSON, Rust, Markdown, YAML, TOML, HTML, CSS, Bash, Kotlin, Java, C#, Go and Python. Other files show as plain text. It starts no language server.
@@ -47,7 +47,7 @@ When an agent edits a file, only that file is read again. The source stays on th
 
 ## Comment
 
-Drag over the text, or over the line numbers, and press `c`. Use **comment** above the source for the whole file. Right-click a file or a folder in the tree to comment on it.
+Drag over the text, or over the line numbers, and press `c`. Use the comment icon above the source for the whole file. Right-click a file or a folder in the tree to comment on it.
 
 Every open thread has a box under it for your reply. `escape` leaves the box and keeps what you typed.
 
