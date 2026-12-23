@@ -707,7 +707,6 @@ fn states() -> Vec<(&'static str, Step)> {
 fn stage(t: &mut Task) {
     t.lane = "mine".into();
     t.job = "review".into();
-    t.reasons = vec!["changes requested on #9".into(), "CI failed on #9".into()];
     t.feedback = vec![Feedback {
         on: "github:acme/api#9".into(),
         kind: "review".into(),

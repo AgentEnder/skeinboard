@@ -205,9 +205,6 @@
       "labels": [
         "area: auth"
       ],
-      "reasons": [
-        "changes requested on acme/api#420"
-      ],
       "issues": [
         {
           "kind": "issue",
@@ -248,9 +245,6 @@
       "title": "Trim the startup path",
       "minutesAgo": 55,
       "job": "ci",
-      "reasons": [
-        "CI failed on acme/api#418"
-      ],
       "prs": [
         {
           "kind": "pr",
@@ -268,10 +262,7 @@
       "id": "s9",
       "title": "Split the settings page",
       "minutesAgo": 240,
-      "job": "rebase",
-      "reasons": [
-        "acme/web#96 conflicts with its base"
-      ],
+      "job": "pr",
       "issues": [
         {
           "kind": "ticket",

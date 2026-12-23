@@ -220,7 +220,7 @@ pub fn steps() -> Vec<(&'static str, Step)> {
             Box::new(|v, cx| {
                 follow(v, "mine", |task| {
                     passed(task);
-                    task.reasons = vec!["#433 is a draft with green CI: mark it ready for review".into()];
+                    task.job = "pr".into();
                     task.prs = vec![pull("draft", "passing")];
                 });
                 v.hub.update(cx, |hub, cx| ["term-work", "term-review"].map(|term| hub.forget(term, cx)));
