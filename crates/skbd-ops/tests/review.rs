@@ -352,6 +352,14 @@ fn a_suggested_edit_is_applied_as_one_commit_unless_an_agent_is_working() {
     assert_eq!(sh(&tree, &["log", "-1", "--format=%s"]), "Use a digit");
     assert_eq!(bench.get(&id).commits, [sha]);
 
+    // A file that was renamed since is changed under the name it has now.
+    let id = bench.comment(Version::Local, "a.txt:3", Comment { suggestion: Some("3".into()), ..says("And here") });
+    sh(&tree, &["mv", "a.txt", "b.txt"]);
+    sh(&tree, &["commit", "-q", "-m", "A better name"]);
+    comments::apply(&bench.ops, &bench.subject(), &id).unwrap();
+    assert!(std::fs::read_to_string(tree.join("b.txt")).unwrap().starts_with("one\n2\n3\n"));
+    assert!(!tree.join("a.txt").exists());
+
     let read_only = Bench::new_after(bench, json!({ "theirs": true, "readOnly": true }));
     let id = read_only.comment(Version::Pushed, "a.txt:2", Comment { suggestion: Some("2".into()), ..says("x") });
     assert!(comments::apply(&read_only.ops, &read_only.subject(), &id).unwrap_err().to_string().contains("no push"));

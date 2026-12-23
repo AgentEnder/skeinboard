@@ -192,6 +192,21 @@ impl ReviewPane {
         Some(&self.reading.as_ref()?.look.as_ref()?.spots.get(id)?.1)
     }
 
+    /// Where a comment is, by the name its file has now.
+    fn place_now(&self, comment: &Comment) -> String {
+        let look = self.reading.as_ref().and_then(|reading| reading.look.as_ref());
+        match look.and_then(|look| look.spots.get(&comment.id)) {
+            Some((path, spot)) if *path != comment.place.path => {
+                let lines = match spot {
+                    Spot::Same { lines } | Spot::Changed { lines } => Some(*lines),
+                    Spot::Gone | Spot::File => None,
+                };
+                comments::place_text(&comments::Place { path: path.clone(), lines, ..comment.place.clone() })
+            }
+            _ => comments::place_text(&comment.place),
+        }
+    }
+
     pub(super) fn folded(&self, comment: &Comment) -> bool {
         let old = comment.resolved() || comment.thread.as_ref().is_some_and(|thread| thread.outdated);
         self.folds.get(&comment.id).copied().unwrap_or(old)
@@ -753,7 +768,7 @@ impl ReviewPane {
             .font_family(MONO)
             .text_size(px(11.))
             .text_color(p.ink_faint)
-            .child(SharedString::from(comments::place_text(&comment.place)));
+            .child(SharedString::from(self.place_now(comment)));
         let reviews = self
             .writing
             .iter()
@@ -872,7 +887,7 @@ impl ReviewPane {
                             .font_family(MONO)
                             .text_size(px(10.))
                             .text_color(p.ink_faint)
-                            .child(SharedString::from(comments::place_text(&comment.place))),
+                            .child(SharedString::from(self.place_now(comment))),
                     )
                     .child(self.when(format!("when-line-{id}"), comment.last_at())),
             )

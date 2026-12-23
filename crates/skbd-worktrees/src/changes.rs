@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use regex::{Regex, RegexBuilder};
 use serde::Serialize;
@@ -513,6 +513,59 @@ impl Span {
         }
     }
 
+    /// Whether a file is there at the head.
+    pub fn has(&self, path: &str) -> bool {
+        match &self.head {
+            At::Commit(sha) => raw(&self.dir, &["cat-file", "-e", &format!("{sha}:{path}")]).is_ok(),
+            At::Tree(tree) => within(tree, path).is_ok_and(|file| file.symlink_metadata().is_ok()),
+        }
+    }
+
+    /// Where a file that is not at the head has gone, when it was renamed on
+    /// the way. The commits between are followed first, because a file that is
+    /// renamed and then edited a lot no longer looks like the one it was. When
+    /// they do not tell, `seen` is a commit that had the file.
+    pub fn moved_to(&self, path: &str, seen: &str) -> Option<String> {
+        let mut renames = self.renames_committed().to_vec();
+        if let At::Tree(_) = &self.head {
+            renames.extend(self.renames_since(&self.commit));
+        }
+        let along = |renames: &[(String, String)]| follow(renames, path).filter(|to| self.has(to));
+        let is_commit = seen.len() >= 7 && seen.bytes().all(|b| b.is_ascii_hexdigit());
+        along(&renames).or_else(|| along(&is_commit.then(|| self.renames_since(seen))?))
+    }
+
+    /// Every rename in the commits from the base to the head's, oldest first.
+    /// Those never change, so they are read once.
+    fn renames_committed(&self) -> Arc<Vec<(String, String)>> {
+        type Read = HashMap<(PathBuf, String, String), Arc<Vec<(String, String)>>>;
+        static READ: LazyLock<Mutex<Read>> = LazyLock::new(Mutex::default);
+        let key = (self.dir.clone(), self.base.clone(), self.commit.clone());
+        let read = || READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(had) = read().get(&key) {
+            return had.clone();
+        }
+        let span = format!("{}..{}", self.base, self.commit);
+        let args = ["log", "--format=", "--reverse", "--topo-order", "--find-renames", "--diff-filter=R"];
+        let Ok(listed) = raw(&self.dir, &[&args[..], &["--name-status", "-z", &span, "--"]].concat()) else {
+            return Arc::default();
+        };
+        let found = Arc::new(renames_in(&listed));
+        read().insert(key, found.clone());
+        found
+    }
+
+    /// The renames between a commit and the head, as one step.
+    fn renames_since(&self, commit: &str) -> Vec<(String, String)> {
+        let mut args = DIFF.to_vec();
+        args.extend(["--diff-filter=R", "--name-status", "-z", commit]);
+        if let At::Commit(sha) = &self.head {
+            args.push(sha);
+        }
+        args.push("--");
+        raw(&self.dir, &args).map(|listed| renames_in(&listed)).unwrap_or_default()
+    }
+
     /// A file's text at the base. `None` when it is not there or is not text.
     pub fn base_text(&self, path: &str) -> Option<String> {
         text_at(&self.dir, &self.base, path)
@@ -625,6 +678,24 @@ fn hunk_of(line: &str) -> Option<Hunk> {
         Some((count > 0).then(|| (start, start + count - 1)))
     };
     Some(Hunk { old: range(words.next()?)?, new: range(words.next()?.strip_prefix('+')?)? })
+}
+
+/// The old and new paths `--name-status -z` lists for renames.
+fn renames_in(listed: &[u8]) -> Vec<(String, String)> {
+    let mut words =
+        pieces(listed).map(|word| word.trim_start_matches('\n').to_string()).filter(|word| !word.is_empty());
+    let mut found = Vec::new();
+    while let (Some(_), Some(old), Some(new)) = (words.next(), words.next(), words.next()) {
+        found.push((old, new));
+    }
+    found
+}
+
+/// Where a path ends up. A name that was used twice is the file that left it last.
+fn follow(renames: &[(String, String)], path: &str) -> Option<String> {
+    let first = renames.iter().rposition(|(old, _)| old == path)?;
+    let after = renames[first..].iter();
+    Some(after.fold(path, |at, (old, new)| if old == at { new } else { at }).to_string())
 }
 
 fn text_at(dir: &Path, commit: &str, path: &str) -> Option<String> {
@@ -920,6 +991,46 @@ mod tests {
         assert_eq!(span.base_text("src/a.rs").unwrap().lines().nth(1), Some("fn two() {}"));
         assert_eq!(span.hunks(&files[1]).unwrap(), [Hunk { old: Some((1, 3)), new: Some((1, 3)) }]);
         assert!(place.span(Version::Local).is_err());
+    }
+
+    #[test]
+    fn a_file_the_branch_made_and_renamed_is_found_by_its_first_name() {
+        let repo = repo();
+        let lines = |from: usize, to: usize| (from..to).map(|n| format!("line {n}\n")).collect::<String>();
+        write(&repo.tree, "host.rs", &lines(0, 40));
+        commit(&repo.tree, "a new file");
+        let seen = sh(&repo.tree, &["rev-parse", "HEAD"]);
+        sh(&repo.tree, &["mv", "host.rs", "client.rs"]);
+        commit(&repo.tree, "a better name");
+        // By now the two have little in common.
+        write(&repo.tree, "client.rs", &format!("{}{}", lines(0, 8), lines(100, 180)));
+        commit(&repo.tree, "much more");
+        let place = place(&repo);
+        place.fetch().unwrap();
+        let span = place.span(Version::Local).unwrap();
+        assert!(span.files().unwrap().iter().all(|file| file.old_path.as_deref() != Some("host.rs")));
+        assert!(!span.has("host.rs") && span.has("client.rs"));
+        assert_eq!(span.moved_to("host.rs", "").as_deref(), Some("client.rs"));
+
+        // A rename that is not committed is followed from there.
+        sh(&repo.tree, &["mv", "client.rs", "peer.rs"]);
+        assert_eq!(span.moved_to("host.rs", "").as_deref(), Some("peer.rs"));
+        assert_eq!(span.moved_to("never.rs", &seen), None);
+
+        // History that was written over leaves the commit the file was seen in.
+        write(&repo.tree, "peer.rs", &lines(0, 39));
+        sh(&repo.tree, &["reset", "-q", "--soft", "origin/work"]);
+        commit(&repo.tree, "all in one");
+        let span = place.span(Version::Local).unwrap();
+        assert_eq!(span.moved_to("host.rs", ""), None);
+        assert_eq!(span.moved_to("host.rs", &seen).as_deref(), Some("peer.rs"));
+    }
+
+    #[test]
+    fn a_name_used_twice_is_the_file_that_left_it_last() {
+        let renames = [("a", "b"), ("a", "c"), ("c", "d")].map(|(old, new)| (old.to_string(), new.to_string()));
+        assert_eq!(follow(&renames, "a").as_deref(), Some("d"));
+        assert_eq!(follow(&renames, "b"), None);
     }
 
     #[test]

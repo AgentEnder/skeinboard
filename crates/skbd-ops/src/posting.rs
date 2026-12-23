@@ -1,6 +1,7 @@
 //! The pending review: what it would post, posting it, and the threads
 //! GitHub already has on the pull request.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
@@ -69,18 +70,33 @@ pub fn is_on(subject: &Subject, comment: &Comment) -> bool {
 pub struct Files<'a> {
     span: &'a Span,
     files: &'a [Changed],
+    /// Where each file that is not here by its name has gone, by that name and
+    /// the commit it was seen in.
+    moved: RefCell<HashMap<(String, String), Option<String>>>,
 }
 
 impl<'a> Files<'a> {
     pub fn new(span: &'a Span, files: &'a [Changed]) -> Self {
-        Files { span, files }
+        Files { span, files, moved: RefCell::default() }
     }
 
-    /// The changed file a place is in. A file renamed since is found by the path it had.
-    pub fn file(&self, place: &Place) -> Option<&'a Changed> {
+    /// The path a place's file has here. One renamed since is found by the path it had.
+    pub fn path(&self, place: &Place) -> String {
         let named = |file: &&Changed| file.path == place.path;
         let was = |file: &&Changed| file.old_path.as_deref() == Some(place.path.as_str());
-        self.files.iter().find(named).or_else(|| self.files.iter().find(was))
+        if let Some(file) = self.files.iter().find(named).or_else(|| self.files.iter().find(was)) {
+            return file.path.clone();
+        }
+        let key = (place.path.clone(), place.commit.clone());
+        let look = || (!self.span.has(&place.path)).then(|| self.span.moved_to(&place.path, &place.commit)).flatten();
+        let to = if place.folder { None } else { self.moved.borrow_mut().entry(key).or_insert_with(look).clone() };
+        to.unwrap_or_else(|| place.path.clone())
+    }
+
+    /// The changed file a place is in.
+    pub fn file(&self, place: &Place) -> Option<&'a Changed> {
+        let path = self.path(place);
+        self.files.iter().find(|file| file.path == path)
     }
 
     /// Where a comment's lines are in this version.
@@ -88,13 +104,11 @@ impl<'a> Files<'a> {
         if place.folder || place.lines.is_none() {
             return Spot::File;
         }
-        let path = self.file(place).map_or(place.path.as_str(), |file| match place.side {
-            Side::New => file.path.as_str(),
-            Side::Old => file.old_path.as_deref().unwrap_or(&file.path),
-        });
+        let path = self.path(place);
+        let old = self.files.iter().find(|file| file.path == path).and_then(|file| file.old_path.as_deref());
         let text = match place.side {
-            Side::New => self.span.text(path),
-            Side::Old => self.span.base_text(path),
+            Side::New => self.span.text(&path),
+            Side::Old => self.span.base_text(old.unwrap_or(&path)),
         };
         match text {
             Some(text) => locate(place, git::kept(&self.span.dir, &place.blob).as_deref(), &text),

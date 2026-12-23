@@ -513,7 +513,12 @@ pub fn apply(ops: &Ops, subject: &Subject, id: &str) -> Result<String> {
         bail!("{id} is on lines the change took out");
     }
     let tree = worktree_for(ops, subject)?;
-    let place = &comment.place;
+    // The worktree may have been made just now, which the subject does not know of.
+    let here = skbd_worktrees::changes::Place { worktree: Some(tree.clone()), ..subject.place.clone() };
+    let span = here.span(Version::Local)?;
+    // The file may have another name by now.
+    let path = crate::posting::Files::new(&span, &span.files()?).path(&comment.place);
+    let place = &Place { path, ..comment.place.clone() };
     let file = tree.join(&place.path);
     let Ok(text) = std::fs::read_to_string(&file) else { bail!("{} is not in the worktree", place.path) };
     let then = git::kept(&tree, &place.blob);

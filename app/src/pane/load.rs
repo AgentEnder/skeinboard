@@ -115,8 +115,7 @@ fn look(subject: &Subject, version: Version, book: &Book, had: Option<&Arc<Chang
     let spots =
         book.comments.iter().filter(|comment| is_on(subject, comment) && !comment.place.folder).map(|comment| {
             let place = &comment.place;
-            let path = within.file(place).map_or(&place.path, |file| &file.path).clone();
-            (comment.id.clone(), (path, within.spot(place)))
+            (comment.id.clone(), (within.path(place), within.spot(place)))
         });
     let spots = spots.collect();
     let place = &subject.place;
