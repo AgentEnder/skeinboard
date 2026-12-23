@@ -407,6 +407,17 @@ impl Palette {
         lightness(self.panel) > 0.5
     }
 
+    /// Whether lists are drawn as a desktop's are: on the lightest ground, the picked row in the accent.
+    pub fn listed(&self) -> bool {
+        self.chrome == Chrome::Window && self.light()
+    }
+
+    /// The shade of a box sunk into a panel, such as a block of code. `depth` is how dark
+    /// it is on a dark panel. A light panel takes a fifth of that, or the box turns to mud.
+    pub fn well(&self, depth: f32) -> Rgba {
+        Rgba { a: if self.light() { depth * 0.2 } else { depth }, ..BLACK }
+    }
+
     pub fn lane(&self, lane: &str) -> Rgba {
         match lane {
             "todo" => self.todo,
@@ -609,5 +620,17 @@ mod tests {
         assert_eq!((p.heading_font, p.body_font), (Some("Trebuchet MS"), None));
         // The same name is kept once.
         assert!(std::ptr::eq(Palette::of(&pack).heading_font.unwrap(), p.heading_font.unwrap()));
+    }
+
+    #[test]
+    fn a_light_panel_takes_a_fainter_well_and_lists_as_a_desktop_does_under_window_chrome() {
+        let dark = Palette::default();
+        assert_eq!(dark.well(0.3).a, 0.3);
+        assert!(!dark.listed());
+
+        let light = Palette { panel: WHITE, chrome: Chrome::Window, ..dark };
+        assert!((light.well(0.3).a - 0.06).abs() < 1e-6);
+        assert!(light.listed());
+        assert!(!Palette { chrome: Chrome::Glass, ..light }.listed());
     }
 }

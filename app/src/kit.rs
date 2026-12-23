@@ -4,6 +4,7 @@
 //! into it, so a control drawn anywhere matches the board around it.
 
 use gpui::assets::IconName;
+use gpui::component::highlighter::HighlightTheme;
 use gpui::component::theme::{Theme, ThemeMode};
 use gpui::component::{Icon, Sizable as _};
 use gpui::{App, Hsla, SharedString, div, prelude::*, px};
@@ -30,6 +31,8 @@ pub fn wear(p: &Palette, cx: &mut App) {
         t.mono_font_family = crate::card::MONO.into();
         t.mono_font_size = px(12.);
         t.shadow = false;
+        // Code is coloured for the ground it sits on.
+        t.highlight_theme = if p.light() { HighlightTheme::default_light() } else { HighlightTheme::default_dark() };
 
         let k = &mut t.colors;
         // The board paints its own backdrop, and the kit's root stays out of its way.

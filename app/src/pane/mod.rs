@@ -1013,7 +1013,7 @@ impl ReviewPane {
             .size_full()
             .flex()
             .flex_col()
-            .bg(p.panel)
+            .bg(if p.listed() { p.bg } else { p.panel })
             .child(bar)
             .child(
                 div()
@@ -1097,7 +1097,9 @@ impl ReviewPane {
             .pl(px(10. + 12. * row.depth as f32))
             .pr(px(10.))
             .text_size(px(12.))
-            .text_color(if here {
+            .text_color(if here && p.listed() {
+                p.bg
+            } else if here {
                 p.ink
             } else if read {
                 mix(p.ink_faint, CLEAR, 0.6)
@@ -1105,8 +1107,8 @@ impl ReviewPane {
                 p.ink_dim
             })
             .cursor_pointer()
-            .when(here, |line| line.bg(mix(p.accent, CLEAR, 0.14)))
-            .hover(|line| line.bg(p.card_hi))
+            .when(here, |line| line.bg(if p.listed() { p.accent } else { mix(p.accent, CLEAR, 0.14) }))
+            .when(!(here && p.listed()), |line| line.hover(|line| line.bg(p.card_hi)))
             .child(
                 div()
                     .flex()

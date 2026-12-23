@@ -18,7 +18,7 @@ use skbd_ops::preview::{self, Answer, Edit, Note, Preview};
 use crate::blocks::{Block, blocks};
 use crate::card::MONO;
 use crate::field::{self, Field, Typed};
-use crate::theme::{BLACK, CLEAR, Palette, mix};
+use crate::theme::{CLEAR, Palette, mix};
 use crate::{BoardView, cli, notice};
 
 /// The width of the line numbers and the two marks beside a block.
@@ -930,7 +930,7 @@ impl BoardView {
             .rounded(px(7.))
             .border_1()
             .border_color(p.line)
-            .bg(gpui::Rgba { a: 0.35, ..BLACK })
+            .bg(p.well(0.35))
             .overflow_hidden()
             // The selection is read as the press ends, before whatever is under it hears of it.
             .capture_any_mouse_up(cx.listener(|view, _, window, cx| view.draft_picked(window, cx)))
@@ -1019,7 +1019,7 @@ impl BoardView {
             .rounded(px(6.))
             .border_1()
             .border_color(p.good)
-            .bg(gpui::Rgba { a: 0.35, ..BLACK })
+            .bg(p.well(0.35))
             .font_family(MONO)
             .text_color(p.ink)
             .children(editing.draft.lines("draft-edit-input"));
