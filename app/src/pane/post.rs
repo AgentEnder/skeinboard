@@ -214,6 +214,14 @@ impl ReviewPane {
         });
     }
 
+    #[cfg(feature = "pictures")]
+    pub(super) fn scroll_commit(&mut self, path: &str, line: usize, cx: &mut Context<Self>) {
+        use gpui::component::diff::{DiffLinePosition, DiffSide};
+        let Some(Sheet::Commit { state: Some(state), .. }) = &self.sheet else { return };
+        let at = DiffLinePosition::new(path.to_string(), DiffSide::Modified, line);
+        state.update(cx, |state, cx| state.scroll_to_line(at, cx));
+    }
+
     // --- drawing ------------------------------------------------------------
 
     pub(super) fn sheet_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -230,7 +238,9 @@ impl ReviewPane {
             Sheet::Commit { sha, state } => {
                 let body = match state {
                     Some(state) => {
-                        div().h(px(560.)).child(Diff::new(state).soft_wrap(self.wrap).size_full()).into_any_element()
+                        // The bar with a file's name stays over its lines, and takes this colour.
+                        let diff = Diff::new(state).soft_wrap(self.wrap).bg(p.panel).size_full();
+                        div().h(px(560.)).child(diff).into_any_element()
                     }
                     None => crate::throb::spinner(p.ink_dim).into_any_element(),
                 };

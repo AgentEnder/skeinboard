@@ -284,7 +284,7 @@ fn fill(dir: &Path) {
             id: "r-3".into(),
             by: claude(),
             at: ago(2),
-            text: "Yes. The old counter is dropped, and the new one starts empty.".into(),
+            text: "Yes. src/server.rs:4 drops the old counter, and the new one in `limits.rs` starts empty.".into(),
             ..Reply::default()
         });
         Ok(())
@@ -404,6 +404,15 @@ pub fn draw(out: &Path, room: (f32, f32), cx: &mut VisualTestAppContext) {
             }),
         ),
         ("pane-new-pr", Box::new(|pane, window, cx| pane.open_new_pr(window, cx))),
+        (
+            "pane-commit",
+            Box::new(|pane, _, cx| {
+                let look = pane.reading.as_ref().and_then(|reading| reading.look.as_ref());
+                let sha = look.expect("there are changes").span.commit.clone();
+                pane.open_commit(&sha, cx);
+            }),
+        ),
+        ("pane-commit-scrolled", Box::new(|pane, _, cx| pane.scroll_commit("src/limits.rs", 20, cx))),
         (
             "pane-split",
             Box::new(|pane, _, cx| {
