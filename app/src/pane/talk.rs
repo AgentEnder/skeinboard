@@ -2,10 +2,8 @@
 //! to the agent and by it outside any.
 
 use gpui::assets::IconName;
-use gpui::component::Sizable as _;
 use gpui::component::input::Textarea;
 use gpui::component::scroll::ScrollableElement as _;
-use gpui::component::switch::Switch;
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 use skbd_ops::comments::{self, Asked, By, Comment, Reply, Spot};
 use skbd_ops::thread::{Entry, From};
@@ -148,9 +146,6 @@ impl ReviewPane {
             return;
         }
         let (task, thread) = (self.task.clone(), self.open_one().map(|comment| comment.id.clone()));
-        if thread.is_none() && self.agent_off() {
-            return;
-        }
         let asked = (way == Way::Ask).then(Asked::default);
         let words = text.clone();
         let job = move || {
@@ -242,15 +237,14 @@ impl ReviewPane {
         } else if comment.on_github() {
             chips.push(self.chip("GitHub", p.ink_dim));
         }
-        chips.extend(comment.asked.as_ref().map(|asked| self.chip(self.told(asked), p.active)));
+        chips.extend(comment.asked.as_ref().map(|asked| self.chip(Self::told(asked), p.active)));
         chips
     }
 
     /// Whether a message for the agent has reached it.
-    fn told(&self, asked: &Asked) -> &'static str {
+    fn told(asked: &Asked) -> &'static str {
         match asked.sent_at {
             Some(_) => "sent to agent",
-            None if self.agent_off() => "saved for agent",
             None => "waiting for agent",
         }
     }
@@ -265,7 +259,7 @@ impl ReviewPane {
             return Some(("in review", p.accent_lt));
         }
         if let Some(asked) = &reply.asked {
-            return Some((self.told(asked), p.active));
+            return Some((Self::told(asked), p.active));
         }
         // Only a thread that others read leaves any doubt about who can see an agent's answer.
         comment.on_github().then_some(("not on GitHub", p.active))
@@ -535,12 +529,11 @@ impl ReviewPane {
         let own = comment.by == By::You;
         let takes_a_push = self.on().is_some_and(|subject| subject.takes_a_push());
         if !comment.resolved() {
-            let ask = if self.agent_off() { "save for agent" } else { "ask agent" };
             match &comment.asked {
                 None => {
                     let on = id.clone();
                     out.push(
-                        self.word(&named("ask"), (IconName::Bot, ask))
+                        self.word(&named("ask"), (IconName::Bot, "ask agent"))
                             .on_click(cx.listener(move |pane, _, _, cx| {
                                 pane.change(format!("ask-{on}"), &on, true, cx, |c| c.asked = Some(Asked::default()));
                             }))
@@ -810,7 +803,6 @@ impl ReviewPane {
 
     fn talk_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
-        let off = self.agent_off();
         let agents = self.card.iter().flat_map(|card| &card.agents);
         let statuses: Vec<&str> = agents.filter_map(|agent| agent.status.as_deref()).collect();
         let doing = match () {
@@ -831,21 +823,11 @@ impl ReviewPane {
             .children((doing.map(|(word, _)| word) == Some("working")).then(|| crate::throb::spinner(p.active)))
             .child(div().flex_1())
             .child(
-                self.sign("terminal", IconName::SquareKanban)
+                self.sign("board", IconName::SquareKanban)
                     .tooltip(tip("show on board"))
                     .on_click(cx.listener(|pane, _, _, cx| pane.show_task(cx))),
             )
-            .child(
-                div().debug_selector(|| "pane-agent".to_string()).child(
-                    Switch::new("pane-agent")
-                        .label("agent")
-                        .checked(!off)
-                        .xsmall()
-                        .text_color(p.ink_dim)
-                        .tooltip("while this is off, comments are saved and not sent")
-                        .on_click(cx.listener(move |pane, _: &bool, _, cx| pane.turn_agent(off, cx))),
-                ),
-            )
+            .children(self.agent_button(cx))
             .into_any_element()
     }
 
@@ -947,7 +929,6 @@ impl ReviewPane {
         let open = self.open_one();
         let github = open.is_some_and(|comment| comment.thread.is_some());
         let theirs = self.on().is_some_and(|on| on.theirs());
-        let off = self.agent_off();
         let ways: Vec<Way> = match (github, theirs) {
             (true, true) => vec![Way::Hold, Way::Ask],
             (true, false) => vec![Way::Ask, Way::Hold],
@@ -960,20 +941,18 @@ impl ReviewPane {
         let buttons = ways.into_iter().enumerate().map(|(at, way)| {
             let label = match way {
                 Way::Hold => "add to review",
-                _ if off && open.is_some() => "save for agent",
                 _ if open.is_some() => "ask agent",
                 _ => "send",
             };
             let name = if at == 0 { "say".to_string() } else { format!("say-{}", label.replace(' ', "-")) };
-            let still = empty || (off && open.is_none());
             let button = if beside {
-                self.send_button(still)
-            } else if at == 0 && !still {
+                self.send_button(empty)
+            } else if at == 0 && !empty {
                 self.gold(&name, crate::keys::shown(&format!("{label}  \u{2318}\u{21b5}")))
             } else {
                 self.button(&name, label)
             };
-            button.when(!still, |b| b.on_click(cx.listener(move |pane, _, window, cx| pane.say_to(way, window, cx))))
+            button.when(!empty, |b| b.on_click(cx.listener(move |pane, _, window, cx| pane.say_to(way, window, cx))))
         });
         div()
             .flex_none()

@@ -245,9 +245,6 @@ pub struct Book {
     pub task: String,
     /// How many ids have been given out.
     pub given: u32,
-    /// Nothing is sent to an agent while this is on.
-    #[serde(skip_serializing_if = "is_false")]
-    pub agent_off: bool,
     pub comments: Vec<Comment>,
     /// The pending review's own text.
     #[serde(skip_serializing_if = "String::is_empty")]

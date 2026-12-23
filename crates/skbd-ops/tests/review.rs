@@ -271,16 +271,13 @@ fn comments_reach_the_agent_whole_and_in_order_however_they_are_sent() {
 }
 
 #[test]
-fn a_comment_waits_for_a_blocked_agent_and_for_one_that_is_turned_off() {
+fn a_comment_waits_for_a_blocked_agent() {
     let bench = Bench::new(json!({}));
     let id = bench.comment(Version::Pushed, "a.txt:2", asks("Why?"));
     bench.agent_is(Some("blocked"));
     assert!(comments::send(&bench.ops, "t-7").unwrap().waits.unwrap().contains("waiting on an answer"));
-    comments::set_agent(&bench.ops, "t-7", false).unwrap();
-    bench.agent_is(Some("idle"));
-    assert!(comments::send(&bench.ops, "t-7").unwrap().waits.unwrap().contains("turned off"));
     assert!(bench.told().is_empty());
-    comments::set_agent(&bench.ops, "t-7", true).unwrap();
+    bench.agent_is(Some("idle"));
     assert_eq!(comments::send(&bench.ops, "t-7").unwrap().sent, 1);
     assert!(bench.get(&id).asked.unwrap().sent_at.is_some());
 }

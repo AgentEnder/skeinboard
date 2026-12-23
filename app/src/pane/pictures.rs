@@ -460,6 +460,32 @@ pub fn draw(out: &Path, room: (f32, f32), cx: &mut VisualTestAppContext) {
             }),
         ),
         ("pane-renamed-edited", Box::new(|pane, _, cx| pane.open_file("web/usage/meter.ts", None, cx))),
+        (
+            "pane-agent",
+            Box::new(|pane, window, cx| {
+                let board = pane.board.upgrade().expect("the board is there");
+                board.update(cx, |view, cx| {
+                    let said = b"\x1b[1m> Does this run once per request, or once per client?\x1b[0m\r\n\r\n\x1b[32m*\x1b[0m Read(src/server.rs)\r\n\x1b[32m*\x1b[0m Bash(cargo test limits)\r\n  test a_burst_at_midnight ... \x1b[32mok\x1b[0m\r\n";
+                    view.hub.update(cx, |hub, cx| {
+                        hub.seed("work", Some("working"), said, cx);
+                        hub.seed("review", Some("idle"), b"$ ", cx);
+                    });
+                    let agents = ["work", "review"].map(|action| crate::model::Herdr {
+                        action: Some(action.into()),
+                        kind: Some("claude".into()),
+                        driver: Some("builtin".into()),
+                        term: Some(format!("term-{action}")),
+                        status: Some("working".into()),
+                        ..Default::default()
+                    });
+                    // The review board holds copies of the tasks it lists.
+                    for task in view.board.groups.values_mut().flatten().filter(|task| task.id == TASK) {
+                        task.agents = agents.to_vec();
+                    }
+                });
+                pane.watch_agent(window, cx);
+            }),
+        ),
     ];
     for (name, step) in steps {
         cx.update_window(window.into(), |_, window, cx| {

@@ -1,6 +1,7 @@
 //! The review pane: one task's changes in a tab of the board, with a file tree, the
 //! source and the talk about it side by side.
 
+mod agent;
 mod complete;
 mod find;
 mod gutter;
@@ -440,6 +441,9 @@ impl ReviewPane {
 
     pub fn wear(&mut self, palette: Palette, cx: &mut Context<Self>) {
         self.palette = palette;
+        if let Some(post::Sheet::Agent(watch)) = &self.sheet {
+            watch.surface.update(cx, |surface, cx| surface.set_palette(palette, cx));
+        }
         cx.notify();
     }
 
@@ -638,17 +642,6 @@ impl ReviewPane {
         let task = self.task.clone();
         let job = move || cli::run(|ops| skbd_ops::github::ready(ops, &task, Some(&pr.r#ref)));
         self.act("ready", cx, job, |_, _, _| {});
-    }
-
-    fn turn_agent(&mut self, on: bool, cx: &mut Context<Self>) {
-        let task = self.task.clone();
-        let job = move || {
-            cli::run(|ops| {
-                comments::set_agent(ops, &task, on)?;
-                if on { comments::send(ops, &task).map(drop) } else { Ok(()) }
-            })
-        };
-        self.act("agent", cx, job, |_, _, _| {});
     }
 
     // --- keys ---------------------------------------------------------------

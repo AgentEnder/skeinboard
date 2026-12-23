@@ -262,8 +262,12 @@ impl BoardView {
 
     /// The terminal tabs of the task whose details are open.
     pub fn detail_tabs(&self, cx: &App) -> Vec<TermTab> {
-        let task = self.detail.as_deref().and_then(|id| self.shown_task(id));
-        task.map(|t| self.tabs_of(t, cx)).unwrap_or_default()
+        self.detail.as_deref().map(|id| self.agent_tabs(id, cx)).unwrap_or_default()
+    }
+
+    /// The terminal tabs of one task.
+    pub(crate) fn agent_tabs(&self, id: &str, cx: &App) -> Vec<TermTab> {
+        self.shown_task(id).map(|t| self.tabs_of(t, cx)).unwrap_or_default()
     }
 
     /// The built-in terminal of the agent `skbd focus` would pick on a task:

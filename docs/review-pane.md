@@ -103,7 +103,9 @@ The agent answers in the thread. It can also change the code, as one commit for 
 
 An agent marks a comment **addressed** when it has dealt with it. Only you resolve one. If you reply instead, it is no longer addressed until the agent says so again.
 
-The **agent** switch turns the agent off. While it is off, **ask agent** reads **save for agent**, and those comments are sent when you turn it on again. A comment also waits while the agent has a question for you, because typed text would answer the question.
+**agent** over the chat opens the agent's terminal over the pane, where you can watch it work and type to it. It has a tab for each of the task's agents. `esc` closes it, and `shift-esc` sends the agent an escape. An agent in another multiplexer is brought up there.
+
+A comment waits while the agent has a question for you, because typed text would answer the question.
 
 On a PR that takes no push from you, the agent answers and suggests, and edits nothing.
 
@@ -136,7 +138,7 @@ Each message in such a thread says where it is. The ones that are not on the PR 
 
 ## Create the PR
 
-A task with a worktree and no PR has **create PR**. The task's agent writes the title and the description from the repo's template, and you edit them. With no agent, or with the agent off, they start from the commit messages and the template. **draft** is ticked at first. **create** pushes the branch, opens the PR and ties it to the task.
+A task with a worktree and no PR has **create PR**. The task's agent writes the title and the description from the repo's template, and you edit them. With no agent, they start from the commit messages and the template. **draft** is ticked at first. **create** pushes the branch, opens the PR and ties it to the task.
 
 ## Keys
 

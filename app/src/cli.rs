@@ -154,7 +154,7 @@ fn talks(board: &Board) -> std::collections::HashMap<String, Talk> {
                 needs_you: comment.needs_you(),
                 unread: comment.unread(),
             });
-            let waits = !book.agent_off && book.comments.iter().any(comments::Comment::waits_to_send);
+            let waits = book.comments.iter().any(comments::Comment::waits_to_send);
             Some((task.id.clone(), Talk { threads: threads.collect(), waits }))
         })
         .collect()

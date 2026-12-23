@@ -337,10 +337,6 @@ pub fn send(ops: &Ops, id: &str) -> Result<Sending> {
         let book = read(&ops.store.dir, &task.id)?;
         let queue = waiting(&book);
         let Some(first) = queue.first() else { return Ok(sending) };
-        if book.agent_off {
-            sending.waits = Some("the agent is turned off".to_string());
-            return Ok(sending);
-        }
         let task = ops.task_of(&task.id)?;
         let statuses = ops.statuses(&task.front);
         let to = agent_for(&task.front, &statuses, first);
@@ -482,14 +478,6 @@ fn rules(front: &Front, comment: &Comment, name: &str) -> String {
     format!(
         "{answer}{github} A question needs only an answer. When it asks for a change, make it {place}, commit that change alone in one commit, and do not push. Then run `skbd reply {name} --addressed \"what you did\"`. When you need an answer from the person to go on, add --needs-you to your reply."
     )
-}
-
-/// Turn the agent on or off for a task. What waited goes out with the next [`send`].
-pub fn set_agent(ops: &Ops, task: &str, on: bool) -> Result<()> {
-    Ok(change(&ops.store.dir, task, |book| {
-        book.agent_off = !on;
-        Ok(())
-    })?)
 }
 
 /// Whether one of the task's agents is in the middle of a turn.

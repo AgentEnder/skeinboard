@@ -1207,3 +1207,39 @@ fn a_path_typed_after_an_at_sign_is_completed_from_the_root_or_the_open_file(cx:
     no_failure(&pane, cx);
     assert_eq!(bench.comments().len(), 1);
 }
+
+#[gpui::test]
+fn the_agent_button_opens_its_terminal_over_the_pane(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let record = bench.ops.store.dir.join("tasks").join(format!("{TASK}.md"));
+    let agents: String = ["lead", "second"]
+        .map(|name| format!("- name: {name}\n  mux:\n    driver: builtin\n    term: term-{name}\n    action: {name}\n"))
+        .concat();
+    let text = std::fs::read_to_string(&record).unwrap();
+    std::fs::write(&record, text.replacen("---\n", &format!("---\nagents:\n{agents}"), 1)).unwrap();
+    let (view, cx) = bench.board(cx);
+    view.update(cx, |view, cx| view.open_pane(TASK, None, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("pane-agent").is_none(), "an agent with no terminal has nothing to show");
+
+    let [lead, second] = [("lead", "working"), ("second", "blocked")].map(|(name, state)| {
+        view.update(cx, |view, cx| view.hub.update(cx, |hub, cx| hub.seed(name, Some(state), b"$ ready", cx)))
+    });
+    let typed = |session: &crate::term::Session| session.typed.lock().unwrap().clone();
+    view.update(cx, |view, cx| view.reload(cx));
+    cx.run_until_parked();
+    click(cx, "pane-agent");
+    bounds(cx, "pane-agent-sheet");
+    cx.simulate_input("yes");
+    assert_eq!((typed(&lead), typed(&second)), (vec![], b"yes".to_vec()), "the one that asks comes first");
+    click(cx, "pane-agent-term-lead");
+    cx.simulate_input("jk");
+    assert_eq!(typed(&lead), b"jk", "its tab gives another the keyboard, and the pane's keys are the terminal's");
+
+    press(cx, "escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("pane-agent-sheet").is_none());
+    assert!(cx.debug_bounds("review-pane").is_some(), "escape closes the terminal alone");
+    cx.simulate_input("x");
+    assert_eq!(typed(&lead), b"jk", "the pane has the keyboard again");
+}

@@ -12,6 +12,7 @@ use skbd_ops::comments::{self, By, Comment};
 use skbd_ops::posting::{self, Event, Plan, Way};
 
 use super::ReviewPane;
+use super::agent::Watch;
 use crate::card::MONO;
 use crate::cli;
 use crate::overlay::tip;
@@ -31,6 +32,8 @@ pub(super) enum Sheet {
         sha: String,
         state: Option<Entity<DiffState>>,
     },
+    /// The terminal of an agent of the task.
+    Agent(Watch),
 }
 
 pub(super) struct NewPr {
@@ -51,7 +54,7 @@ impl Sheet {
         match self {
             Sheet::Look { summary, .. } => vec![summary.clone()],
             Sheet::NewPr(new) => vec![new.title.clone(), new.body.clone()],
-            Sheet::Commit { .. } => Vec::new(),
+            Sheet::Commit { .. } | Sheet::Agent(_) => Vec::new(),
         }
     }
 }
@@ -147,7 +150,7 @@ impl ReviewPane {
         let heard = Self::completes(&body, window, cx);
         self.sheet =
             Some(Sheet::NewPr(NewPr { title, body, draft: true, asked: false, came: None, filled, _heard: heard }));
-        let asks = !self.agent_off() && !self.live_agents().is_empty();
+        let asks = !self.live_agents().is_empty();
         self.act(
             "proposed",
             cx,
@@ -233,11 +236,11 @@ impl ReviewPane {
         let (name, title, body, foot) = match self.sheet.as_ref()? {
             Sheet::Look { plan, summary, event, .. } => {
                 let (body, foot) = self.look_view(plan.as_ref(), summary, *event, cx);
-                ("pane-look", "post review".to_string(), body, foot)
+                ("pane-look", "post review".into_any_element(), body, foot)
             }
             Sheet::NewPr(new) => {
                 let (body, foot) = self.new_pr_view(new, cx);
-                ("pane-new-pr", "create PR".to_string(), body, foot)
+                ("pane-new-pr", "create PR".into_any_element(), body, foot)
             }
             Sheet::Commit { sha, state } => {
                 let body = match state {
@@ -248,15 +251,28 @@ impl ReviewPane {
                     }
                     None => crate::throb::spinner(p.ink_dim).into_any_element(),
                 };
-                ("pane-commit", sha.get(..12).unwrap_or(sha).to_string(), vec![body], None)
+                let name = SharedString::from(sha.get(..12).unwrap_or(sha).to_string());
+                ("pane-commit", name.into_any_element(), vec![body], None)
             }
+            Sheet::Agent(watch) => {
+                ("pane-agent-sheet", self.agent_tabs(watch, cx), vec![watch.surface.clone().into_any_element()], None)
+            }
+        };
+        // A terminal fills its sheet and scrolls by itself.
+        let fills = matches!(self.sheet, Some(Sheet::Agent(_)));
+        let inside = div().id(name).flex_1().min_h(px(0.));
+        let inside = if fills {
+            inside.p(px(6.)).children(body).into_any_element()
+        } else {
+            let body = div().flex().flex_col().gap(px(10.)).p(px(16.)).children(body);
+            inside.overflow_y_scrollbar().child(body).into_any_element()
         };
         let sheet = div()
             .debug_selector(move || name.to_string())
             .occlude()
             .flex()
             .flex_col()
-            .w(px(860.))
+            .map(|sheet| if fills { sheet.w(px(1160.)).h(gpui::relative(0.88)) } else { sheet.w(px(860.)) })
             .max_w(gpui::relative(0.94))
             .max_h(gpui::relative(0.92))
             .rounded(px(10.))
@@ -274,21 +290,14 @@ impl ReviewPane {
                     .border_b_1()
                     .border_color(p.line)
                     .font_weight(FontWeight::BOLD)
-                    .child(SharedString::from(title))
+                    .child(title)
                     .child(div().flex_1())
                     .child(
                         self.sign("sheet-close", IconName::X)
                             .on_click(cx.listener(|pane, _, _, cx| pane.close_sheet(cx))),
                     ),
             )
-            .child(
-                div()
-                    .id(name)
-                    .flex_1()
-                    .min_h(px(0.))
-                    .overflow_y_scrollbar()
-                    .child(div().flex().flex_col().gap(px(10.)).p(px(16.)).children(body)),
-            )
+            .child(inside)
             .children(foot.map(|foot| {
                 div()
                     .flex()
@@ -507,7 +516,7 @@ impl ReviewPane {
             self.button("create", "create").text_color(p.ink_faint)
         };
         let mut foot = vec![div().debug_selector(|| "pane-draft".to_string()).child(draft).into_any_element()];
-        if !new.asked && !self.agent_off() {
+        if !new.asked {
             let ask = cx.listener(|pane, _, _, cx| pane.ask_for_text(cx));
             foot.push(
                 self.word("ask-text", (IconName::Bot, "ask agent to write this")).on_click(ask).into_any_element(),

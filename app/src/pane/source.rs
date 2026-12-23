@@ -552,13 +552,8 @@ impl ReviewPane {
         ways
     }
 
-    pub(super) fn agent_off(&self) -> bool {
-        self.reading.as_ref().is_some_and(|reading| reading.book.agent_off)
-    }
-
-    fn way_label(&self, way: Way) -> &'static str {
+    fn way_label(way: Way) -> &'static str {
         match way {
-            Way::Ask if self.agent_off() => "save for agent",
             Way::Ask => "ask agent",
             Way::Hold => "add to review",
             Way::Apply => "apply",
@@ -660,7 +655,7 @@ impl ReviewPane {
             ))
         });
         let buttons = self.ways(writing).into_iter().enumerate().map(|(at, way)| {
-            let label = self.way_label(way);
+            let label = Self::way_label(way);
             let name = format!("{}-{id}", label.replace(' ', "-"));
             let button = if at == 0 {
                 self.gold(&name, crate::keys::shown(&format!("{label}  \u{2318}\u{21b5}")))
