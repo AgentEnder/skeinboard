@@ -11,6 +11,7 @@ use skbd_ops::posting::{Files, is_on};
 use skbd_ops::{Ops, said, thread};
 use skbd_worktrees::changes::{Changed, Span, Standing, Version};
 
+use super::mention::Names;
 use crate::cli::{self, Done};
 
 /// A file with more text than this is not shown whole.
@@ -30,6 +31,8 @@ pub struct Look {
     pub files: Vec<Changed>,
     /// For each comment of this subject, the path it shows under and its place there.
     pub spots: HashMap<String, (String, Spot)>,
+    /// What the words of a comment can name.
+    pub names: Arc<Names>,
 }
 
 pub struct Reading {
@@ -103,7 +106,10 @@ fn look(subject: &Subject, version: Version, book: &Book) -> skbd_ops::Result<Lo
             (comment.id.clone(), (path, within.spot(place)))
         });
     let spots = spots.collect();
-    Ok(Look { spots, span: Arc::new(span), files })
+    let place = &subject.place;
+    let roots = place.worktree.iter().chain([&place.checkout]).cloned().collect();
+    let names = Arc::new(Names::new(roots, span.paths()?, &files));
+    Ok(Look { spots, names, span: Arc::new(span), files })
 }
 
 /// Bring what GitHub has up to date here: the pull request's commits and its threads.

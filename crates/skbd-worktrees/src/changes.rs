@@ -383,6 +383,15 @@ impl Span {
         Ok(files)
     }
 
+    /// The path of every file git tracks at the head.
+    pub fn paths(&self) -> Result<Vec<String>> {
+        let listed = match &self.head {
+            At::Commit(sha) => raw(&self.dir, &["ls-tree", "-r", "-z", "--name-only", "--full-tree", sha])?,
+            At::Tree(tree) => raw(tree, &["ls-files", "-z"])?,
+        };
+        Ok(pieces(&listed).collect())
+    }
+
     /// One file's patch, with the whole file around its changes unless the file is very large.
     pub fn patch(&self, file: &Changed) -> Result<String> {
         if let (true, At::Tree(tree)) = (file.untracked, &self.head) {
@@ -915,6 +924,22 @@ mod tests {
         assert_eq!(paths("SECONDS"), ["src/0.rs"], "a capital makes case count");
         assert_eq!(paths("s.c"), [""; 0], "the text is not a pattern");
         assert_eq!(paths("  "), [""; 0]);
+    }
+
+    #[test]
+    fn the_paths_are_those_of_the_version_on_screen() {
+        let repo = repo();
+        write(&repo.tree, "src/only here.rs", "");
+        commit(&repo.tree, "one more");
+        let place = place(&repo);
+        place.fetch().unwrap();
+        let has = |version| {
+            let paths = place.span(version).unwrap().paths().unwrap();
+            assert!(paths.contains(&"src/a.rs".to_string()), "{paths:?}");
+            paths.contains(&"src/only here.rs".to_string())
+        };
+        assert!(has(Version::Local));
+        assert!(!has(Version::Pushed));
     }
 
     #[test]

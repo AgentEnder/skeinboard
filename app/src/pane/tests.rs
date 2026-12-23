@@ -595,6 +595,31 @@ fn a_community_review_goes_from_the_review_board_to_a_posted_review(cx: &mut Tes
 }
 
 #[gpui::test]
+fn a_file_named_in_a_comment_opens_at_its_line(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let place = Place { path: "src/b.rs".into(), lines: Some((5, 5)), ..Place::default() };
+    let id = bench.add(Comment { place, text: "src/a.rs:60 has the same".into(), ..Comment::default() });
+    let (pane, cx) = bench.open(cx);
+    click(cx, &format!("talk-{id}"));
+    settle(cx);
+    assert_eq!(here(&pane, cx), "src/b.rs");
+    // The words are above the row of actions, and start where it does.
+    let actions = bounds(cx, &format!("pane-resolve-{id}"));
+    let card = bounds(cx, &format!("thread-at-{id}"));
+    let mut at = gpui::point(card.left() + px(24.), actions.top());
+    while here(&pane, cx) == "src/b.rs" && at.y > card.top() {
+        at.y -= px(4.);
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+    }
+    assert_eq!(here(&pane, cx), "src/a.rs");
+    assert_eq!(pane.read_with(cx, |pane, _| pane.here.line), Some(60));
+    press(cx, "cmd-[");
+    cx.run_until_parked();
+    assert_eq!(here(&pane, cx), "src/b.rs");
+}
+
+#[gpui::test]
 fn a_thread_is_answered_and_resolved_from_its_card(cx: &mut TestAppContext) {
     let bench = Bench::new(None);
     let place = Place { path: "src/b.rs".into(), lines: Some((5, 5)), ..Place::default() };

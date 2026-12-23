@@ -3,6 +3,7 @@
 
 mod find;
 mod load;
+mod mention;
 pub(crate) mod open;
 mod pick;
 #[cfg(all(feature = "pictures", unix))]

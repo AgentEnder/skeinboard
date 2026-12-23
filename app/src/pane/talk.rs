@@ -11,6 +11,7 @@ use skbd_ops::comments::{self, Asked, By, Comment, Reply, Spot};
 use skbd_ops::thread::{Entry, From};
 
 use super::ReviewPane;
+use super::mention::target;
 use super::source::{Kind, Way};
 use crate::card::MONO;
 use crate::overlay::tip;
@@ -329,7 +330,26 @@ impl ReviewPane {
 
     /// Prose, at one size wherever it is drawn.
     pub(super) fn words(&self, id: String, text: &str, cx: &Context<Self>) -> AnyElement {
-        let text = crate::blocks::markdown(&self.palette, id, text.to_string(), px(13.), cx);
+        let names = self.reading.as_ref().and_then(|reading| Some(reading.look.as_ref()?.names.clone()));
+        let linked = names.and_then(|names| names.link(text)).unwrap_or_else(|| text.to_string());
+        let pane = cx.weak_entity();
+        let text = crate::blocks::markdown(&self.palette, id, linked, px(13.), cx)
+            .on_link_click(move |address, _, _, cx| match target(address) {
+                Some((path, line)) => drop(pane.update(cx, |pane, cx| {
+                    // The press gave these words the keyboard, and they leave the screen.
+                    pane.left_box = true;
+                    pane.open_file(path, line, cx);
+                })),
+                None => cx.open_url(address),
+            })
+            .link_tooltip(|address, window, cx| {
+                let about = match target(address) {
+                    Some((path, Some(line))) => format!("{path}:{line}"),
+                    Some((path, None)) => path.to_string(),
+                    None => address.to_string(),
+                };
+                tip(about)(window, cx)
+            });
         div().text_size(px(13.)).child(text).into_any_element()
     }
 
