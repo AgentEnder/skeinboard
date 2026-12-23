@@ -1000,7 +1000,7 @@ impl ReviewPane {
                 }
             }
         }
-        let (boxes, veils) = self.hunk_marks(&shown.page.path, &path);
+        let (tick_places, veils) = self.hunk_marks(&shown.page.path, &path);
         marked.extend(veils);
         // The kit lets go of its own marks when the pointer moves on, and what is picked stays picked.
         if let Some((on, side, Picked { lines, span: Some(span) })) = &self.source.picked
@@ -1036,9 +1036,9 @@ impl ReviewPane {
                     .unwrap_or_else(|_| div().into_any_element())
             })
             .decorations(marked)
-            .gutter_markers(boxes)
+            .gutter_markers(tick_places)
             .render_gutter_marker(move |marker, _, cx| {
-                let drawn = ticks.update(cx, |pane, cx| pane.hunk_box(marker.position(), cx)).ok().flatten();
+                let drawn = ticks.update(cx, |pane, cx| pane.hunk_tick(marker.position(), cx)).ok().flatten();
                 drawn.unwrap_or_else(|| div().into_any_element())
             })
             .span_highlights(spans)

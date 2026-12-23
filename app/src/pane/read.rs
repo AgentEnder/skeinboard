@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use gpui::assets::IconName;
 use gpui::component::diff::{DiffDecoration, DiffGutterMarker, DiffLinePosition, DiffLineRange, DiffSide};
-use gpui::{AnyElement, Context, SharedString, prelude::*};
+use gpui::{AnyElement, Context, SharedString, prelude::*, px};
 use skbd_ops::comments::{self, Book};
 use skbd_worktrees::changes::Change;
 
@@ -118,44 +118,65 @@ impl ReviewPane {
         self.sign(name, icon).tooltip(tip(about))
     }
 
-    /// A box beside the first line of each hunk, and a veil over the hunks that are read.
+    /// A place for a tick on every line of each hunk, and a veil over the hunks that are read.
     pub(super) fn hunk_marks(&self, path: &str, name: &SharedString) -> (Vec<DiffGutterMarker>, Vec<DiffDecoration>) {
-        let (mut boxes, mut veils) = (Vec::new(), Vec::new());
-        let Some(reading) = &self.reading else { return (boxes, veils) };
-        for (nth, change) in reading.changes(path).iter().enumerate() {
+        let (mut ticks, mut veils) = (Vec::new(), Vec::new());
+        let Some(reading) = &self.reading else { return (ticks, veils) };
+        for change in reading.changes(path) {
+            let read = reading.has_read(path, change);
             let sides = [(DiffSide::Original, change.old), (DiffSide::Modified, change.new)];
-            let mut sides = sides.into_iter().filter_map(|(side, lines)| Some((side, lines?))).peekable();
-            if let Some((side, (first, _))) = sides.peek() {
-                boxes.push(DiffGutterMarker::new(nth, DiffLinePosition::new(name.clone(), *side, *first)));
-            }
-            if reading.has_read(path, change) {
-                let veil = mix(self.palette.bg, CLEAR, 0.6);
-                veils.extend(sides.map(|(side, (first, last))| {
-                    DiffDecoration::new(DiffLineRange::new(name.clone(), side, first, last)).with_background(veil)
-                }));
+            for (side, (first, last)) in sides.into_iter().filter_map(|(side, lines)| Some((side, lines?))) {
+                for line in first..=last {
+                    ticks.push(DiffGutterMarker::new(ticks.len(), DiffLinePosition::new(name.clone(), side, line)));
+                }
+                if read {
+                    let range = DiffLineRange::new(name.clone(), side, first, last);
+                    veils.push(DiffDecoration::new(range).with_background(mix(self.palette.bg, CLEAR, 0.6)));
+                }
             }
         }
-        (boxes, veils)
+        (ticks, veils)
     }
 
-    /// The box of the hunk that starts at a line of the file on screen.
-    pub(super) fn hunk_box(&self, at: &DiffLinePosition, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The tick on a line of a hunk, which marks the whole hunk. A hunk that is
+    /// read keeps the one on its first line. The rest show under the pointer.
+    pub(super) fn hunk_tick(&self, at: &DiffLinePosition, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (path, reading) = (self.here.path.clone()?, self.reading.as_ref()?);
-        let starts = |change: &&Change| {
-            let lines = if at.side() == DiffSide::Original { change.old } else { change.new };
-            lines.is_some_and(|(first, _)| first == at.line())
+        let old = at.side() == DiffSide::Original;
+        let on = |change: &&Change| {
+            let lines = if old { change.old } else { change.new };
+            lines.is_some_and(|(first, last)| (first..=last).contains(&at.line()))
         };
-        let nth = reading.changes(&path).iter().position(|change| starts(&change))?;
+        let nth = reading.changes(&path).iter().position(|change| on(&change))?;
         let change = &reading.changes(&path)[nth];
         let (read, mark) = (reading.has_read(&path, change), change.mark.clone());
-        let color = if read { self.palette.good } else { self.palette.ink_faint };
+        let top = if old { change.old } else { change.new.filter(|_| change.old.is_none()) };
+        let leads = top.is_some_and(|(first, _)| first == at.line());
         let press = cx.listener(move |pane, _, _, cx| {
             let which = Which::from([(path.clone(), BTreeSet::from([mark.clone()]))]);
             pane.keep_read(which, !read, cx);
         });
+        let p = self.palette;
+        let name = match (leads, old) {
+            (true, _) => format!("pane-hunk-{nth}"),
+            (_, true) => format!("pane-hunk-{nth}-old-{}", at.line()),
+            (_, false) => format!("pane-hunk-{nth}-new-{}", at.line()),
+        };
+        let selector = name.clone();
         Some(
-            self.read_box(&format!("hunk-{nth}"), "hunk", "", read)
-                .text_color(color)
+            crate::kit::button(SharedString::from(name))
+                .debug_selector(move || selector.clone())
+                .size_full()
+                .flex()
+                .items_center()
+                // Clear of the plus or minus that follows.
+                .pl(px(2.))
+                .cursor_pointer()
+                .text_color(p.ink_faint)
+                .when(!(read && leads), |tick| tick.opacity(0.).group_hover("diff-line", |tick| tick.opacity(1.)))
+                .hover(|tick| tick.text_color(p.ink))
+                .tooltip(tip(format!("mark hunk as {}", if read { "unread" } else { "read" })))
+                .child(crate::kit::sign(IconName::Check, 11.))
                 .on_click(press)
                 .into_any_element(),
         )

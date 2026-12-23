@@ -46,7 +46,7 @@ The stack holds the PRs that have a task on your board. To add one that is missi
 
 ### Mark what you have read
 
-The box in the bar over the source marks the file as read, and so does `r`. A box appears on a row of the file list under the pointer, and the one on a folder marks every changed file in it. The box beside the first line of a change marks only that change. Press a box again to take the mark off.
+The box in the bar over the source marks the file as read, and so does `r`. A box appears on a row of the file list under the pointer, and the one on a folder marks every changed file in it. Point at a line of a change and press the tick beside its number to mark only that change. One that is read keeps a tick on its first line. Press a box or a tick again to take the mark off.
 
 A file is read when all its changes are. It fades in the list, and a folder closes once everything in it is read. You can still open one.
 
