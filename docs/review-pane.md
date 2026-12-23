@@ -70,6 +70,8 @@ When an agent edits a file, only that file is read again. The source stays on th
 
 Press the **+** beside a line to comment on it, or hold it and drag up or down to take in more lines. You can also drag over the text, or over the line numbers, and press `c`. Use the comment icon above the source for the whole file. Right-click a file or a folder in the tree to comment on it.
 
+Type `@` in a comment, a reply or a message to name a file. The list has the files whose path has what you type in it, with the ones the PR changes first. `@src/lim` looks from the root of the repository, and `@./lim` or `@../lim` looks from the folder of the open file. Choose with the arrows and press `enter` or `tab`, or `escape` to shut the list. The path goes in from the root of the repository either way, and becomes a link.
+
 Every open thread has a box under it for your reply. `escape` leaves the box and keeps what you typed.
 
 A new comment has two buttons, and so does a reply to a thread on GitHub. `cmd-enter` presses the first one.

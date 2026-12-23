@@ -518,6 +518,7 @@ impl ReviewPane {
         };
         let code = kept.code.map(|code| area(code, "replacement code", cx));
         let words = area(kept.words, hint, cx);
+        heard.push(Self::completes(&words, window, cx));
         let first = code.as_ref().unwrap_or(&words).clone();
         self.writing.push(Writing { id, kind: kept.kind, words, code, who: kept.who, _heard: heard });
         first
@@ -686,6 +687,7 @@ impl ReviewPane {
                     .on_click(cx.listener(move |pane, _, window, cx| pane.cancel(id, window, cx)))
             });
             return area(&writing.words)
+                .children(self.offer_view(&writing.words, cx))
                 .debug_selector(move || selector)
                 .on_mouse_down(gpui::MouseButton::Left, super::typed_in(&writing.words))
                 .children(used.then(|| foot.children(clear).p(px(5.))))
@@ -705,7 +707,7 @@ impl ReviewPane {
                 div().font_family(MONO).text_size(px(10.)).text_color(p.ink_faint).child(SharedString::from(place))
             }))
             .children(writing.code.as_ref().map(|code| area(code).font_family(MONO)))
-            .child(area(&writing.words))
+            .child(area(&writing.words).children(self.offer_view(&writing.words, cx)))
             .child(
                 foot.child(
                     self.word(&format!("cancel-{id}"), "cancel")

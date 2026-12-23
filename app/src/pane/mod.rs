@@ -1,6 +1,7 @@
 //! The review pane: one task's changes in a tab of the board, with a file tree, the
 //! source and the talk about it side by side.
 
+mod complete;
 mod find;
 mod gutter;
 mod load;
@@ -139,6 +140,8 @@ pub struct ReviewPane {
     sheet: Option<post::Sheet>,
     /// The list that is open under the header.
     dropped: Option<stack::Drop>,
+    /// The files that fit the path being typed.
+    offer: Option<complete::Offer>,
     _heard: Vec<Subscription>,
 }
 
@@ -167,6 +170,7 @@ impl ReviewPane {
             InputEvent::Change => cx.notify(),
             _ => {}
         });
+        let completes = Self::completes(&say, window, cx);
         let gone = cx.on_release(|pane, cx| pane.save(cx));
         let quits = cx.on_app_quit(|pane, cx| {
             pane.save(cx);
@@ -214,7 +218,8 @@ impl ReviewPane {
             failure: None,
             sheet: None,
             dropped: None,
-            _heard: vec![heard, gone, quits],
+            offer: None,
+            _heard: vec![heard, completes, gone, quits],
         };
         for kept in saved.writing {
             pane.write(kept, false, window, cx);
@@ -1256,7 +1261,7 @@ impl Render for ReviewPane {
             .child(resizable_panel().size(px(260.)).size_range(px(150.)..px(520.)).child(self.tree_view(cx)))
             .child(resizable_panel().child(self.source_view(window, cx)))
             .child(resizable_panel().size(px(380.)).size_range(px(260.)..px(680.)).child(self.talk_view(cx)));
-        div()
+        Self::offer_keys(div(), cx)
             .debug_selector(|| "review-pane".to_string())
             .key_context("ReviewPane")
             .track_focus(&self.focus)

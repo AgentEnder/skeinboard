@@ -208,9 +208,22 @@ impl ReviewPane {
         cx.notify();
     }
 
+    /// What a list over the pane is drawn on.
+    pub(super) fn floating(&self) -> gpui::Div {
+        let p = self.palette;
+        div().occlude().py(px(4.)).rounded(px(8.)).border_1().border_color(p.line).bg(p.panel).shadow(vec![
+            gpui::BoxShadow {
+                color: mix(BLACK, CLEAR, 0.5).into(),
+                offset: gpui::point(px(0.), px(8.)),
+                blur_radius: px(24.),
+                spread_radius: px(0.),
+                inset: false,
+            },
+        ])
+    }
+
     /// A list under what opened it. A press anywhere else only shuts it.
     fn drop_list(&self, name: &'static str, wide: f32, rows: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.palette;
         let around = div().absolute().left(px(-8000.)).top(px(-8000.)).size(px(16000.)).occlude().on_mouse_down(
             gpui::MouseButton::Left,
             cx.listener(|pane, _, _, cx| {
@@ -218,7 +231,8 @@ impl ReviewPane {
                 cx.notify();
             }),
         );
-        let list = div()
+        let list = self
+            .floating()
             .id(name)
             .debug_selector(move || name.to_string())
             .absolute()
@@ -227,19 +241,6 @@ impl ReviewPane {
             .w(px(wide))
             .max_h(px(420.))
             .overflow_y_scroll()
-            .occlude()
-            .py(px(4.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.panel)
-            .shadow(vec![gpui::BoxShadow {
-                color: mix(BLACK, CLEAR, 0.5).into(),
-                offset: gpui::point(px(0.), px(8.)),
-                blur_radius: px(24.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
             .children(rows);
         let whole = div().absolute().top_0().left_0().child(around).child(list);
         gpui::deferred(whole).with_priority(2).into_any_element()

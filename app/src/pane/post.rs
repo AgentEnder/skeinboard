@@ -23,7 +23,7 @@ pub(super) enum Sheet {
         plan: Option<Plan>,
         summary: Entity<TextareaState>,
         event: Event,
-        _heard: Subscription,
+        _heard: [Subscription; 2],
     },
     /// The pull request that is about to be opened.
     NewPr(NewPr),
@@ -43,6 +43,7 @@ pub(super) struct NewPr {
     came: Option<(String, String)>,
     /// What the boxes held when they were last filled, which tells whether the person has typed since.
     filled: (String, String),
+    _heard: Subscription,
 }
 
 impl Sheet {
@@ -75,6 +76,7 @@ impl ReviewPane {
             InputEvent::Change => cx.notify(),
             _ => {}
         });
+        let heard = [heard, Self::completes(&summary, window, cx)];
         self.sheet = Some(Sheet::Look { plan: None, summary, event, _heard: heard });
         self.plan(cx);
         cx.notify();
@@ -142,7 +144,9 @@ impl ReviewPane {
         let title = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 3).placeholder("title"));
         let body = cx.new(|cx| TextareaState::new(window, cx).auto_grow(12, 26).placeholder("description"));
         let filled = Default::default();
-        self.sheet = Some(Sheet::NewPr(NewPr { title, body, draft: true, asked: false, came: None, filled }));
+        let heard = Self::completes(&body, window, cx);
+        self.sheet =
+            Some(Sheet::NewPr(NewPr { title, body, draft: true, asked: false, came: None, filled, _heard: heard }));
         let asks = !self.agent_off() && !self.live_agents().is_empty();
         self.act(
             "proposed",
@@ -333,7 +337,7 @@ impl ReviewPane {
     ) -> (Vec<AnyElement>, Option<Vec<AnyElement>>) {
         let p = self.palette;
         let theirs = self.on().is_some_and(|subject| subject.theirs());
-        let mut body = vec![self.area(summary).into_any_element()];
+        let mut body = vec![self.area(summary).children(self.offer_view(summary, cx)).into_any_element()];
         let Some(plan) = plan else {
             body.push(crate::throb::spinner(p.ink_dim).into_any_element());
             return (body, None);
@@ -471,7 +475,9 @@ impl ReviewPane {
 
     fn new_pr_view(&self, new: &NewPr, cx: &mut Context<Self>) -> (Vec<AnyElement>, Option<Vec<AnyElement>>) {
         let p = self.palette;
-        let mut body = vec![self.area(&new.title).into_any_element(), self.area(&new.body).into_any_element()];
+        let offer = self.offer_view(&new.body, cx);
+        let words = self.area(&new.body).children(offer);
+        let mut body = vec![self.area(&new.title).into_any_element(), words.into_any_element()];
         if new.asked {
             body.push(
                 div()

@@ -954,6 +954,7 @@ impl ReviewPane {
             _ => vec![Way::Ask],
         };
         let empty = self.say.read(cx).value().trim().is_empty();
+        let offer = self.offer_view(&self.say, cx);
         // One button goes beside the words, and a choice of two goes under them.
         let beside = open.is_none();
         let buttons = ways.into_iter().enumerate().map(|(at, way)| {
@@ -993,7 +994,8 @@ impl ReviewPane {
                         div()
                             .min_w(px(0.))
                             .when(beside, |words| words.flex_1())
-                            .child(Textarea::new(&self.say).appearance(false).text_size(px(13.))),
+                            .child(Textarea::new(&self.say).appearance(false).text_size(px(13.)))
+                            .children(offer),
                     )
                     .child(div().flex().flex_none().justify_end().gap(px(6.)).p(px(5.)).children(buttons)),
             )

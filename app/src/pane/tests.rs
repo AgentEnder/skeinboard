@@ -1156,3 +1156,54 @@ fn a_stack_is_walked_in_one_tab_and_opened_beside_it_when_asked(cx: &mut TestApp
     click(cx, "pane-stack-down");
     assert_eq!(on(cx), (both, "#7".to_string()));
 }
+
+#[gpui::test]
+fn a_path_typed_after_an_at_sign_is_completed_from_the_root_or_the_open_file(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    click(cx, "tree-src/a.rs");
+    let place = Place { path: "src/a.rs".into(), lines: Some((3, 3)), ..Place::default() };
+    cx.update(|window, cx| pane.update(cx, |pane, cx| pane.write_on(place, None, window, cx)));
+    cx.run_until_parked();
+    let text = |cx: &mut VisualTestContext| pane.read_with(cx, |pane, cx| pane.writing[0].words.read(cx).value());
+
+    cx.simulate_input("see @lib");
+    cx.run_until_parked();
+    bounds(cx, "pane-offer-lib.rs");
+    press(cx, "enter");
+    cx.run_until_parked();
+    assert_eq!(text(cx), "see lib.rs ");
+    assert!(cx.debug_bounds("pane-offer").is_none(), "the list is shut once a file is taken");
+
+    // Only what is beside the open file, and the arrows go round.
+    cx.simulate_input("@./");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("pane-offer-lib.rs").is_none());
+    let (first, second) = (bounds(cx, "pane-offer-src/a.rs"), bounds(cx, "pane-offer-src/b.rs"));
+    assert!(first.top() < second.top());
+    press(cx, "up");
+    press(cx, "tab");
+    cx.run_until_parked();
+    assert_eq!(text(cx), "see lib.rs src/b.rs ");
+
+    // Escape shuts the list alone, and it stays shut for that word.
+    cx.simulate_input("@a");
+    cx.run_until_parked();
+    bounds(cx, "pane-offer");
+    press(cx, "escape");
+    cx.simulate_input(".");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("pane-offer").is_none());
+    press(cx, "enter");
+    assert_eq!(text(cx), "see lib.rs src/b.rs @a.\n", "the key is the box's own again");
+
+    cx.simulate_input("@b");
+    cx.run_until_parked();
+    click(cx, "pane-offer-src/b.rs");
+    cx.simulate_input("too");
+    assert_eq!(text(cx), "see lib.rs src/b.rs @a.\nsrc/b.rs too", "a press takes a file and leaves the keyboard");
+    press(cx, "cmd-enter");
+    cx.run_until_parked();
+    no_failure(&pane, cx);
+    assert_eq!(bench.comments().len(), 1);
+}

@@ -79,6 +79,30 @@ impl Names {
         }
     }
 
+    /// The files that fit what is typed of a path, the likeliest first. After
+    /// `./` or `../` it is looked for from the folder of the open file, and
+    /// from the root of the repository otherwise.
+    pub fn offer(&self, word: &str, open: Option<&str>, most: usize) -> Vec<String> {
+        let Some((folder, rest)) = from_folder(word, open) else { return Vec::new() };
+        let rest = rest.to_lowercase();
+        let paths = self.by_name.values().flatten();
+        let mut found: Vec<_> = paths
+            .filter_map(|path| {
+                let under = path.strip_prefix(folder.as_str())?.to_lowercase();
+                let rank = (fit(&under, &rest)?, !self.changed.contains(path), under.matches('/').count(), path.len());
+                Some((rank, path))
+            })
+            .collect();
+        found.sort_unstable();
+        found.into_iter().take(most).map(|(_, path)| path.clone()).collect()
+    }
+
+    /// A path as it is written in a comment: in code when it would not be a link as it is.
+    pub fn written(&self, path: &str) -> String {
+        let plain = self.link(path).is_some_and(|link| link == format!("[{path}](<{SCHEME}{path}>)"));
+        if plain { path.to_string() } else { format!("`{path}`") }
+    }
+
     /// The address of what a match names, and the part of the text it covers.
     fn address(&self, found: &regex::Captures) -> Option<(Range<usize>, String)> {
         let word = found.get(1)?;
@@ -134,6 +158,46 @@ impl Names {
     }
 }
 
+/// The folder a typed path starts from, as `a/b/`, and the rest of the path. `None` above the root.
+fn from_folder<'a>(word: &'a str, open: Option<&str>) -> Option<(String, &'a str)> {
+    let near = matches!(word, "." | "..") || word.starts_with("./") || word.starts_with("../");
+    if !near {
+        return Some((String::new(), word));
+    }
+    let mut folders: Vec<&str> = open.unwrap_or_default().split('/').collect();
+    folders.pop();
+    let mut rest = word;
+    loop {
+        let (step, after) = rest.split_once('/').unwrap_or((rest, ""));
+        match step {
+            "." => {}
+            ".." => drop(folders.pop()?),
+            _ => break,
+        }
+        rest = after;
+    }
+    Some((folders.iter().map(|folder| format!("{folder}/")).collect(), rest))
+}
+
+/// How well a path fits what is typed of it, the best being 0. Each part typed
+/// is in a folder of its own, in order, and the last may be anywhere after them.
+fn fit(path: &str, typed: &str) -> Option<usize> {
+    let (folders, last) = typed.rsplit_once('/').unwrap_or(("", typed));
+    let mut left = path;
+    for folder in folders.split('/').filter(|folder| !folder.is_empty()) {
+        let after = &left[left.find(folder)? + folder.len()..];
+        left = after.split_once('/')?.1;
+    }
+    left.find(last)?;
+    let name = path.rsplit('/').next().unwrap_or(path);
+    Some(match name.find(last) {
+        _ if path.starts_with(typed) => 0,
+        Some(0) => 0,
+        Some(_) => 1,
+        None => 2,
+    })
+}
+
 /// The file and the line that a link made here goes to.
 pub fn target(address: &str) -> Option<(&str, Option<usize>)> {
     let place = address.strip_prefix(SCHEME)?;
@@ -162,6 +226,40 @@ mod tests {
         };
         let files = [changed("y/mod.rs", None), changed("src/new.rs", Some("src/old.rs"))];
         Names::new(vec!["/home/me/repo".into()], paths.map(String::from).to_vec(), &files)
+    }
+
+    #[test]
+    fn a_typed_path_is_looked_for_from_the_root_or_from_the_open_file() {
+        let names = names();
+        for (word, open, want) in [
+            ("mod", None, &["y/mod.rs", "x/mod.rs"][..]),
+            ("X/m", None, &["x/mod.rs"]),
+            ("app/page", None, &["app/[id]/page.tsx"]),
+            ("src/", None, &["src/new.rs", "src/a.rs"]),
+            ("json", None, &["package.json", "p/package.json"]),
+            ("./", Some("src/a.rs"), &["src/new.rs", "src/a.rs"]),
+            (".", Some("p/b/c.rs"), &[]),
+            ("..", Some("p/b/c.rs"), &["p/package.json"]),
+            ("../x/m", Some("src/a.rs"), &["x/mod.rs"]),
+            ("./Make", None, &["Makefile"]),
+            ("../a", Some("Makefile"), &[]),
+            ("jaysoo", None, &[]),
+        ] {
+            assert_eq!(names.offer(word, open, 10), want, "{word}");
+        }
+        assert_eq!(names.offer("", None, 2), ["y/mod.rs", "src/new.rs"], "what was changed comes first");
+    }
+
+    #[test]
+    fn a_path_is_written_so_that_it_is_a_link() {
+        let paths = ["src/a.rs", "src/__tests__/a.ts", "app/[id]/page.tsx"].map(String::from).to_vec();
+        let names = Names::new(Vec::new(), paths, &[]);
+        assert_eq!(names.written("src/a.rs"), "src/a.rs");
+        for path in ["src/__tests__/a.ts", "app/[id]/page.tsx"] {
+            let written = names.written(path);
+            assert_eq!(written, format!("`{path}`"));
+            assert!(names.link(&written).is_some_and(|link| link.contains(&format!("<{SCHEME}{path}>"))));
+        }
     }
 
     #[test]

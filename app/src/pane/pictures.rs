@@ -439,6 +439,17 @@ pub fn draw(out: &Path, room: (f32, f32), cx: &mut VisualTestAppContext) {
                 pane.dropped = Some(super::stack::Drop::Stack);
             }),
         ),
+        (
+            "pane-offer",
+            Box::new(|pane, window, cx| {
+                pane.dropped = None;
+                let place = Place { path: "src/limits.rs".into(), lines: Some((8, 8)), ..Place::default() };
+                pane.write_on(place, None, window, cx);
+                let words = pane.writing.last().expect("the box is open").words.clone();
+                words.update(cx, |words, cx| words.insert("The same check is in @./", window, cx));
+                pane.offer(&words, cx);
+            }),
+        ),
         ("pane-subject", Box::new(|pane, _, _| pane.dropped = Some(super::stack::Drop::Subject))),
         (
             "pane-renamed",
