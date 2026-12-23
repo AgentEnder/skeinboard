@@ -1893,8 +1893,8 @@ impl BoardView {
         let reviews = self.visible.get(model::FOR_YOU).map_or(0, Vec::len);
         let tabs = [
             (Tab::Board, "board", 0, p.mine, "main board"),
-            (Tab::Inbox, "inbox", self.inbox_count(), p.mine, "inbox  i"),
-            (Tab::Reviews, "reviews", reviews, p.review, "review board  p"),
+            (Tab::Inbox, "inbox", self.inbox_count(), p.mine, "inbox (i)"),
+            (Tab::Reviews, "reviews", reviews, p.review, "review board (p)"),
         ];
         let panes: Vec<_> = self.pane_tabs().iter().map(|id| self.pane_tab(id, &p, cx)).collect();
         let tabs = tabs.map(|(tab, name, count, color, about)| {
@@ -2988,7 +2988,7 @@ impl BoardView {
             let about = match (self.can_spawn, live) {
                 (false, _) => "queue for an agent",
                 (true, true) => "send to the agent",
-                (true, false) if menu::resumable(t) => "resume agent",
+                (true, false) if menu::resumable(t) => "resume the agent",
                 (true, false) => "start an agent",
             };
             out.push(
@@ -3003,7 +3003,7 @@ impl BoardView {
             let label = if !self.can_spawn && queued == Some("address") { "cancel" } else { "address feedback" };
             out.push(
                 small("address", label)
-                    .tooltip(overlay::tip(if menu::resumable(t) { "resume agent" } else { "start agent" }))
+                    .tooltip(overlay::tip(if menu::resumable(t) { "resume the agent" } else { "start an agent" }))
                     .on_click(self.job_click(t, "address", cx))
                     .into_any_element(),
             );
@@ -3012,7 +3012,7 @@ impl BoardView {
             let about = match (self.can_spawn, t.review.is_some()) {
                 (false, _) => "queue for an agent",
                 (true, false) => "start an agent",
-                (true, true) => "replaces this verdict",
+                (true, true) => "replace this verdict",
             };
             out.push(
                 small("review", if t.review.is_some() { "review again" } else { "review PR" })
@@ -3026,7 +3026,7 @@ impl BoardView {
             let about = match (self.can_spawn, live) {
                 (false, _) => "queue for an agent",
                 (true, true) => "send to the agent",
-                (true, false) if menu::resumable(t) && t.job != "review" => "resume agent",
+                (true, false) if menu::resumable(t) && t.job != "review" => "resume the agent",
                 (true, false) => "start an agent",
             };
             out.push(

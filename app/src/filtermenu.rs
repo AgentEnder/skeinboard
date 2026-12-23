@@ -417,13 +417,30 @@ impl BoardView {
             Row::Value { facet, value, count, under } => {
                 let on = !self.filters.is_off(*facet, value);
                 let name = facet.name(value);
+                let only_row = row.clone();
+                let group = SharedString::from(format!("facet-row-{at}"));
+                let only = term::tab_button(format!("only-{}-{name}", facet.key()), "only")
+                    .h(px(18.))
+                    .px(px(6.))
+                    .font_family(MONO)
+                    .text_size(px(10.))
+                    .text_color(p.ink_faint)
+                    .when(!lit, |only| only.opacity(0.).group_hover(group.clone(), |only| only.opacity(1.)))
+                    .hover(|only| only.text_color(p.accent_lt))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.filter_at = at;
+                        view.press_row(&only_row, true);
+                        cx.notify();
+                    }));
                 let shown = if under.is_some() { name.split_once('/').map_or(name, |(_, repo)| repo) } else { name };
                 line(format!("facet-{}-{name}", facet.key()))
-                    .tooltip(crate::overlay::tip(crate::keys::shown("\u{2325} click for only this")))
+                    .group(group)
                     .when(under.is_some(), |row| row.pl(px(28.)))
                     .when(*under == Some(true), |row| row.opacity(0.4))
                     .child(check(on))
                     .child(label(shown, on))
+                    .child(only)
                     .child(tally(*count))
                     .into_any_element()
             }

@@ -971,7 +971,7 @@ impl ReviewPane {
         let button = if still { self.button("say", kit::ROOM) } else { self.gold("say", kit::ROOM) };
         button
             .when(still, |button| button.text_color(p.ink_faint))
-            .tooltip(tip(crate::keys::shown("send  \u{2318}\u{21b5}")))
+            .tooltip(tip(crate::keys::shown("send (\u{2318}\u{21b5})")))
             .child(kit::over(IconName::ArrowUp))
     }
 }

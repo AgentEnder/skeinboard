@@ -929,7 +929,7 @@ impl ReviewPane {
             .child(
                 self.sign("wrap", IconName::TextWrap)
                     .when(self.wrap, |sign| sign.text_color(p.accent_lt))
-                    .tooltip(super::tip("wrap long lines  w"))
+                    .tooltip(super::tip("wrap long lines (w)"))
                     .on_click(cx.listener(|pane, _, _, cx| pane.turn_wrap(cx))),
             )
             .child(

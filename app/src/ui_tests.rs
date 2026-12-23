@@ -233,8 +233,8 @@ fn the_filter_menu_turns_values_off_one_at_a_time(cx: &mut TestAppContext) {
     click(cx, "facet-all-org");
     assert_eq!(todo(&view, cx).len(), 5);
 
-    // Option-click leaves only that row of its facet on. A repository brings its organization back.
-    option_click(cx, "facet-org-acme");
+    // A row's `only`, or option-click, leaves only that row of its facet on. A repository brings its organization back.
+    click(cx, "only-org-acme");
     assert_eq!(todo(&view, cx), ["a ticket", "an acme issue"]);
     option_click(cx, "facet-repo-o/r");
     view.read_with(cx, |v, _| {

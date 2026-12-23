@@ -339,6 +339,7 @@ pub fn draw(args: &[String]) {
             let rests: &[(&str, f32, f32)] = match name {
                 "failure-offer" => &[("tip-copy", 0.701, 0.855), ("tip-labels", 0.07, 0.204)],
                 "marks" => &[("tip-notices", 0.44, 0.028), ("tip-ci", 0.804, 0.372)],
+                "filters" => &[("tip-only", 0.88, 0.33)],
                 "terminals" => &[("tip-widen", 0.950, 0.08)],
                 _ => &[],
             };
@@ -633,6 +634,13 @@ fn states() -> Vec<(&'static str, Step)> {
                 if let Some(composer) = v.composing.as_mut() {
                     composer.linking = Some(crate::field::Field::line("https://github.com/acme/api/issues/412"));
                 }
+            }),
+        ),
+        (
+            "filters",
+            Box::new(|v, _| {
+                v.composing = None;
+                v.filter_menu = true;
             }),
         ),
         (

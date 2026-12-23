@@ -1891,7 +1891,13 @@ impl BoardView {
                             }))
                     })),
             )
-            .child(div().text_size(px(11.)).text_color(p.ink_faint).child(SharedString::from(row.about.clone())))
+            // The command line says which words a setting takes. A switch shows them.
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(p.ink_faint)
+                    .child(SharedString::from(row.about.trim_end_matches(": on or off").to_string())),
+            )
             .into_any_element()
     }
 }

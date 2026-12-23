@@ -118,7 +118,7 @@ impl ReviewPane {
                 .px(px(5.))
                 .py(px(3.))
                 .text_color(if there.is_empty() { mix(p.ink_faint, CLEAR, 0.5) } else { p.ink_dim })
-                .tooltip(tip(crate::keys::shown(&format!("{about}  {keys}"))))
+                .tooltip(tip(crate::keys::shown(&format!("{about} ({keys})"))))
                 .on_click(cx.listener(move |pane, event: &gpui::ClickEvent, _, cx| {
                     pane.climb(up, aside(event.modifiers()), cx);
                 }))

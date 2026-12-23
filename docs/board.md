@@ -95,14 +95,14 @@ A section shows only when one of your tasks has something in it. [Plugins](./plu
 
 Every row starts on. Turning rows off hides the tasks that have nothing else on in that section. A task with no row in a section is not hidden by it, so turning off a repository leaves tasks with no GitHub link alone.
 
-| Action                        | Does                                                  |
-| ----------------------------- | ----------------------------------------------------- |
-| click, `enter` or `space`     | turns a row off or on                                 |
-| `option` with any of those    | leaves that row on and turns off the rest of its kind |
-| **all**, **none**             | turns a whole section on or off                       |
-| **clear all**                 | turns everything back on                              |
-| `j` `k` or the arrows         | moves through the rows                                |
-| `esc`, `F` or a click outside | closes the menu and keeps what you chose              |
+| Action                                  | Does                                                  |
+| --------------------------------------- | ----------------------------------------------------- |
+| click, `enter` or `space`               | turns a row off or on                                 |
+| **only**, or `option` with any of those | leaves that row on and turns off the rest of its kind |
+| **all**, **none**                       | turns a whole section on or off                       |
+| **clear all**                           | turns everything back on                              |
+| `j` `k` or the arrows                   | moves through the rows                                |
+| `esc`, `F` or a click outside           | closes the menu and keeps what you chose              |
 
 The button says how much is hidden, such as `filter · my PRs · 3 off`, and a column that hides cards counts them as `3/5`. The board keeps your filters between launches.
 

@@ -824,11 +824,11 @@ impl ReviewPane {
             .flex()
             .flex_none()
             .child(
-                step("back", IconName::ChevronLeft, "back  \u{2318}[", !self.back.is_empty())
+                step("back", IconName::ChevronLeft, "back (\u{2318}[)", !self.back.is_empty())
                     .on_click(cx.listener(|pane, _, _, cx| pane.step(true, cx))),
             )
             .child(
-                step("forward", IconName::ChevronRight, "forward  \u{2318}]", !self.forward.is_empty())
+                step("forward", IconName::ChevronRight, "forward (\u{2318}])", !self.forward.is_empty())
                     .on_click(cx.listener(|pane, _, _, cx| pane.step(false, cx))),
             )
     }
