@@ -613,6 +613,13 @@ fn states() -> Vec<(&'static str, Step)> {
                 v.menu = Some(("theirs".into(), point(px(420.), px(90.))));
             }),
         ),
+        (
+            "palette-task",
+            Box::new(|v, cx| {
+                v.selected = Some("s8".into());
+                v.open_spotlight(cx);
+            }),
+        ),
         ("their-ci-detail", Box::new(|v, cx| v.open_detail("theirs", cx))),
         (
             "failures",

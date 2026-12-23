@@ -5,6 +5,7 @@
 //! or an id that a provider knows gets rows of its own, for the task that
 //! holds it or for making one.
 
+use gpui::assets::IconName;
 use gpui::{AnyElement, Context, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px};
 
 use skbd_ops::edit::{self, New, NewTask};
@@ -78,6 +79,20 @@ pub enum Do {
     Track(String),
     /// Open a link in the browser.
     Browse(String),
+}
+
+impl Do {
+    fn icon(&self) -> IconName {
+        match self {
+            Self::Task(_, action) => action.icon(),
+            Self::Board(command) => command.icon(),
+            Self::Go(_) => IconName::Info,
+            Self::Work(_) => IconName::Play,
+            Self::Review(_) => IconName::Bot,
+            Self::Track(_) => IconName::Plus,
+            Self::Browse(_) => IconName::ExternalLink,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -161,7 +176,11 @@ pub fn entries(
     if let Some(t) = task {
         let offered = menu::items(t, can_spawn).into_iter().filter(|item| matches(&item.label, typed));
         add(offered
-            .map(|item| Entry { label: item.label, on: t.id.clone(), run: Do::Task(t.id.clone(), item.action) })
+            .map(|item| {
+                // The line under the box names the task. Enter runs the lit row here, so it is no key of its own.
+                let on = item.hint.filter(|key| *key != "enter").unwrap_or_default().to_string();
+                Entry { label: item.label, on, run: Do::Task(t.id.clone(), item.action) }
+            })
             .collect());
     }
     let commands = board.iter().filter(|(label, _)| matches(label, typed));
@@ -352,6 +371,7 @@ impl BoardView {
                     cx.stop_propagation();
                     view.run_spotlight(run.clone(), cx);
                 }))
+                .child(div().flex_none().opacity(0.7).child(crate::kit::sign(entry.run.icon(), 13.)))
                 .child(div().flex_1().min_w(px(0.)).truncate().child(SharedString::from(entry.label.clone())))
                 .child(
                     div()

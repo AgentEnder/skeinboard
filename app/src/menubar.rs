@@ -3,6 +3,7 @@
 //!
 //! Each item carries a [`Command`], and the board's keys run the same ones.
 
+use gpui::assets::IconName;
 use gpui::base::GlobalState;
 use gpui::component::menu::AppMenuBar;
 use gpui::{
@@ -81,6 +82,42 @@ impl Command {
             Self::Reviews => "p",
             _ => return None,
         })
+    }
+
+    /// The icon beside the command in the palette, which is the one its button has when it has one.
+    pub fn icon(&self) -> IconName {
+        match self {
+            Self::Scan => IconName::RefreshCw,
+            Self::Reload => IconName::RotateCw,
+            Self::Find | Self::Palette => IconName::Search,
+            Self::Filters => IconName::Funnel,
+            Self::ClearFilters => IconName::FunnelX,
+            Self::Order(_) | Self::NextOrder => IconName::ArrowDownWideNarrow,
+            Self::OwnPrs | Self::Review | Self::Reviews => IconName::GitPullRequest,
+            Self::Slack => IconName::Megaphone,
+            Self::NewTask => IconName::Plus,
+            Self::Agents(_) => IconName::Bot,
+            Self::Open => IconName::ExternalLink,
+            Self::Work => IconName::Play,
+            Self::Rebase => IconName::GitBranch,
+            Self::Focus => IconName::SquareTerminal,
+            Self::CopyId => IconName::Copy,
+            Self::Theme(_) | Self::Themes => IconName::Palette,
+            Self::AnotherTheme => IconName::Shuffle,
+            Self::Settings => IconName::Settings,
+            Self::Mixer => IconName::SlidersHorizontal,
+            Self::Backdrop => IconName::Image,
+            Self::Mute => IconName::VolumeX,
+            Self::Notices => IconName::Bell,
+            Self::Inbox => IconName::Inbox,
+            Self::Drawer => IconName::CircleCheck,
+            Self::Help => IconName::Keyboard,
+            Self::Minimize => IconName::Minus,
+            Self::Zoom => IconName::Maximize2,
+            Self::Close | Self::Quit => IconName::X,
+            Self::Hide | Self::HideOthers => IconName::EyeOff,
+            Self::ShowAll => IconName::Eye,
+        }
     }
 }
 
