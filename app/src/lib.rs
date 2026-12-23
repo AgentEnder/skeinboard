@@ -2747,13 +2747,16 @@ impl BoardView {
     fn start_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = &self.palette;
         self.unpainted(self.plate_as("start", "start", ""))
-            .when(self.skin.has("start"), |start| start.text_color(p.title_ink))
             .flex()
             .items_center()
             .gap(px(6.))
             .px(px(10.))
             .py(px(4.))
             .text_size(px(13.))
+            // A start button with its own picture fills the bar's end, as tall as the bar.
+            .when(self.skin.has("start"), |start| {
+                start.text_color(p.title_ink).h(px(TASKBAR)).py(px(0.)).pr(px(24.)).text_size(px(15.)).italic()
+            })
             .font_weight(FontWeight::BOLD)
             .when_some(p.heading_font, |start, family| start.font_family(family))
             .children(self.icon("logo", 16.))
@@ -2767,6 +2770,7 @@ impl BoardView {
 
     fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &self.palette;
+        let pinned = p.taskbar && self.skin.has("start");
         let bar = div()
             .id("dbar")
             .flex()
@@ -2774,6 +2778,7 @@ impl BoardView {
             .gap(px(8.))
             .px(px(14.))
             .py(px(if p.taskbar { 5. } else { 8. }))
+            .when(pinned, |bar| bar.pl(px(0.)).py(px(0.)).h(px(TASKBAR)))
             .font_family(p.label_font())
             .text_size(px(11.))
             .text_color(if p.strip.is_some() { p.strip_inks().1 } else { p.ink_faint })
@@ -3675,6 +3680,9 @@ impl Render for BoardView {
 
 /// How readily the search box and the review tabs give up spare width, against the header's marks.
 const YIELDS: f32 = 50.;
+
+/// How tall a taskbar is when its start button fills its end.
+const TASKBAR: f32 = 30.;
 
 /// How far the kit's frame reaches past the board's edges, for its shadow, where the desktop draws no frame.
 const FRAME: gpui::Pixels = px(20.);
