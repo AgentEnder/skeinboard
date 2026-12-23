@@ -1,7 +1,9 @@
-//! The stack a pull request is in, and the ways through it.
+//! The stack a pull request is in and the ways through it, and what can be
+//! done with the pull request itself.
 
 use gpui::assets::IconName;
 use gpui::{AnyElement, Context, Modifiers, SharedString, div, prelude::*, px};
+use skbd_ops::changes::Subject;
 
 use super::ReviewPane;
 use crate::card::MONO;
@@ -9,6 +11,13 @@ use crate::model::{Ref, Task};
 use crate::overlay::tip;
 use crate::theme::{BLACK, CLEAR, mix};
 use crate::{BoardView, kit};
+
+/// A list that opens under the header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drop {
+    Stack,
+    Subject,
+}
 
 /// One pull request of a stack, and the task that holds it.
 #[derive(Clone, Debug)]
@@ -78,7 +87,7 @@ impl ReviewPane {
     }
 
     fn turn_to_level(&mut self, level: &Level, beside: bool, cx: &mut Context<Self>) {
-        self.stack_open = false;
+        self.dropped = None;
         cx.notify();
         let (board, from) = (self.board.clone(), self.task.clone());
         let (to, key) = (level.task.clone(), level.pr.r#ref.clone());
@@ -96,7 +105,7 @@ impl ReviewPane {
             [] => {}
             [one] => self.turn_to_level(&(*one).clone(), beside, cx),
             _ => {
-                self.stack_open = true;
+                self.dropped = Some(Drop::Stack);
                 cx.notify();
             }
         }
@@ -132,11 +141,8 @@ impl ReviewPane {
             .py(px(3.))
             .font_family(MONO)
             .tooltip(tip("pull requests in this stack"))
-            .on_click(cx.listener(|pane, _, _, cx| {
-                pane.stack_open = !pane.stack_open;
-                cx.notify();
-            }));
-        let list = self.stack_open.then(|| gpui::deferred(self.stack_list(&levels, at, cx)).with_priority(2));
+            .on_click(cx.listener(|pane, _, _, cx| pane.turn_drop(Drop::Stack, cx)));
+        let list = (self.dropped == Some(Drop::Stack)).then(|| self.stack_list(&levels, at, cx));
         Some(
             div()
                 .relative()
@@ -192,22 +198,33 @@ impl ReviewPane {
                 .on_click(cx.listener(move |pane, event: &gpui::ClickEvent, _, cx| {
                     pane.turn_to_level(&level_there, aside(event.modifiers()), cx);
                 }))
+                .into_any_element()
         });
-        // It covers the rest of the window, so a press anywhere else only shuts the list.
+        self.drop_list("pane-stack-list", 440., rows.collect(), cx)
+    }
+
+    fn turn_drop(&mut self, which: Drop, cx: &mut Context<Self>) {
+        self.dropped = if self.dropped == Some(which) { None } else { Some(which) };
+        cx.notify();
+    }
+
+    /// A list under what opened it. A press anywhere else only shuts it.
+    fn drop_list(&self, name: &'static str, wide: f32, rows: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
         let around = div().absolute().left(px(-8000.)).top(px(-8000.)).size(px(16000.)).occlude().on_mouse_down(
             gpui::MouseButton::Left,
             cx.listener(|pane, _, _, cx| {
-                pane.stack_open = false;
+                pane.dropped = None;
                 cx.notify();
             }),
         );
         let list = div()
-            .id("pane-stack-list")
-            .debug_selector(|| "pane-stack-list".to_string())
+            .id(name)
+            .debug_selector(move || name.to_string())
             .absolute()
             .top(px(32.))
             .left_0()
-            .w(px(440.))
+            .w(px(wide))
             .max_h(px(420.))
             .overflow_y_scroll()
             .occlude()
@@ -224,7 +241,95 @@ impl ReviewPane {
                 inset: false,
             }])
             .children(rows);
-        div().absolute().top_0().left_0().child(around).child(list).into_any_element()
+        let whole = div().absolute().top_0().left_0().child(around).child(list);
+        gpui::deferred(whole).with_priority(2).into_any_element()
+    }
+
+    /// The name of what is being read, which opens what can be done with it.
+    pub(super) fn subject_view(&self, subject: &Subject, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let open = self.dropped == Some(Drop::Subject);
+        let label = div()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .child(SharedString::from(subject.name()))
+            .child(kit::sign(IconName::ChevronDown, 11.).text_color(p.ink_faint));
+        let name = kit::button("pane-subject")
+            .debug_selector(|| "pane-subject".to_string())
+            .flex_none()
+            .px(px(5.))
+            .py(px(3.))
+            .rounded(px(5.))
+            .font_family(MONO)
+            .text_size(px(12.))
+            .text_color(p.ink)
+            .cursor_pointer()
+            .when(open, |name| name.bg(p.card_hi))
+            .hover(|name| name.bg(p.card_hi))
+            .child(label)
+            .on_click(cx.listener(|pane, _, _, cx| pane.turn_drop(Drop::Subject, cx)));
+        let list = open.then(|| self.subject_list(subject, cx));
+        div().relative().flex_none().child(name).children(list).into_any_element()
+    }
+
+    fn subject_list(&self, subject: &Subject, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let row = |name: &'static str, icon: IconName, label: &'static str| {
+            kit::button(name)
+                .debug_selector(move || name.to_string())
+                .flex()
+                .w_full()
+                .items_center()
+                .gap(px(8.))
+                .px(px(10.))
+                .py(px(6.))
+                .text_size(px(12.))
+                .text_color(p.ink_dim)
+                .cursor_pointer()
+                .hover(|row| row.text_color(p.ink).bg(mix(p.accent, CLEAR, 0.16)))
+                .child(kit::sign(icon, 13.))
+                .child(label)
+        };
+        let mut rows = Vec::new();
+        if let Some(url) = subject.pr.as_ref().and_then(|pr| pr.url.clone()) {
+            let page = url.clone();
+            let open = row("subject-open", IconName::ExternalLink, "open on GitHub");
+            rows.push(open.on_click(cx.listener(move |pane, _, _, cx| {
+                pane.dropped = None;
+                cx.open_url(&page);
+                cx.notify();
+            })));
+            let copy = row("subject-copy", IconName::Link, "copy link");
+            rows.push(copy.on_click(cx.listener(move |pane, _, _, cx| pane.copy(&url, "copied the link", cx))));
+        }
+        if let Some(branch) = subject.pr.as_ref().and_then(|pr| pr.head_ref_name.clone()) {
+            let copy = row("subject-branch", IconName::GitBranch, "copy branch name");
+            rows.push(
+                copy.on_click(cx.listener(move |pane, _, _, cx| pane.copy(&branch, "copied the branch name", cx))),
+            );
+        }
+        let task = row("subject-task", IconName::Info, "task details");
+        rows.push(task.on_click(cx.listener(|pane, _, _, cx| {
+            pane.dropped = None;
+            pane.show_task(cx);
+        })));
+        if subject.pr.is_some() {
+            let again = row("subject-refresh", IconName::RefreshCw, "refresh from GitHub");
+            rows.push(again.on_click(cx.listener(|pane, _, _, cx| {
+                pane.dropped = None;
+                pane.refresh(cx);
+                cx.notify();
+            })));
+        }
+        self.drop_list("pane-subject-list", 200., rows.into_iter().map(IntoElement::into_any_element).collect(), cx)
+    }
+
+    fn copy(&mut self, text: &str, said: &'static str, cx: &mut Context<Self>) {
+        self.dropped = None;
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+        self.board.update(cx, |view, cx| view.say(said, cx)).ok();
+        cx.notify();
     }
 }
 

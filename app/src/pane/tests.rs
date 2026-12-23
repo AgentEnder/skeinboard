@@ -1013,6 +1013,52 @@ fn long_lines_wrap_when_asked_and_the_pane_remembers(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_comment_follows_a_file_the_branch_made_and_then_renamed(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let tree = bench.dir.join("trees/work");
+    bench.write("src/host.rs", &code(30, &[]));
+    sh(&tree, &["add", "-A"]);
+    sh(&tree, &["commit", "-q", "-m", "a host"]);
+    let place = Place { path: "src/host.rs".into(), lines: Some((4, 4)), ..Place::default() };
+    let id = bench.add(Comment { place, text: "call it a client".into(), ..Comment::default() });
+    sh(&tree, &["mv", "src/host.rs", "src/client.rs"]);
+    sh(&tree, &["commit", "-q", "-m", "a client"]);
+    let (pane, cx) = bench.open(cx);
+    settle(cx);
+    assert!(cx.debug_bounds("tree-src/host.rs").is_none(), "the old name is not a file any more");
+    pane.update(cx, |pane, cx| pane.open_thread(&id, cx));
+    settle(cx);
+    assert_eq!(here(&pane, cx), "src/client.rs");
+    bounds(cx, &format!("thread-at-{id}"));
+    no_failure(&pane, cx);
+}
+
+#[gpui::test]
+fn a_press_on_the_pull_requests_name_offers_what_can_be_done_with_it(cx: &mut TestAppContext) {
+    let bench = Bench::new(Some(json!({})));
+    let (view, cx) = bench.board(cx);
+    view.update(cx, |view, cx| view.open_pane(TASK, None, cx));
+    settle(cx);
+    click(cx, "pane-subject");
+    settle(cx);
+    click(cx, "subject-copy");
+    settle(cx);
+    let copied = cx.update(|_, cx| cx.read_from_clipboard()).and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("https://github.com/o/r/pull/7"));
+    assert!(cx.debug_bounds("pane-subject-list").is_none(), "a choice shuts the list");
+    click(cx, "pane-subject");
+    settle(cx);
+    press(cx, "escape");
+    settle(cx);
+    assert!(cx.debug_bounds("pane-subject-list").is_none());
+    click(cx, "pane-subject");
+    settle(cx);
+    click(cx, "subject-task");
+    settle(cx);
+    assert_eq!(view.read_with(cx, |view, _| view.detail.clone()).as_deref(), Some(TASK));
+}
+
+#[gpui::test]
 fn a_file_that_was_only_renamed_shows_both_names_and_its_text(cx: &mut TestAppContext) {
     let bench = Bench::new(None);
     let tree = bench.dir.join("trees/work");

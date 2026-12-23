@@ -22,6 +22,8 @@ Beside the switch, the pane says how the worktree stands.
 
 **push** sends the commits that are not pushed. **mark ready** takes your draft PR out of draft.
 
+Press the PR's name in the header to open it on GitHub, copy its link or its branch name, see its task's details, or refresh it from GitHub.
+
 ## Walk a stack
 
 A PR whose base is another open PR's branch is stacked on it. The pane then shows where the PR is in its stack, such as **2 of 4**, counted from the bottom.
@@ -79,7 +81,7 @@ A new comment has two buttons, and so does a reply to a thread on GitHub. `cmd-e
 
 **ask agent** sends the comment to the task's agent now. **add to review** keeps it for GitHub and tells the agent nothing. You can change either one later from the comment, and one comment can do both. What an agent answers is never posted.
 
-A comment stays with its code. When lines move, it moves with them. When its own lines change it is marked **changed since**, and **show original** shows the code it was written on beside the code that is there now. When its lines are deleted it moves to the top of the file with the old code.
+A comment stays with its code. When lines move, it moves with them. When its file is renamed, it goes to the new name. When its own lines change it is marked **changed since**, and **show original** shows the code it was written on beside the code that is there now. When its lines are deleted it moves to the top of the file with the old code.
 
 ### Suggest an edit
 

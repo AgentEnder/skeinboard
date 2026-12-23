@@ -436,13 +436,14 @@ pub fn draw(out: &Path, room: (f32, f32), cx: &mut VisualTestAppContext) {
             "pane-stack",
             Box::new(|pane, _, cx| {
                 pane.turn_wrap(cx);
-                pane.stack_open = true;
+                pane.dropped = Some(super::stack::Drop::Stack);
             }),
         ),
+        ("pane-subject", Box::new(|pane, _, _| pane.dropped = Some(super::stack::Drop::Subject))),
         (
             "pane-renamed",
             Box::new(|pane, _, cx| {
-                pane.stack_open = false;
+                pane.dropped = None;
                 pane.turn_split(cx);
                 pane.open_file("tests/snapshots/api__rolling__limits__a_burst_at_midnight.snap", None, cx);
             }),

@@ -137,8 +137,8 @@ pub struct ReviewPane {
     doing: HashSet<String>,
     failure: Option<String>,
     sheet: Option<post::Sheet>,
-    /// The list of the stack is showing.
-    stack_open: bool,
+    /// The list that is open under the header.
+    dropped: Option<stack::Drop>,
     _heard: Vec<Subscription>,
 }
 
@@ -213,7 +213,7 @@ impl ReviewPane {
             doing: HashSet::new(),
             failure: None,
             sheet: None,
-            stack_open: false,
+            dropped: None,
             _heard: vec![heard, gone, quits],
         };
         for kept in saved.writing {
@@ -677,7 +677,7 @@ impl ReviewPane {
             _ => {}
         }
         match stroke.key_char.as_deref().unwrap_or(&stroke.key) {
-            "escape" if std::mem::take(&mut self.stack_open) => cx.notify(),
+            "escape" if self.dropped.take().is_some() => cx.notify(),
             "escape" => self.escape(cx),
             "j" => self.turn(1, cx),
             "k" => self.turn(-1, cx),
@@ -832,18 +832,23 @@ impl ReviewPane {
             return bar.child(crate::throb::spinner(p.ink_dim)).children(self.stack_view(cx)).into_any_element();
         };
         let subject = reading.subject();
+        let stack = self.stack_view(cx);
         let names = reading.subjects.iter().map(|one| {
-            let (key, on) = (one.key(), one.key() == subject.key());
+            let key = one.key();
+            if key == subject.key() {
+                return self.subject_view(one, cx);
+            }
             self.word(&format!("on-{key}"), one.name())
                 .font_family(MONO)
                 .text_size(px(12.))
-                .text_color(if on { p.ink } else { p.ink_faint })
+                .text_color(p.ink_faint)
                 .on_click(cx.listener(move |pane, _, _, cx| pane.turn_to_subject(&key, cx)))
+                .into_any_element()
         });
         let title = subject.pr.as_ref().and_then(|pr| pr.title.clone());
         let title = title.or_else(|| self.card.as_ref().map(|card| card.title.clone())).unwrap_or_default();
         let title = div().truncate().text_size(px(12.)).text_color(p.ink_dim).child(SharedString::from(title));
-        let bar = bar.children(names).children(self.stack_view(cx)).child(title.flex_1().min_w(px(0.)));
+        let bar = bar.children(stack).children(names).child(title.flex_1().min_w(px(0.)));
         bar.children(self.fetching.then(|| crate::throb::spinner(p.ink_faint)))
             .child(self.versions(reading, cx))
             .children(self.how_it_stands(reading, cx))
