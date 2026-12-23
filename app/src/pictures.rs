@@ -4,7 +4,8 @@
 //! few tasks and saves one PNG per state of the board. No window shows and no
 //! sound plays. With `guides` after the folder it draws the
 //! pictures in the guides instead, or only the ones named after that. `guides-close`
-//! draws them in a smaller window, and `pane` draws the review pane.
+//! draws them in a smaller window, and `pane` draws the review pane. `states` draws what
+//! shows only when something is wrong, and `states narrow` does so in the smallest window.
 
 mod tour;
 
@@ -142,8 +143,13 @@ pub fn draw(args: &[String]) {
         return crate::pane::pictures::draw(&out, &mut cx);
     }
     // The guides show their pictures small, so a window with one thing in it is drawn smaller.
-    let (wide, tall) =
-        if args.get(1).is_some_and(|which| which == "guides-close") { (1080., 680.) } else { (1440., 900.) };
+    let (wide, tall) = if args.get(1).is_some_and(|which| which == "guides-close") {
+        (1080., 680.)
+    } else if args.get(2).is_some_and(|size| size == "narrow") {
+        (1190., 560.)
+    } else {
+        (1440., 900.)
+    };
     let mut board = None;
     let window = cx
         .open_offscreen_window(size(px(wide), px(tall)), |window, cx| {
@@ -316,6 +322,25 @@ pub fn draw(args: &[String]) {
             }
             shot(&mut cx, name);
         }
+        return;
+    }
+    if args.get(1).is_some_and(|which| which == "states") {
+        set(&mut cx, Box::new(|v, _| showcase(v)));
+        for (name, step) in states() {
+            set(
+                &mut cx,
+                Box::new(|v, cx| {
+                    close_all(v);
+                    step(v, cx);
+                }),
+            );
+            shot(&mut cx, name);
+        }
+        // A tooltip waits before it shows.
+        set(&mut cx, Box::new(|v, cx| v.terminals.update(cx, |pane, cx| pane.hide(cx))));
+        cx.simulate_mouse_move(window.into(), point(px(wide - 283.), px(25.)), None, gpui::Modifiers::default());
+        cx.advance_clock(Duration::from_secs(1));
+        shot(&mut cx, "tooltip");
         return;
     }
     for (name, step) in steps {
@@ -543,6 +568,61 @@ fn dialogs() -> Vec<(&'static str, Step)> {
             }),
         ),
         ("ask-detail", Box::new(|v, cx| v.open_detail("t-acme-api-1", cx))),
+    ]
+}
+
+/// What shows only when something goes wrong or waits on a second press.
+fn states() -> Vec<(&'static str, Step)> {
+    vec![
+        (
+            "failures",
+            Box::new(|v, _| {
+                let failure = |text: &str| cli::Failure { text: text.into(), kind: cli::Kind::Other };
+                v.failed.insert("s1".into(), failure("gh: could not resolve to a PullRequest"));
+                let kind = cli::Kind::NoCheckout { slug: "acme/web".into() };
+                v.failed.insert("".into(), cli::Failure { text: "no checkout of acme/web was found".into(), kind });
+            }),
+        ),
+        (
+            "failure-offer",
+            Box::new(|v, _| {
+                v.failed.remove("");
+                v.offer = Some(crate::overlay::Offer {
+                    text: "the agent's tab is gone".into(),
+                    label: "resume",
+                    run: crate::overlay::OfferRun::Resume { id: "s1".into() },
+                });
+            }),
+        ),
+        (
+            "marks",
+            Box::new(|v, _| {
+                v.failed.clear();
+                v.offer = None;
+                v.newer_build = true;
+                v.scan_linear = Some("linear skipped: the token was refused".into());
+                if let Some(agent) = v.board.groups.values_mut().flatten().find_map(|t| t.agents.first_mut()) {
+                    agent.status = Some("blocked".into());
+                }
+            }),
+        ),
+        (
+            "confirm",
+            Box::new(|v, _| {
+                v.newer_build = false;
+                v.scan_linear = None;
+                for task in v.board.groups.values_mut().flatten() {
+                    let (id, theirs) = (task.id.clone(), task.prs.iter().any(|pr| pr.theirs));
+                    if let Some(pr) = task.prs.first_mut().filter(|_| !theirs) {
+                        pr.state = Some("draft".into());
+                        if pr.label == "acme/web#94" {
+                            v.confirming = Some((id, crate::menu::Action::AskReady(pr.label.clone())));
+                        }
+                    }
+                }
+            }),
+        ),
+        ("terminals", Box::new(|v, cx| v.terminals.update(cx, |pane, cx| pane.show("", cx)))),
     ]
 }
 

@@ -4,11 +4,13 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+use gpui::assets::IconName;
 use gpui::prelude::*;
 use gpui::{Context, Entity, FocusHandle, KeyDownEvent, MouseDownEvent, SharedString, Window, div, px};
 use skbd_daemon_client::daemon::TermInfo;
 
 use super::{Hub, Surface, state_of, tab_button, term_tab};
+use crate::overlay::tip;
 use crate::theme::Palette;
 
 pub struct Pane {
@@ -193,20 +195,24 @@ impl Pane {
             );
         }
         row.child(
-            tab_button("term-new", (gpui::assets::IconName::Plus, "shell"))
+            tab_button("term-new", (IconName::Plus, "shell"))
                 .text_color(p.ink_dim)
                 .on_click(cx.listener(|pane, _, _, cx| pane.new_shell(cx))),
         )
         .child(div().flex_1())
-        .child(tab_button("term-wide", if self.wide { "narrow" } else { "widen" }).text_color(p.ink_dim).on_click(
-            cx.listener(|pane, _, _, cx| {
-                pane.wide = !pane.wide;
-                cx.notify();
-            }),
-        ))
         .child(
-            tab_button("term-close", crate::keys::shown_in_terminal("hide  \u{2318}J"))
+            tab_button("term-wide", (if self.wide { IconName::Minimize2 } else { IconName::Maximize2 }, ""))
                 .text_color(p.ink_dim)
+                .tooltip(tip(if self.wide { "narrow" } else { "widen" }))
+                .on_click(cx.listener(|pane, _, _, cx| {
+                    pane.wide = !pane.wide;
+                    cx.notify();
+                })),
+        )
+        .child(
+            tab_button("term-close", (IconName::X, ""))
+                .text_color(p.ink_dim)
+                .tooltip(tip(crate::keys::shown_in_terminal("hide (\u{2318}J)")))
                 .on_click(cx.listener(|pane, _, window, cx| pane.close(window, cx))),
         )
     }

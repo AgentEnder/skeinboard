@@ -4,7 +4,7 @@ Each section names a symptom, then its cause and the fix. Paths written as `<sto
 
 ## Where to look first
 
-On the board, a failed action stays on its task until you dismiss it or act on the task again. A bar at the foot of the window shows it with **details**, **copy** and **dismiss**. The card has a **failed** button, and the task's details have the whole error text.
+On the board, a failed action stays on its task until you dismiss it or act on the task again. A bar at the foot of the window shows it, with icons to open the details, copy the error and dismiss it. The card has a **failed** button, and the task's details have the whole error text.
 
 `skbd` with no arguments opens the board and stays attached to the terminal. It prints the log's lines as they are written, with failures in red.
 

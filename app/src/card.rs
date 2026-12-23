@@ -184,29 +184,34 @@ fn tags(t: &Task, p: &Palette) -> Option<impl IntoElement> {
         };
         tag("tag-priority".into(), format!("priority: {}", pri.name), dressed.child(label))
     });
-    let more = t.labels.len().saturating_sub(3);
+    // The labels share what the pills leave of the line, and the tooltip has them whole.
+    let labels = (!t.labels.is_empty()).then(|| {
+        let names: Vec<&str> = t.labels.iter().map(|label| derive::bare_label(label)).collect();
+        div()
+            .id("tag-labels")
+            .tooltip(tip(t.labels.join(", ")))
+            .flex_1()
+            .min_w(px(0.))
+            .truncate()
+            .font_family(MONO)
+            .text_size(px(10.))
+            .text_color(p.ink_faint)
+            .child(SharedString::from(names.join(" \u{b7} ")))
+    });
     Some(
         div()
             .flex()
-            .flex_wrap()
-            .items_start()
-            .gap(px(4.))
+            .items_center()
+            .gap(px(6.))
             .mt(px(6.))
             .children(priority)
             .children(t.projects.iter().map(|name| {
                 let pill = pill().border_dashed().text_color(p.ink_dim).child(marked(IconName::Box, name.clone()));
                 tag(format!("tag-project-{name}"), format!("Linear project: {name}"), pill)
+                    .flex_shrink(1.)
+                    .min_w(px(0.))
             }))
-            .children(
-                t.labels
-                    .iter()
-                    .take(3)
-                    .map(|l| tag(format!("tag-{l}"), l.clone(), pill().child(text(derive::bare_label(l))))),
-            )
-            .when(more > 0, |row| {
-                let rest = t.labels.iter().skip(3).cloned().collect::<Vec<_>>().join(", ");
-                row.child(tag("tag-more".into(), rest, pill().child(text(format!("+{more}")))))
-            }),
+            .children(labels),
     )
 }
 
@@ -543,7 +548,7 @@ fn foot(
                 chip(p)
                     .id("auto-review")
                     .debug_selector(|| "auto-review".to_string())
-                    .tooltip(tip("A push after changes were requested is reviewed again."))
+                    .tooltip(tip("reviews again when a push follows requested changes"))
                     .child(marked(IconName::RefreshCw, "auto review"))
             }))
             .children(

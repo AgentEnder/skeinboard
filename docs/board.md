@@ -108,7 +108,7 @@ The button says how much is hidden, such as `filter · my PRs · 3 off`, and a c
 
 ## Cards
 
-A card shows its title, tags for priority, project and up to three labels, the reasons it needs attention, and a row for each issue, ticket and PR. Click a row to open its page.
+A card shows its title, its priority, project and labels, the reasons it needs attention, and a row for each issue, ticket and PR. Click a row to open its page.
 
 The clock in the corner is the time since the last update. In **in motion** it is how long the agent has run. It changes color in **in review** after five days. Cards in **to start** have no clock.
 

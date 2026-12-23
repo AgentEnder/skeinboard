@@ -223,7 +223,7 @@ impl BoardView {
         Some(
             div()
                 .absolute()
-                .bottom(px(20.))
+                .bottom(px(52.))
                 .left_0()
                 .right_0()
                 .flex()
@@ -247,10 +247,12 @@ impl BoardView {
                             self.button("offer-yes", offer.label)
                                 .on_click(cx.listener(|view, _, _, cx| view.accept_offer(cx))),
                         )
-                        .child(self.button("offer-no", "dismiss").on_click(cx.listener(|view, _, _, cx| {
-                            view.offer = None;
-                            cx.notify();
-                        }))),
+                        .child(self.button("offer-no", (IconName::X, "")).tooltip(tip("dismiss")).on_click(
+                            cx.listener(|view, _, _, cx| {
+                                view.offer = None;
+                                cx.notify();
+                            }),
+                        )),
                 )
                 .into_any_element(),
         )

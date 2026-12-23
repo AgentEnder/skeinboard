@@ -1322,7 +1322,7 @@ impl BoardView {
         // An offer sits where the toast does, so the stack moves up for it.
         div()
             .absolute()
-            .bottom(px(if self.offer.is_some() { 64. } else { 20. }))
+            .bottom(px(if self.offer.is_some() { 110. } else { 52. }))
             .left_0()
             .right_0()
             .flex()
@@ -1332,61 +1332,58 @@ impl BoardView {
             .children(failed.into_iter().map(|(id, failure)| {
                 let text = &failure.text;
                 let (key, open, whole) = (id.clone(), id.clone(), text.clone());
-                let line = if id.is_empty() { first_line(text) } else { format!("{id}: {}", first_line(text)) };
+                let line = match self.board.groups.values().flatten().find(|task| task.id == *id) {
+                    Some(task) => format!("{}: {}", task.title, first_line(text)),
+                    None if id.is_empty() => first_line(text),
+                    None => format!("{id}: {}", first_line(text)),
+                };
+                let press = |name: &'static str, icon: IconName, about: &'static str| {
+                    div()
+                        .id(name)
+                        .debug_selector(move || name.to_string())
+                        .flex_none()
+                        .cursor_pointer()
+                        .text_color(p.ink_dim)
+                        .hover(|press| press.text_color(p.ink))
+                        .tooltip(overlay::tip(about))
+                        .child(kit::sign(icon, 14.))
+                };
                 plate()
                     .id(SharedString::from(format!("failed-{id}")))
                     .debug_selector(|| "failure".to_string())
                     .occlude()
                     .flex()
+                    .items_center()
                     .gap(px(12.))
                     .max_w(px(900.))
                     .border_color(p.bad)
                     .text_color(p.bad)
-                    .child(kit::sign(IconName::CircleX, 14.).flex_none().mt(px(2.)))
+                    .child(kit::sign(IconName::CircleX, 14.).flex_none())
                     .child(self.selectable(format!("failure-{id}"), line, cx))
                     .when(self.shown_task(id).is_some(), |plate| {
-                        plate.child(
-                            div()
-                                .id("failure-open")
-                                .flex_none()
-                                .cursor_pointer()
-                                .text_color(p.accent_lt)
-                                .child("details")
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    cx.stop_propagation();
-                                    view.open_detail(&open, cx);
-                                })),
-                        )
+                        plate.child(press("failure-open", IconName::Info, "details").on_click(cx.listener(
+                            move |view, _, _, cx| {
+                                cx.stop_propagation();
+                                view.open_detail(&open, cx);
+                            },
+                        )))
                     })
                     .children(self.checkout_button(id, failure, p.accent_lt, cx))
-                    .child(
-                        div()
-                            .id("failure-copy")
-                            .debug_selector(|| "failure-copy".to_string())
-                            .flex_none()
-                            .cursor_pointer()
-                            .text_color(p.accent_lt)
-                            .child("copy")
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                cx.stop_propagation();
-                                cx.write_to_clipboard(ClipboardItem::new_string(whole.clone()));
-                                view.say("copied the error", cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id("failure-dismiss")
-                            .flex_none()
-                            .cursor_pointer()
-                            .text_color(p.ink_dim)
-                            .child("dismiss")
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                cx.stop_propagation();
-                                view.failed.remove(&key);
-                                view.remeasure = true;
-                                cx.notify();
-                            })),
-                    )
+                    .child(press("failure-copy", IconName::Copy, "copy the error").on_click(cx.listener(
+                        move |view, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.write_to_clipboard(ClipboardItem::new_string(whole.clone()));
+                            view.say("copied the error", cx);
+                        },
+                    )))
+                    .child(press("failure-dismiss", IconName::X, "dismiss").on_click(cx.listener(
+                        move |view, _, _, cx| {
+                            cx.stop_propagation();
+                            view.failed.remove(&key);
+                            view.remeasure = true;
+                            cx.notify();
+                        },
+                    )))
             }))
     }
 
@@ -1721,7 +1718,10 @@ impl BoardView {
                 .rounded(px(6.))
                 .cursor_pointer()
                 .hover(|name| name.text_color(p.accent))
-                .child(kit::marked(IconName::SquareChevronRight, format!("{loose} shells")))
+                .child(kit::marked(
+                    IconName::SquareChevronRight,
+                    if loose == 1 { "1 shell".to_string() } else { format!("{loose} shells") },
+                ))
                 .on_click(cx.listener(|view, _, window, cx| {
                     cx.stop_propagation();
                     view.audio.play("press");
@@ -2620,7 +2620,10 @@ impl BoardView {
     /// When the last sweep ended, for the scan button's tooltip.
     fn last_scan(&self) -> String {
         let Some(at) = self.scan_at else { return "not scanned yet".into() };
-        let ago = derive::rel_secs(derive::now() - at);
+        let ago = match derive::rel_secs(derive::now() - at) {
+            now if now == "now" => now,
+            ago => format!("{ago} ago"),
+        };
         match self.linear_trouble() {
             Some(note) => format!("scanned {ago}, {note}"),
             None => format!("scanned {ago}"),
@@ -2842,9 +2845,11 @@ impl BoardView {
         let shows_start = std::cell::Cell::new(false);
         // The button that opens or focuses an agent is the gold one.
         let small = |id: &'static str, label: &'static str| {
-            let gold = matches!(id, "focus" | "resume" | "merge" | "close");
+            // A button that waits for a second press stands out from the rest.
+            let asked = self.asked(&t.id, id).is_some();
+            let gold = asked || matches!(id, "focus" | "resume" | "merge" | "close");
             let label = match id {
-                _ if self.asked(&t.id, id).is_some() => kit::Label::from("confirm?"),
+                _ if asked => kit::Label::from("confirm?"),
                 "failed" => (IconName::CircleX, label).into(),
                 _ => label.into(),
             };
@@ -3041,7 +3046,10 @@ impl BoardView {
         let look = model::like(lane);
         let color = p.lane(look);
         let motion = self.pack.as_ref().and_then(|p| p.manifest.motion.get(look).cloned());
-        let icon = self.icon(look, 30.).map(|icon| moving(icon, motion.as_deref(), self.started.elapsed()));
+        // Six columns in the smallest window leave a heading little room.
+        let tight = f32::from(self.area.size.width) / (self.columns().len() as f32) < 210.;
+        let (drawn, lettered, gap) = if tight { (22., 12., 6.) } else { (30., 13., 8.) };
+        let icon = self.icon(look, drawn).map(|icon| moving(icon, motion.as_deref(), self.started.elapsed()));
         let cards = gpui::AnyView::from(self.lanes[lane].clone()).cached(gpui::StyleRefinement::default().size_full());
         div()
             .id(SharedString::from(format!("column-{lane}")))
@@ -3082,8 +3090,8 @@ impl BoardView {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(8.))
-                    .px(px(12.))
+                    .gap(px(gap))
+                    .px(px(gap + 4.))
                     .h(px(52.))
                     .border_b_1()
                     .border_color(p.bg)
@@ -3097,7 +3105,7 @@ impl BoardView {
                     .children(icon)
                     .child(div().flex_1().min_w(px(0.)).overflow_hidden().child(card::lettering(
                         self.heading(lane),
-                        13.,
+                        lettered,
                         p,
                     )))
                     .child(
