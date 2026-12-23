@@ -701,6 +701,30 @@ fn drafts() {
 }
 
 #[test]
+fn a_green_draft_on_a_draft_waits_for_it() {
+    let task = |id: &str, r: Value| rec(id, front(json!({ "id": id, "title": id, "refs": [r] })));
+    let base = |state: &str| {
+        task("t-base", pr("github:o/r#1", json!({ "state": state, "ci": "passing", "headRefName": "a" })))
+    };
+    let top = task(
+        "t-top",
+        pr("github:o/r#2", json!({ "state": "draft", "ci": "passing", "headRefName": "b", "baseRefName": "a" })),
+    );
+
+    let stack = stack_index(&[base("draft"), top.clone()]);
+    assert_eq!(lane_of(base("draft").front.as_ref(), &stack), "mine", "the draft at the bottom is yours to mark ready");
+    assert_eq!(lane_of(top.front.as_ref(), &stack), "review", "the draft on it is not, until that is done");
+    assert_eq!(
+        reasons_of(top.front.as_ref(), &stack, false),
+        ["o/r#2 is a draft with green CI, waiting on o/r#1 under it to be marked ready"],
+        "and its badge says what it waits on"
+    );
+
+    let stack = stack_index(&[base("open"), top.clone()]);
+    assert_eq!(lane_of(top.front.as_ref(), &stack), "mine", "once its base is out of draft it is yours to mark ready");
+}
+
+#[test]
 fn ready_to_merge() {
     let ready = |over: Value| {
         let base = json!({

@@ -512,9 +512,10 @@ pub fn stale_reason(r: &Ref) -> Option<&'static str> {
 }
 
 /// Your draft whose checks passed. Nobody reviews a draft, so it waits on you
-/// to mark it ready.
-fn green_draft(r: &Ref) -> bool {
-    r.state_is("draft") && !r.theirs && r.ci_is("passing")
+/// to mark it ready. One stacked on a draft waits on that draft first, because
+/// a reviewer reads a stack from the bottom.
+fn green_draft(r: &Ref, stack: &Stack) -> bool {
+    r.state_is("draft") && !r.theirs && r.ci_is("passing") && !stack.on_draft.contains(&r.r#ref)
 }
 
 /// Your PR that a review found wanting, with nothing pushed since. While a
@@ -558,6 +559,8 @@ pub struct StackLink {
 pub struct Stack {
     /// A stacked PR's ref to the ref of the PR under it.
     pub base_of: HashMap<String, String>,
+    /// The stacked PRs whose base is still a draft.
+    pub on_draft: HashSet<String>,
     /// A task to the tasks its PRs sit on.
     pub parents_of: HashMap<String, Vec<StackLink>>,
     /// A task to the tasks stacked on it.
@@ -595,6 +598,9 @@ pub fn stack_index(records: &[Record]) -> Stack {
             continue;
         }
         stack.base_of.insert(child.r.r#ref.clone(), parent.r.r#ref.clone());
+        if parent.r.state_is("draft") {
+            stack.on_draft.insert(child.r.r#ref.clone());
+        }
         if parent.task == child.task {
             continue;
         }
@@ -909,7 +915,7 @@ pub fn lane_of(front: Option<&Front>, stack: &Stack) -> &'static str {
     if open.iter().any(|r| landable(r, stack) || (approved_theirs(r, stack) && !r.read_only)) {
         return "mine";
     }
-    if open.iter().any(|r| green_draft(r) || found_wanting(front, r)) {
+    if open.iter().any(|r| green_draft(r, stack) || found_wanting(front, r)) {
         return "mine";
     }
     // Only other people's PRs, and none of them waiting on you: the work is in
@@ -990,7 +996,7 @@ pub fn urgency_of(front: Option<&Front>, stack: &Stack) -> u8 {
     if open.iter().any(|r| landable(r, stack)) {
         return 2;
     }
-    if open.iter().any(|r| rereview_pr(r) || awaits_approval(r) || green_draft(r)) {
+    if open.iter().any(|r| rereview_pr(r) || awaits_approval(r) || green_draft(r, stack)) {
         return 3;
     }
     if open.iter().any(|r| !r.theirs && asked(r)) {
@@ -1273,8 +1279,10 @@ pub fn reasons_of(front: Option<&Front>, stack: &Stack, beyond_rows: bool) -> Ve
             let note = front.reviews[&r.r#ref].note.as_deref().filter(|n| !n.is_empty());
             out.push(format!("{at} review found changes needed{}", note.map(|n| format!(": {n}")).unwrap_or_default()));
         }
-        if green_draft(r) {
+        if green_draft(r, stack) {
             out.push(format!("{at} is a draft with green CI: mark it ready for review"));
+        } else if let Some(u) = under.filter(|_| stack.on_draft.contains(&r.r#ref) && !r.theirs && r.ci_is("passing")) {
+            out.push(format!("{at} is a draft with green CI, waiting on {u} under it to be marked ready"));
         }
         if r.review_decision.as_deref() == Some("CHANGES_REQUESTED") {
             // Before a push the request is the author's to answer. After one it

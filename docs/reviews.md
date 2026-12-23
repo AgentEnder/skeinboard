@@ -94,6 +94,8 @@ Your own draft PR with passing CI is your move, because nobody reviews a draft. 
 
 Marking a draft ready notifies the PR's reviewers, which is why the button takes two presses.
 
+A green draft stacked on another draft is not your move yet. It waits in **in review** until the PR under it is out of draft, and its card says which PR that is.
+
 ## The review loop
 
 In the loop, one agent reviews a PR and the task's own agent fixes what the review found, until a review passes. It works on any open PR you can push to, which includes a contributor's PR that allows edits from maintainers. Fixes to a contributor's PR are added as new commits, and the agent is told never to rewrite their branch.
