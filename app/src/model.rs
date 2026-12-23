@@ -264,11 +264,11 @@ impl Loop {
         let max = self.max;
         let round = self.round.max(1);
         match self.last.as_deref() {
-            _ if self.lost => "The reviewer stopped without a verdict.".to_string(),
-            Some("work") => format!("Up to {max} rounds of review start when the agent finishes."),
-            Some("passed") => "The first review passed. A second reviewer is next.".to_string(),
-            Some("fix") => format!("The agent is fixing what review {round} of {max} found."),
-            _ => format!("Review {round} of up to {max} is running."),
+            _ if self.lost => "the reviewer stopped without a verdict".to_string(),
+            Some("work") => format!("up to {max} rounds of review start when the agent finishes"),
+            Some("passed") => "the first review passed; a second reviewer is next".to_string(),
+            Some("fix") => format!("the agent is fixing what review {round} of up to {max} found"),
+            _ => format!("review {round} of up to {max} is running"),
         }
     }
 }

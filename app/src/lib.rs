@@ -2590,7 +2590,7 @@ impl BoardView {
         let first = blocked.first()?.id.clone();
         Some(
             self.button("blocked", (IconName::OctagonAlert, format!("{} blocked", blocked.len())))
-                .tooltip(overlay::tip(format!("focus {}", blocked[0].title)))
+                .tooltip(overlay::tip(format!("focus \u{201c}{}\u{201d}", blocked[0].title)))
                 .text_color(mix(p.bad, WHITE, 0.55))
                 .border_color(mix(p.bad, BLACK, 0.4))
                 .bg(linear_gradient(
@@ -2672,19 +2672,28 @@ impl BoardView {
             .text_size(px(11.))
             .text_color(p.ink_faint)
             .cursor_pointer()
-            .hover(|bar| bar.text_color(p.accent))
             .on_click(cx.listener(|view, _, _, cx| {
                 view.toggle_drawer();
                 view.audio.play("press");
                 cx.notify();
             }))
-            .children(self.icon("done", 15.))
-            .child(format!("done {}", {
-                let (shown, held) = (self.filters.lane(&self.board, "done").len(), self.board.lane("done").len());
-                if shown == held { held.to_string() } else { format!("{shown}/{held}") }
-            }))
-            .child(kit::sign(if self.drawer { IconName::ChevronDown } else { IconName::ChevronRight }, 12.))
-            .child(div().flex_1())
+            // The rest of the bar lights up one chip at a time.
+            .child(
+                div()
+                    .id("done-toggle")
+                    .flex()
+                    .flex_1()
+                    .items_center()
+                    .gap(px(8.))
+                    .hover(|done| done.text_color(p.accent))
+                    .children(self.icon("done", 15.))
+                    .child(format!("done {}", {
+                        let (shown, held) =
+                            (self.filters.lane(&self.board, "done").len(), self.board.lane("done").len());
+                        if shown == held { held.to_string() } else { format!("{shown}/{held}") }
+                    }))
+                    .child(kit::sign(if self.drawer { IconName::ChevronDown } else { IconName::ChevronRight }, 12.)),
+            )
             .children(self.board.rate.as_ref().map(|rate| {
                 div()
                     .id("rate")

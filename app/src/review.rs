@@ -84,13 +84,13 @@ pub fn next_queued<'a>(tasks: impl Iterator<Item = &'a Task>, starting: usize, n
 pub fn wait_of(at: Option<usize>, waiting: usize, working: usize, can_spawn: bool) -> Option<(String, String)> {
     let at = at?;
     if !can_spawn {
-        let why = "No agent can be opened right now, so no review will start.";
+        let why = "no agent can be opened right now, so no review will start";
         return Some(("review queued".to_string(), why.to_string()));
     }
     if at == 0 && working < AT_ONCE {
-        return Some(("review starting".to_string(), "Next in line.".to_string()));
+        return Some(("review starting".to_string(), "next in line".to_string()));
     }
-    let why = format!("At most {AT_ONCE} reviews run at once.");
+    let why = format!("at most {AT_ONCE} reviews run at once");
     Some((format!("review queued {}/{waiting}", at + 1), why))
 }
 
@@ -139,11 +139,11 @@ impl BoardView {
     /// which `on_button` tells, and by a chip otherwise.
     pub fn wait_on(&self, t: &Task, on_button: bool) -> Option<(String, String)> {
         if let Some(action) = self.starting.get(&t.id) {
-            let chip = (format!("{action} starting"), format!("Sending the agent the {action}."));
+            let chip = (format!("{action} starting"), format!("sending the agent the {action}"));
             return (!on_button).then_some(chip);
         }
         if owed(t, "fix") && self.can_spawn {
-            let why = "The agent is about to be sent what the review found.";
+            let why = "the agent is about to be sent what the review found";
             return Some(("fix starting".to_string(), why.to_string()));
         }
         let (waiting, working) = &self.review_queue;
@@ -607,7 +607,7 @@ mod tests {
         assert_eq!(chip(Some(0), 2, 3).as_deref(), Some("review queued 1/2"));
         let (chip, why) = wait_of(Some(0), 1, 0, false).unwrap();
         assert_eq!(chip, "review queued");
-        assert!(why.contains("No agent can be opened"));
+        assert!(why.contains("no agent can be opened"));
     }
 
     #[test]
