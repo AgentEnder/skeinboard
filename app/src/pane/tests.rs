@@ -365,6 +365,73 @@ fn a_drag_over_part_of_a_line_is_what_the_comment_is_on(cx: &mut TestAppContext)
     bounds(cx, &format!("thread-at-{}", made[0].id));
 }
 
+/// Hold the comment button of one line, and let go at another.
+fn drag_button(cx: &mut VisualTestContext, from: &str, to: &str) {
+    settle(cx);
+    let (from, to) = (bounds(cx, from).center(), bounds(cx, to).center());
+    cx.simulate_mouse_move(from, None, Modifiers::none());
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    settle(cx);
+}
+
+#[gpui::test]
+fn the_comment_button_takes_one_line_or_the_lines_it_is_dragged_over(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    let (pane, cx) = bench.open(cx);
+    let boxes = |cx: &mut VisualTestContext| -> Vec<(Side, Option<(usize, usize)>)> {
+        pane.read_with(cx, |pane, _| {
+            let on = pane.writing.iter().filter_map(|writing| match &writing.kind {
+                Kind::On(place) => Some((place.side, place.lines)),
+                _ => None,
+            });
+            on.collect()
+        })
+    };
+    drag_button(cx, "pane-add-new-4", "pane-add-new-4");
+    assert_eq!(boxes(cx), [(Side::New, Some((4, 4)))]);
+    // Down and up both work, and a removed line at the end leaves it about the new ones.
+    for (from, to, lines) in [("new-5", "new-7", (5, 7)), ("new-7", "new-4", (4, 7)), ("new-4", "old-3", (3, 4))] {
+        press(cx, "escape");
+        pane.update(cx, |pane, cx| {
+            pane.writing.clear();
+            cx.notify();
+        });
+        drag_button(cx, &format!("pane-add-{from}"), &format!("pane-add-{to}"));
+        assert_eq!(boxes(cx), [(Side::New, Some(lines))], "{from} to {to}");
+    }
+    assert!(pane.read_with(cx, |pane, _| pane.source.drag.is_none()));
+    no_failure(&pane, cx);
+}
+
+#[gpui::test]
+fn a_hunk_has_one_tick_at_the_right_of_its_top_line_and_a_new_file_has_none(cx: &mut TestAppContext) {
+    let bench = Bench::new(None);
+    bench.write("src/a.rs", &code(120, &[(3, "let a = 0;"), (4, "let b = 0;"), (5, "let c = 0;")]));
+    bench.write("src/new.rs", &code(5, &[]));
+    let (pane, cx) = bench.open(cx);
+    settle(cx);
+    let mut places = Vec::new();
+    for line in [3, 5] {
+        let at = point_at(&pane, cx, line, 4);
+        settle(cx);
+        places.push((at.y, bounds(cx, "pane-hunk-0")));
+    }
+    assert!(places[0].0 < places[1].0);
+    assert_eq!(places[0].1, places[1].1, "the tick stays where it is as the pointer moves");
+    let (tick, source, top) = (places[0].1, bounds(cx, "pane-source"), bounds(cx, "pane-add-old-3"));
+    assert!(source.right() - tick.right() < px(30.), "{tick:?} in {source:?}");
+    assert!((tick.center().y - top.center().y).abs() < px(4.), "{tick:?} beside {top:?}");
+
+    click(cx, "tree-src/new.rs");
+    point_at(&pane, cx, 2, 4);
+    settle(cx);
+    assert!(cx.debug_bounds("pane-hunk-0").is_none(), "the file's own box marks a new file");
+}
+
 #[gpui::test]
 fn a_name_is_looked_for_in_the_whole_repository(cx: &mut TestAppContext) {
     let bench = Bench::new(None);
@@ -410,11 +477,18 @@ fn what_is_read_folds_away_until_a_commit_changes_it(cx: &mut TestAppContext) {
         pane.read_with(cx, |pane, _| pane.rows.iter().find(|row| row.path == "src").unwrap().what.clone())
     };
     // The first file changes in two places, and is read once both are.
+    settle(cx);
+    assert!(cx.debug_bounds("pane-hunk-0").is_none(), "the pointer is on no hunk");
+    point_at(&pane, cx, 3, 12);
+    settle(cx);
     click(cx, "pane-hunk-0");
     assert!(read(cx).is_empty());
     click(cx, "pane-hunk-0");
     click(cx, "pane-hunk-0");
     pane.update(cx, |pane, cx| pane.next_change(true, cx));
+    settle(cx);
+    let second = bounds(cx, "pane-add-old-40").center();
+    cx.simulate_mouse_move(second, None, Modifiers::none());
     settle(cx);
     click(cx, "pane-hunk-1");
     assert_eq!(read(cx), ["src/a.rs"]);

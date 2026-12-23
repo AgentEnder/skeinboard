@@ -19,6 +19,7 @@ use skbd_ops::changes::Version;
 use skbd_ops::comments::{self, Asked, Comment, Place, Side, Spot};
 
 use super::find::Search;
+use super::gutter::Drag;
 use super::load::{self, Page};
 use super::pick::{self, Picked};
 use super::{MOST_PAGES, ReviewPane};
@@ -50,6 +51,10 @@ pub(super) struct Pointer {
     pub goal: Option<(Side, usize)>,
     /// The file being read.
     reading: Option<String>,
+    /// The comment button of a line is held.
+    pub drag: Option<Drag>,
+    /// The pointer is on the source, with nothing over it.
+    pub inside: bool,
 }
 
 #[cfg(test)]
@@ -374,7 +379,7 @@ impl ReviewPane {
         Some((side_of(side), (on(side).min()?, on(side).max()?)))
     }
 
-    fn pick_lines(&mut self, range: &DiffLineRange, cx: &mut Context<Self>) {
+    pub(super) fn pick_lines(&mut self, range: &DiffLineRange, cx: &mut Context<Self>) {
         let picked = self.lines_in(range).map(|(side, lines)| (side, Picked { lines, span: None }));
         self.source.picked = self.here.path.clone().zip(picked).map(|(path, (side, picked))| (path, side, picked));
         cx.notify();
@@ -1000,8 +1005,7 @@ impl ReviewPane {
                 }
             }
         }
-        let (tick_places, veils) = self.hunk_marks(&shown.page.path, &path);
-        marked.extend(veils);
+        marked.extend(self.veils(&shown.page.path, &path));
         // The kit lets go of its own marks when the pointer moves on, and what is picked stays picked.
         if let Some((on, side, Picked { lines, span: Some(span) })) = &self.source.picked
             && on == &shown.page.path
@@ -1024,8 +1028,10 @@ impl ReviewPane {
         spans
             .extend(link.map(|(at, name)| DiffSpanHighlight::new(at, name).with_underline().with_foreground(p.review)));
         let pane = cx.weak_entity();
-        let (hovers, clicks, adds, ticks) = (pane.clone(), pane.clone(), pane.clone(), pane.clone());
-        Diff::new(state)
+        let (hovers, clicks, adds) = (pane.clone(), pane.clone(), pane.clone());
+        let rows = super::gutter::Rows::default();
+        let over = self.over_source(file, rows.clone(), cx);
+        let diff = Diff::new(state)
             .header_visible(false)
             .soft_wrap(self.wrap)
             .hover_highlight(DiffHoverHighlight::LineNumber)
@@ -1036,19 +1042,12 @@ impl ReviewPane {
                     .unwrap_or_else(|_| div().into_any_element())
             })
             .decorations(marked)
-            .gutter_markers(tick_places)
+            .gutter_markers(Self::line_places(file))
             .render_gutter_marker(move |marker, _, cx| {
-                let drawn = ticks.update(cx, |pane, cx| pane.hunk_tick(marker.position(), cx)).ok().flatten();
-                drawn.unwrap_or_else(|| div().into_any_element())
+                adds.update(cx, |pane, cx| pane.line_button(marker.position(), &rows, cx))
+                    .unwrap_or_else(|_| div().into_any_element())
             })
             .span_highlights(spans)
-            .on_add_annotation(move |range, window, cx| {
-                adds.update(cx, |pane, cx| {
-                    pane.pick_lines(range, cx);
-                    pane.comment_on_picked(false, window, cx);
-                })
-                .ok();
-            })
             .on_text_hover(move |over, held, _, cx| {
                 hovers.update(cx, |pane, cx| pane.hover(over, held, cx)).ok();
             })
@@ -1056,7 +1055,7 @@ impl ReviewPane {
                 clicks.update(cx, |pane, cx| pane.click_name(at, event.modifiers(), cx)).unwrap_or(false)
             })
             .when(linked, |diff| diff.text_cursor(gpui::CursorStyle::PointingHand))
-            .size_full()
-            .into_any_element()
+            .size_full();
+        div().relative().size_full().child(diff).child(over).into_any_element()
     }
 }

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use gpui::{AppContext as _, Context, VisualTestAppContext, Window, px, size};
+use gpui::{AppContext as _, Context, VisualTestAppContext, Window, point, px, size};
 use serde_json::json;
 use skbd_ops::comments::{self, Addressed, Asked, By, Comment, Place, Reply, Side};
 use skbd_ops::thread::{Entry, From};
@@ -465,5 +465,32 @@ pub fn draw(out: &Path, room: (f32, f32), cx: &mut VisualTestAppContext) {
         let picture = cx.capture_screenshot(window.into()).expect("the window draws");
         picture.save(out.join(format!("{name}.png"))).expect("the picture is saved");
         println!("{name}");
+        if name == "pane-read-hunk" {
+            press_lines(out, window.into(), cx);
+        }
     }
+}
+
+/// The pointer on a changed line, and then dragging that line's comment button down.
+fn press_lines(out: &Path, window: gpui::AnyWindowHandle, cx: &mut VisualTestAppContext) {
+    let (left, bare) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+    let (from, to) = (point(px(344.), px(328.)), point(px(344.), px(366.)));
+    let shot = |cx: &mut VisualTestAppContext, name: &str| {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            let _ = cx.capture_screenshot(window);
+        }
+        let picture = cx.capture_screenshot(window).expect("the window draws");
+        picture.save(out.join(format!("{name}.png"))).expect("the picture is saved");
+        println!("{name}");
+    };
+    cx.simulate_mouse_move(window, from, None, bare);
+    shot(cx, "pane-hunk-hover");
+    cx.simulate_mouse_down(window, from, left, bare);
+    cx.simulate_mouse_move(window, to, left, bare);
+    shot(cx, "pane-lines-drag");
+    cx.simulate_mouse_up(window, to, left, bare);
+    shot(cx, "pane-lines-dropped");
+    let away = point(px(10.), px(10.));
+    cx.simulate_mouse_move(window, away, None, bare);
 }

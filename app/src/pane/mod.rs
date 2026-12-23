@@ -2,6 +2,7 @@
 //! source and the talk about it side by side.
 
 mod find;
+mod gutter;
 mod load;
 mod mention;
 pub(crate) mod open;

@@ -46,7 +46,7 @@ The stack holds the PRs that have a task on your board. To add one that is missi
 
 ### Mark what you have read
 
-The box in the bar over the source marks the file as read, and so does `r`. A box appears on a row of the file list under the pointer, and the one on a folder marks every changed file in it. Point at a line of a change and press the tick beside its number to mark only that change. One that is read keeps a tick on its first line. Press a box or a tick again to take the mark off.
+The box in the bar over the source marks the file as read, and so does `r`. A box appears on a row of the file list under the pointer, and the one on a folder marks every changed file in it. Point at a change and press the tick at the right of its top line to mark only that change. One that is read keeps its tick. A new or deleted file is all one change, so it has only the box. Press a box or a tick again to take the mark off.
 
 A file is read when all its changes are. It fades in the list, and a folder closes once everything in it is read. You can still open one.
 
@@ -66,7 +66,7 @@ When an agent edits a file, only that file is read again. The source stays on th
 
 ## Comment
 
-Drag over the text, or over the line numbers, and press `c`. Use the comment icon above the source for the whole file. Right-click a file or a folder in the tree to comment on it.
+Press the **+** beside a line to comment on it, or hold it and drag up or down to take in more lines. You can also drag over the text, or over the line numbers, and press `c`. Use the comment icon above the source for the whole file. Right-click a file or a folder in the tree to comment on it.
 
 Every open thread has a box under it for your reply. `escape` leaves the box and keeps what you typed.
 
@@ -97,7 +97,7 @@ The chat lists every thread and every message to the task's agent, with the newe
 
 The agent answers in the thread. It can also change the code, as one commit for each comment. The thread links to the commit, and **undo** takes back that commit alone. Nothing is pushed until you press **push**. The [review loop](./reviews.md#the-review-loop) and **fix CI** still push by themselves.
 
-An agent marks a comment **addressed** when it has dealt with it. Only you resolve one.
+An agent marks a comment **addressed** when it has dealt with it. Only you resolve one. If you reply instead, it is no longer addressed until the agent says so again.
 
 The **agent** switch turns the agent off. While it is off, **ask agent** reads **save for agent**, and those comments are sent when you turn it on again. A comment also waits while the agent has a question for you, because typed text would answer the question.
 
