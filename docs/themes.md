@@ -110,6 +110,7 @@ A pack in your directory replaces a built-in pack with the same id.
 | `id`               | yes      | lowercase letters, digits and dashes. It must match the directory name                        |
 | `name`             | yes      | shown in the bottom bar and the picker                                                        |
 | `blurb`            | no       | a line about the pack                                                                         |
+| `collection`       | no       | the name of the collection the picker lists the pack under, such as `Classic OS`              |
 | `icons`            | yes      | one image each for `todo`, `active`, `mine`, `review`, `community`, `done`, `scan` and `logo` |
 | `icons.ready`      | no       | the icon for the `ready to merge` column. Without it the column borrows the `done` icon       |
 | `headings`         | no       | your own name for a column                                                                    |
@@ -132,6 +133,16 @@ A pack in your directory replaces a built-in pack with the same id.
 | `backdropDim`      | no       | 0 to 1                                                                                        |
 
 Column keys are the lane ids `todo`, `community`, `active`, `mine`, `review` and `ready`. They head the columns **to start**, **with others**, **in motion**, **your move**, **in review** and **ready to merge**.
+
+### Collections
+
+Packs that name the same `collection` are listed together in the theme picker, under that name. A press on the name opens or shuts the list. A shut collection shows the logos of its packs, and the one that holds the theme in use starts open.
+
+```json
+{ "collection": "Classic OS" }
+```
+
+A pack that names no collection is listed alone, after the collections.
 
 ### Chrome
 

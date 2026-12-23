@@ -559,6 +559,35 @@ fn the_draft_and_the_close_button_work(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_picker_folds_a_collection(cx: &mut TestAppContext) {
+    let _store = Fixture::new("picker-folds");
+    let (view, cx) = open(cx);
+    let (now, other) = view.update(cx, |v, cx| {
+        let now = v.pack.as_ref().expect("a built-in pack is loaded").id.clone();
+        let other = v.packs.iter().find(|p| p.id != now).expect("there is a second pack").id.clone();
+        let pack = v.packs.iter_mut().find(|p| p.id == other).unwrap();
+        pack.manifest.collection = Some("Shelf".into());
+        v.picking = true;
+        cx.notify();
+        (now, other)
+    });
+    cx.run_until_parked();
+
+    // A collection that does not hold the theme in use starts shut, and a press opens it.
+    bounds(cx, &format!("pack-{now}"));
+    assert!(cx.debug_bounds(Box::leak(format!("pack-{other}").into_boxed_str())).is_none());
+    click(cx, "shelf-Shelf");
+    cx.run_until_parked();
+
+    // Choosing a pack in it keeps it open, and a press on its heading shuts it.
+    click(cx, &format!("pack-{other}"));
+    view.read_with(cx, |v, _| assert_eq!(v.pack.as_ref().unwrap().id, other));
+    click(cx, "shelf-Shelf");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds(Box::leak(format!("pack-{other}").into_boxed_str())).is_none());
+}
+
+#[gpui::test]
 fn the_picker_pins_and_clears(cx: &mut TestAppContext) {
     let _store = Fixture::new("picker");
     let (view, cx) = open(cx);

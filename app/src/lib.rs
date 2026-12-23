@@ -94,6 +94,8 @@ struct BoardView {
     packs: Vec<Pack>,
     /// Packs that failed validation, listed in the picker with the reason.
     broken_packs: Vec<Pack>,
+    /// The collections opened or shut by hand in the picker. The rest open when they hold the theme in use.
+    folds: HashMap<String, bool>,
     pack: Option<Pack>,
     /// Icons drawn ahead of time: pixel art scaled with hard edges, and the
     /// frames of an icon that spins. Keyed by slot and size.
@@ -430,6 +432,7 @@ impl BoardView {
             palette: Palette::default(),
             packs,
             broken_packs: broken,
+            folds: HashMap::new(),
             pack: None,
             drawn_icons: HashMap::new(),
             moving_icons: HashMap::new(),

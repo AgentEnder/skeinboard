@@ -19,6 +19,9 @@ pub struct Pack {
 pub struct Manifest {
     pub name: String,
     pub blurb: String,
+    /// The collection the picker lists this pack under, with the others that name it.
+    #[serde(deserialize_with = "word")]
+    pub collection: Option<String>,
     pub tokens: HashMap<String, String>,
     /// A pack's own names for the columns, where it gives any.
     pub headings: HashMap<String, String>,
@@ -94,6 +97,24 @@ fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + De
 /// ones, so a value of another kind must not stop the list from parsing.
 fn word<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
     Ok(serde_json::Value::deserialize(from)?.as_str().map(str::to_string))
+}
+
+/// The packs as the picker sorts them: those in no collection, and each collection
+/// with its packs, in the order its first pack comes.
+pub fn shelved(packs: &[Pack]) -> (Vec<&Pack>, Vec<(&str, Vec<&Pack>)>) {
+    let mut loose = Vec::new();
+    let mut shelves: Vec<(&str, Vec<&Pack>)> = Vec::new();
+    for pack in packs {
+        let Some(name) = pack.manifest.collection.as_deref().filter(|name| !name.trim().is_empty()) else {
+            loose.push(pack);
+            continue;
+        };
+        match shelves.iter_mut().find(|(shelf, _)| *shelf == name) {
+            Some((_, held)) => held.push(pack),
+            None => shelves.push((name, vec![pack])),
+        }
+    }
+    (loose, shelves)
 }
 
 /// How the columns, cards and bars are painted over a backdrop.
@@ -632,5 +653,23 @@ mod tests {
         assert!((light.well(0.3).a - 0.06).abs() < 1e-6);
         assert!(light.listed());
         assert!(!Palette { chrome: Chrome::Glass, ..light }.listed());
+    }
+
+    #[test]
+    fn packs_that_name_a_collection_are_listed_together_after_those_that_name_none() {
+        let pack = |id: &str, collection: Option<&str>| Pack {
+            id: id.into(),
+            manifest: Manifest { collection: collection.map(str::to_string), ..Manifest::default() },
+            ..Pack::default()
+        };
+        let packs = [pack("a", Some("Old")), pack("b", None), pack("c", Some("New")), pack("d", Some("Old"))];
+        let (loose, shelves) = shelved(&packs);
+        let ids = |held: &[&Pack]| held.iter().map(|pack| pack.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&loose), ["b"]);
+        let shelves: Vec<_> = shelves.iter().map(|(name, held)| (*name, ids(held))).collect();
+        assert_eq!(shelves, [("Old", vec!["a".to_string(), "d".to_string()]), ("New", vec!["c".to_string()])]);
+
+        let read: Manifest = serde_json::from_str(r#"{ "name": "x", "collection": 7 }"#).unwrap();
+        assert_eq!(read.collection, None, "a collection that is not text is no collection");
     }
 }

@@ -227,6 +227,12 @@ pub fn validate(manifest: &Value, dir: Option<&Path>) -> Vec<String> {
     if !field("name").and_then(Value::as_str).is_some_and(|name| !name.is_empty()) {
         problems.push("name is required".to_string());
     }
+    if let Some(collection) = field("collection") {
+        let named = collection.as_str().is_some_and(|name| !name.trim().is_empty() && name.chars().count() <= 40);
+        if !named {
+            problems.push("collection must be a name of 1 to 40 characters".to_string());
+        }
+    }
 
     for (key, value) in entries(field("tokens")) {
         if !TOKEN.is_match(&key) {
@@ -517,6 +523,15 @@ mod tests {
         let mut manifest = good();
         manifest.as_object_mut().unwrap().extend(over.as_object().unwrap().clone());
         manifest
+    }
+
+    #[test]
+    fn a_pack_may_name_its_collection() {
+        let collection = |name: Value| validate(&with(json!({ "collection": name })), None);
+        assert_eq!(collection(json!("Classic OS")), Vec::<String>::new());
+        for bad in [json!(""), json!("  "), json!(7), json!("x".repeat(41))] {
+            assert_eq!(collection(bad), ["collection must be a name of 1 to 40 characters"]);
+        }
     }
 
     #[test]

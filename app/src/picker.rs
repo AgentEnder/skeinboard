@@ -143,6 +143,78 @@ impl BoardView {
             .into_any_element()
     }
 
+    /// A collection's heading, and its packs under it while it is open.
+    fn shelf(&self, name: &str, held: &[&Pack], cx: &mut Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let here = |id: &str| held.iter().any(|pack| pack.id == id);
+        let holds_now = self.pack.as_ref().is_some_and(|now| here(&now.id));
+        let open = self.folds.get(name).copied().unwrap_or(holds_now);
+        let key = name.to_string();
+        let id = format!("shelf-{name}");
+        let debug = id.clone();
+        let head = crate::kit::button(SharedString::from(id))
+            .debug_selector(move || debug)
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .px(px(6.))
+            .py(px(6.))
+            .rounded(px(p.corner(6.)))
+            .text_color(if holds_now { p.accent_lt } else { p.ink_dim })
+            .cursor_pointer()
+            .hover(|head| head.bg(p.card_hi).text_color(p.ink))
+            .on_hover(self.hover_sound())
+            .child(sign(if open { IconName::ChevronDown } else { IconName::ChevronRight }, 13.).flex_none())
+            .child(
+                div()
+                    .min_w(px(0.))
+                    .truncate()
+                    .font_family(p.label_font())
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::BOLD)
+                    .child(SharedString::from(name.to_string())),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .font_family(MONO)
+                    .text_size(px(10.))
+                    .text_color(p.ink_faint)
+                    .child(SharedString::from(held.len().to_string())),
+            )
+            // Shut, a collection shows whose it is by their logos.
+            .when(!open, |head| {
+                head.child(div().flex().flex_none().items_center().gap(px(3.)).ml_auto().children(
+                    held.iter().take(6).filter_map(|pack| pack.icon("logo")).map(|path| img(path).size(px(18.))),
+                ))
+            })
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.audio.play("press");
+                view.folds.insert(key.clone(), !open);
+                cx.notify();
+            }));
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(px(5.))
+            .child(head)
+            .when(open, |shelf| {
+                shelf.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(5.))
+                        .ml(px(11.))
+                        .pl(px(9.))
+                        .border_l_1()
+                        .border_color(p.line)
+                        .children(held.iter().map(|pack| self.pack_button(pack, cx))),
+                )
+            })
+            .into_any_element()
+    }
+
     fn backdrop_tile(&self, pack: &Pack, backdrop: &Variation, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let pinned = self.settings.get(&format!("pin:backdrop:{}", pack.id)) == Some(backdrop.src.as_str());
@@ -307,6 +379,7 @@ impl BoardView {
         let pinned_backdrop = self.settings.get(&format!("pin:backdrop:{}", pack.id)).is_some();
         let pinned_track = self.settings.get(&format!("pin:music:{}", pack.id)).is_some();
 
+        let (loose, shelves) = crate::theme::shelved(&self.packs);
         let side = div()
             .flex()
             .flex_col()
@@ -343,7 +416,9 @@ impl BoardView {
                     .gap(px(5.))
                     .pr(px(4.))
                     .overflow_y_scrollbar()
-                    .children(self.packs.iter().map(|pack| self.pack_button(pack, cx))),
+                    // A shut collection is one row, so the collections go first and hide nothing.
+                    .children(shelves.iter().map(|(name, held)| self.shelf(name, held, cx)))
+                    .children(loose.iter().map(|pack| self.pack_button(pack, cx))),
             )
             .when(!self.broken_packs.is_empty(), |side| {
                 side.child(
@@ -403,6 +478,13 @@ impl BoardView {
                             .flex()
                             .flex_col()
                             .gap(px(3.))
+                            .children(pack.manifest.collection.clone().map(|collection| {
+                                div()
+                                    .font_family(MONO)
+                                    .text_size(px(10.))
+                                    .text_color(p.ink_faint)
+                                    .child(SharedString::from(collection))
+                            }))
                             .child(
                                 div()
                                     .text_size(px(17.))
