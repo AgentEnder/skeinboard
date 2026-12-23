@@ -423,12 +423,15 @@ The directory its agent starts in; nothing is made.
 ```text
 skbd worktree <id> [--dry-run]
 skbd worktree <id> --repo <owner>/<repo> [--dry-run]
+skbd worktree <id> --set <path> [--repo <owner>/<repo>] [--dry-run]
 skbd worktree list [--json]
 ```
 
 Print the task's worktree, making it when there is none; `--dry-run` says what it would make.
 
 Make the task a worktree in another repo its fix needs, on the task's branch, record it on the task and print it.
+
+Record a worktree that exists as the task's, in place of the one it had; the old one is left on disk.
 
 Every task's worktree, with its branch and whether it is still there.
 

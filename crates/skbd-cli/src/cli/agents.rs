@@ -67,15 +67,20 @@ pub(super) fn checkout(ops: &Ops, argv: &[String]) -> Result<()> {
 /// Print a task's worktree, making it when there is none, or list every task's.
 ///
 ///     skbd worktree <id> [--dry-run]
+///     skbd worktree <id> --set <path> [--repo <owner>/<repo>] [--dry-run]
 ///     skbd worktree list [--json]
 pub(super) fn worktree(ops: &Ops, argv: &[String]) -> Result<()> {
     let f = Flags::parse(argv);
     if f.word(0) == Some("list") {
         return worktree_list(ops, &f);
     }
-    let tree = match f.text("repo") {
-        Some(repo) => agents::worktree_in(ops, word(&f, 0), repo, f.on("dry-run"))?,
-        None => agents::worktree(ops, word(&f, 0), f.on("dry-run"))?,
+    if f.on("set") && f.text("set").is_none() {
+        anyhow::bail!("--set needs the path of a worktree");
+    }
+    let tree = match (f.text("set"), f.text("repo")) {
+        (Some(path), repo) => agents::set_worktree(ops, word(&f, 0), path, repo, f.on("dry-run"))?,
+        (None, Some(repo)) => agents::worktree_in(ops, word(&f, 0), repo, f.on("dry-run"))?,
+        (None, None) => agents::worktree(ops, word(&f, 0), f.on("dry-run"))?,
     };
     match tree {
         TaskTree::Would { id, plan } => println!("{id}  {plan}"),

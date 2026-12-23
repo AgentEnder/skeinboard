@@ -132,6 +132,9 @@ fn usage(store: &Store) -> String {
   worktree <id> --repo <owner>/<repo> [--dry-run]
                                         make the task a worktree in another repo its fix needs, on the task's
                                         branch, record it on the task and print it
+  worktree <id> --set <path> [--repo <owner>/<repo>] [--dry-run]
+                                        record a worktree that exists as the task's, in place of the one it
+                                        had; the old one is left on disk
   worktree list [--json]                every task's worktree, with its branch and whether it is still there
   cleanup [--dry-run] [--json]          close the agent tabs and remove the worktrees of finished tasks
   hold   <id> [--note "..."]            park it as waiting on the community;

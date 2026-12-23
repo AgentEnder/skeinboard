@@ -1223,6 +1223,59 @@ fn a_task_gets_a_worktree_in_another_repo_its_fix_needs() {
 
 #[cfg(unix)]
 #[test]
+fn a_task_is_given_another_worktree() {
+    let s = Sandbox::new();
+    let (nx, _) = checkout_with_a_pr(&s);
+    second_checkout(&s);
+    let repos = s.path("repos").to_string_lossy().into_owned();
+    let run = |args: &[&str]| s.run(&[("SKBD_REPOS_DIR", &repos)], args);
+    let id = "t-nrwl-nx-36629";
+    s.work(&["new", ISSUE, "--title", "a bug"]);
+    let tree = |checkout: &Path, name: &str| {
+        let at = checkout.parent().unwrap().join(format!("by-hand-{name}"));
+        git(checkout, &["worktree", "add", "-q", "-b", name, &at.to_string_lossy(), "HEAD"]);
+        std::fs::canonicalize(at).unwrap().to_string_lossy().into_owned()
+    };
+    let (first, second) = (tree(&nx, "one"), tree(&nx, "two"));
+    let other = tree(&nx.parent().unwrap().join("ai-agents-config"), "three");
+
+    assert_eq!(run(&["worktree", id, "--set", &first]).out, first);
+    let dry = run(&["worktree", id, "--set", &second, "--dry-run"]);
+    assert!(dry.out.contains(&format!("would use the worktree at {second}")), "{} {}", dry.out, dry.err);
+    assert_eq!(s.show(id)["worktree"], first, "a dry run changes nothing");
+    let set = run(&["worktree", id, "--set", &second]);
+    assert_eq!((set.code, set.out.as_str()), (0, second.as_str()), "{}", set.err);
+    assert_eq!((&s.show(id)["worktree"], &s.show(id)["branch"]), (&json!(second), &json!("two")));
+    assert_eq!(run(&["worktree", id]).out, second, "its jobs run there");
+    assert!(Path::new(&first).is_dir(), "the old one is left alone");
+
+    // One in another repo goes beside it.
+    let wrong = run(&["worktree", id, "--set", &other]);
+    assert!(wrong.code != 0 && wrong.err.contains("is not a worktree of nrwl/nx"), "{}", wrong.err);
+    assert_eq!(run(&["worktree", id, "--set", &other, "--repo", "nrwl/ai-agents-config"]).out, other);
+    assert_eq!(run(&["worktree", id, "--set", &first]).out, first);
+    let rows = s.json(&["worktree", "list"]);
+    let at: Vec<&str> = rows.as_array().unwrap().iter().map(|row| row["path"].as_str().unwrap()).collect();
+    assert_eq!(at, [&first, &other], "each repo has one: {rows}");
+    assert_eq!(s.show(id)["branch"], "one", "the branch is the one in the task's own repo");
+
+    for (args, why) in [
+        (&["worktree", id, "--set"][..], "--set needs the path"),
+        (&["worktree", id, "--set", "/nonexistent/tree"], "there is no directory at"),
+    ] {
+        let bad = run(args);
+        assert!(bad.code != 0 && bad.err.contains(why), "{why}: {}", bad.err);
+    }
+
+    // An open PR's branch says where its jobs run.
+    let pr = "- ref: github:nrwl/nx#90\n  kind: pr\n  state: open\n  headRefName: two\n- ref: github:nrwl/nx#36629";
+    s.edit(id, |text| text.replace("- ref: github:nrwl/nx#36629", pr));
+    let elsewhere = run(&["worktree", id, "--set", &first]);
+    assert!(elsewhere.code != 0 && elsewhere.err.contains("which is checked out at"), "{}", elsewhere.err);
+}
+
+#[cfg(unix)]
+#[test]
 fn every_job_on_a_task_runs_in_its_one_worktree() {
     let s = Sandbox::new();
     let (nx, head) = checkout_with_a_pr(&s);

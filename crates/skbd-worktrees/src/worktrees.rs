@@ -581,6 +581,26 @@ pub fn record(front: &mut Front, slug: &str, plan: &Plan) {
     }
 }
 
+/// Make a directory the worktree a task records in a repo, in place of the one
+/// it had there. `own` says that it is the repo the task's refs name.
+pub fn repoint(front: &mut Front, slug: &str, path: &Path, own: bool) {
+    let path = text(path);
+    let here =
+        |tree: &Value| tree.get("repo").and_then(Value::as_str).is_some_and(|repo| repo.eq_ignore_ascii_case(slug));
+    let had: Vec<String> = front.worktrees.iter().filter(|t| here(t)).filter_map(path_of).map(str::to_string).collect();
+    let entry = serde_json::json!({ "repo": slug, "path": path });
+    if let Some(at) = front.worktrees.iter().position(here) {
+        front.worktrees[at] = entry;
+        let mut first = true;
+        front.worktrees.retain(|tree| !here(tree) || std::mem::take(&mut first));
+    } else if !own || !front.worktrees.is_empty() {
+        front.worktrees.push(entry);
+    }
+    if front.worktree.as_ref().is_none_or(|now| had.contains(now) || (own && had.is_empty())) {
+        front.worktree = Some(path);
+    }
+}
+
 /// The branch checked out in a directory. `None` when it is detached or is no worktree.
 pub fn branch_in(dir: &Path) -> Option<String> {
     try_git(dir, &["symbolic-ref", "--short", "-q", "HEAD"]).ok().filter(|branch| !branch.is_empty())

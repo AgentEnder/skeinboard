@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use skbd_agents::agents::{self, ArgOpts};
 use skbd_agents::mux::{self, ByHand, OpenRequest, Swept};
 use skbd_board::jobs::{self, Ask};
-use skbd_config::config;
+use skbd_config::{config, paths};
 pub use skbd_store::model::Asker;
 use skbd_store::model::{Agent, AgentSession, Front, Loop, MuxBlock, Ref, Request};
 use skbd_store::reconcile::merge_refs;
@@ -203,12 +203,7 @@ pub fn worktree_in(ops: &Ops, id: &str, repo: &str, dry_run: bool) -> Result<Tas
     }
     let mut task = ops.must_read(Some(id))?;
     let own = worktrees::checkout_of(Some(&task.front)).slug;
-    // A lone worktree names no repo, and would answer for this one too.
-    if task.front.worktrees.is_empty()
-        && let (Some(own), Some(path)) = (own.as_deref(), task.front.worktree.clone())
-    {
-        task.front.worktrees.push(serde_json::json!({ "repo": own, "path": path }));
-    }
+    keep_own(&mut task.front, own.as_deref());
     let mut found = worktrees::checkout_for(Some(repo));
     let slug = found.slug.take().unwrap_or_else(|| repo.to_string());
     let checkout = found.found().map_err(|source| Error::Repo { repo: slug.clone(), source })?;
@@ -235,6 +230,55 @@ pub fn worktree_in(ops: &Ops, id: &str, repo: &str, dry_run: bool) -> Result<Tas
     task.front.branch = branch.or(task.front.branch.take());
     ops.save(&mut task)?;
     Ok(TaskTree::Ready { dir: text(&plan.path) })
+}
+
+/// Record a worktree that is there already as the task's, in place of the one
+/// it had in that repo. The one it had is left on disk.
+pub fn set_worktree(ops: &Ops, id: &str, path: &str, repo: Option<&str>, dry_run: bool) -> Result<TaskTree> {
+    if let Some(repo) = repo.filter(|repo| !SLUG.is_match(repo)) {
+        bail!("{repo} is not owner/repo");
+    }
+    let mut task = ops.must_read(Some(id))?;
+    let own = worktrees::checkout_of(Some(&task.front)).slug;
+    let mut found = worktrees::checkout_for(repo.or(own.as_deref()));
+    let slug = found.slug.take().unwrap_or_default();
+    let checkout = found.found().map_err(|source| Error::Repo { repo: slug.clone(), source })?;
+    let Ok(dir) = std::fs::canonicalize(path) else { bail!("there is no directory at {path}") };
+    let standing = worktrees::standing(&checkout)?;
+    let Some(tree) = standing.iter().find(|tree| tree.path == paths::real(&dir)) else {
+        bail!("{} is not a worktree of {slug}. `--repo <owner>/<repo>` names another repo", dir.display());
+    };
+    let is_own = own.as_deref().is_some_and(|own| own.eq_ignore_ascii_case(&slug));
+    if !is_own {
+        keep_own(&mut task.front, own.as_deref());
+    }
+    worktrees::repoint(&mut task.front, &slug, &tree.path, is_own);
+    if let Some(branch) = tree.branch.as_ref().filter(|_| is_own) {
+        task.front.branch = Some(branch.clone());
+    }
+    // Jobs go where the branch of an open PR is checked out, whatever the record says.
+    if let Some(target) = worktrees::target_of(&task.front, &slug, None) {
+        let plan = worktrees::plan(&task.front, &slug, &checkout, &tree_root(&slug), target, &standing);
+        if paths::real(&plan.path) != tree.path {
+            let branch = plan.target.branch().unwrap_or_default();
+            bail!("the task works on {branch}, which is checked out at {}", plan.path.display());
+        }
+    }
+    let dir = text(&tree.path);
+    if dry_run {
+        return Ok(TaskTree::Would { id: task.id, plan: format!("would use the worktree at {dir}") });
+    }
+    ops.save(&mut task)?;
+    Ok(TaskTree::Ready { dir })
+}
+
+/// List a lone worktree with its repo. It names none, so it would answer for another repo too.
+fn keep_own(front: &mut Front, own: Option<&str>) {
+    if front.worktrees.is_empty()
+        && let (Some(own), Some(path)) = (own, front.worktree.clone())
+    {
+        front.worktrees.push(json!({ "repo": own, "path": path }));
+    }
 }
 
 /// One worktree a task records.

@@ -175,9 +175,12 @@ In `config.json`, a repo's entry in `checkouts` holds its `path`, and a `baseRef
 skbd worktree 123                    # print the task's worktree, and make it when there is none
 skbd worktree 123 --dry-run          # say what it would make, and make nothing
 skbd worktree 123 --repo owner/web   # do the same in another repo
+skbd worktree 123 --set ~/work/fix   # use a worktree that exists in place of the task's
 skbd worktree list                   # every task's worktree, with its branch
 skbd checkout 123                    # the directory the task's agent starts in
 ```
+
+`--set` takes the path of a worktree of the task's repo, or of the repo `--repo` names. The task records it with the branch it is on. The old worktree stays on disk and an agent that is running stays where it is. The command refuses a worktree when the task's PR is on a branch that is checked out somewhere else, because the task's jobs would run there.
 
 `skbd worktree list` shows `(detached)` for a worktree on no branch and `(gone)` for a directory that is no longer there.
 

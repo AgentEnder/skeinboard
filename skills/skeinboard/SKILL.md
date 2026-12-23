@@ -373,6 +373,7 @@ is public, so show it to the user first. `skbd` writes nothing to Linear.
 skbd worktree <id> --dry-run            # say which worktree the task has or would get
 skbd worktree <id>                      # print it, and make it when there is none
 skbd worktree <id> --repo owner/web     # a worktree in a second repo the fix needs
+skbd worktree <id> --set <path>         # record a worktree that exists as the task's
 skbd worktree list
 skbd cleanup --dry-run                  # what would go, and what is kept and why
 ```
