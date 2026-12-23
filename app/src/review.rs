@@ -9,7 +9,6 @@ use crate::card::MONO;
 use crate::field::Field;
 use crate::field::{self, Typed};
 use crate::model::Task;
-use crate::theme::BLACK;
 use crate::{BoardView, cli, first_line};
 
 /// The pull requests named in what was typed or pasted, as `skbd review` takes
@@ -488,7 +487,7 @@ impl BoardView {
                         .rounded(px(7.))
                         .border_1()
                         .border_color(p.accent)
-                        .bg(gpui::Rgba { a: 0.35, ..BLACK })
+                        .bg(p.well(0.35))
                         .font_family(MONO)
                         .text_size(px(12.))
                         .flex()

@@ -180,6 +180,7 @@ impl BoardView {
         let (tab, shut) = (format!("tab-{id}"), format!("shut-{id}"));
         let about = pr.as_ref().map_or(title.clone(), |pr| format!("{pr}  {title}"));
         let mark = self.tab_mark(on);
+        let (strong, quiet) = p.strip_inks();
         div()
             .relative()
             .flex()
@@ -201,9 +202,9 @@ impl BoardView {
                     .gap(px(7.))
                     .pl(px(12.))
                     .text_size(px(12.))
-                    .text_color(if on { p.ink } else { p.ink_dim })
+                    .text_color(if on { strong } else { quiet })
                     .cursor_pointer()
-                    .hover(|tab| tab.text_color(p.ink))
+                    .hover(move |tab| tab.text_color(strong))
                     .tooltip(overlay::tip(about))
                     .children(pr.map(|pr| div().flex_none().font_family(MONO).child(SharedString::from(pr))))
                     .child(div().min_w(px(0.)).truncate().child(SharedString::from(title)))
@@ -216,9 +217,9 @@ impl BoardView {
                     .px(px(8.))
                     .py(px(6.))
                     .text_size(px(10.))
-                    .text_color(p.ink_faint)
+                    .text_color(if p.strip.is_some() { quiet } else { p.ink_faint })
                     .cursor_pointer()
-                    .hover(|close| close.text_color(p.ink))
+                    .hover(move |close| close.text_color(strong))
                     .child(kit::sign(gpui::assets::IconName::X, 12.))
                     .on_click(cx.listener(move |view, _, _, cx| view.close_pane(&close, cx))),
             )

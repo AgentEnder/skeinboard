@@ -10,7 +10,7 @@ use markdown::{Constructs, ParseOptions, to_mdast};
 
 use crate::BoardView;
 use crate::card::MONO;
-use crate::theme::{BLACK, CLEAR, Palette, mix};
+use crate::theme::{CLEAR, Palette, mix};
 
 /// One paragraph, heading, list item, table, quote or code block.
 #[derive(Debug, Clone, PartialEq)]
@@ -74,7 +74,7 @@ pub fn markdown(p: &Palette, id: String, text: String, heading: Pixels, cx: &App
         .px(px(9.))
         .py(px(6.))
         .rounded(px(5.))
-        .bg(gpui::Rgba { a: 0.3, ..BLACK })
+        .bg(p.well(0.3))
         .font_family(MONO)
         .text_size(px(11.));
     let style = TextViewStyle {
@@ -82,13 +82,13 @@ pub fn markdown(p: &Palette, id: String, text: String, heading: Pixels, cx: &App
         heading_base_font_size: heading,
         highlight_theme: cx.theme().highlight_theme.clone(),
         code_block: code,
-        table_head: gpui::StyleRefinement::default().bg(gpui::Rgba { a: 0.22, ..BLACK }).text_color(p.ink_dim),
+        table_head: gpui::StyleRefinement::default().bg(p.well(0.22)).text_color(p.ink_dim),
         inline_code: HighlightStyle {
-            color: Some(p.accent_lt.into()),
+            color: Some(if p.light() { p.accent } else { p.accent_lt }.into()),
             background_color: Some(mix(p.accent, CLEAR, 0.12).into()),
             ..Default::default()
         },
-        is_dark: true,
+        is_dark: !p.light(),
         ..TextViewStyle::default()
     };
     TextView::markdown(SharedString::from(id), text).style(style).selectable(true)
