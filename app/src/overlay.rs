@@ -658,14 +658,12 @@ impl BoardView {
                     })
                     .ok()
                     .flatten();
-                let Some((wide, inside)) = drawn else { return dialog };
                 let shut = board.clone();
                 dialog
                     .close_button(false)
                     .centered()
                     .entrance(DialogEntrance::Fade)
                     .keyboard(false)
-                    .w(wide)
                     .p_0()
                     .border_0()
                     .bg(crate::theme::CLEAR)
@@ -684,7 +682,11 @@ impl BoardView {
                         })
                         .ok();
                     })
-                    .child(inside)
+                    // The kit draws a dialog until its backdrop has faded, and by then the overlay has no box.
+                    .map(|dialog| match drawn {
+                        Some((wide, inside)) => dialog.w(wide).child(inside),
+                        None => dialog.invisible(),
+                    })
             });
             self.sheets.insert(name, open);
             self.refocus = true;

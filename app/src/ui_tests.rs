@@ -1474,6 +1474,33 @@ fn the_details_show_each_dated_note_apart(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_closing_overlay_leaves_no_empty_dialog(cx: &mut TestAppContext) {
+    let _store = Fixture::new("sheet-closing");
+    let (view, cx) = open(cx);
+    let pass = |cx: &mut VisualTestContext, millis: u64| {
+        cx.executor().advance_clock(std::time::Duration::from_millis(millis));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    };
+    click(cx, "card-t-o-r-4");
+    for _ in 0..10 {
+        pass(cx, 50);
+    }
+    view.update(cx, |v, cx| {
+        v.close_overlays();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    pass(cx, 20);
+
+    // The backdrop still fades here. An empty box would have the kit's own close button in it.
+    assert!(cx.debug_bounds("dialog-0").is_some(), "the dialog is still closing");
+    let drawn = cx.update(|window, _| gpui::base::test_support::snapshots(window));
+    let labels: Vec<_> = drawn.iter().filter_map(|element| element.label()).collect();
+    assert!(!labels.contains(&"Close"), "{labels:?}");
+}
+
+#[gpui::test]
 fn what_opens_from_elsewhere_closes_the_palette(cx: &mut TestAppContext) {
     let _store = Fixture::new("spotlight-closes");
     let (view, cx) = open(cx);
