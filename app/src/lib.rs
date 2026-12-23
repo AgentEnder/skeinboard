@@ -21,6 +21,7 @@ mod keys;
 mod kit;
 mod launch;
 mod linked;
+mod linking;
 mod menu;
 mod menubar;
 mod mixer;
@@ -268,6 +269,8 @@ struct BoardView {
     /// The task an agent is being started for, and what it will be told.
     launching: Option<(String, field::Field)>,
     renaming: Option<(String, field::Field)>,
+    /// The box a link is added to the open task in.
+    linking: Option<linking::Linking>,
     /// The agent a launch adds beside the task's live one, while one is being added.
     adding: Option<launch::Adding>,
     creating: Option<newtask::NewTask>,
@@ -512,6 +515,7 @@ impl BoardView {
             reviewing: None,
             launching: None,
             renaming: None,
+            linking: None,
             adding: None,
             creating: None,
             working_in: None,
@@ -2092,6 +2096,9 @@ impl BoardView {
             self.rename_key(event, cx);
             self.refocus |= self.renaming.is_none();
             return;
+        }
+        if self.linking_now() {
+            return self.linking_key(event, cx);
         }
         // A terminal tab has the keyboard, and passes on only the cmd-keys it
         // does not use. The ones that leave the tab are the only ones heard.

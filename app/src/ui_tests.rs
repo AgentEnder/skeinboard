@@ -2500,6 +2500,59 @@ fn a_task_is_renamed_from_its_menu_and_takes_its_issues_title_back_when_emptied(
 }
 
 #[gpui::test]
+fn a_link_added_in_the_details_merges_with_the_task_that_holds_it(cx: &mut TestAppContext) {
+    let store = Fixture::new("link");
+    let (view, cx) = open(cx);
+    let add = |cx: &mut VisualTestContext, link: &str| {
+        click(cx, "detail-link-add");
+        cx.simulate_input(link);
+        cx.run_until_parked();
+        bounds(cx, "link-would");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+    };
+    click(cx, "card-t-o-r-1");
+
+    // Escape closes the box and leaves the details open.
+    click(cx, "detail-link-add");
+    bounds(cx, "link-input");
+    cx.simulate_keystrokes("j escape");
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(v.linking.is_none() && v.detail.as_deref() == Some("t-o-r-1")));
+
+    // A link no provider knows is kept, and its row takes it off.
+    add(cx, "https://example.com/notes");
+    assert_eq!(store.show("t-o-r-1")["links"], serde_json::json!(["https://example.com/notes"]));
+    let row = bounds(cx, "detail-link-0").center();
+    cx.simulate_mouse_move(row, None, Modifiers::none());
+    click(cx, "detail-link-remove-0");
+    cx.run_until_parked();
+    assert!(store.show("t-o-r-1")["links"].is_null());
+
+    // The other task is claimed by an agent, so it stays and the details move to it.
+    store.set("t-o-r-2", "running", None);
+    view.update(cx, |v, cx| v.reload(cx));
+    cx.run_until_parked();
+    add(cx, "https://github.com/o/r/issues/2");
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.detail.as_deref(), Some("t-o-r-2"));
+        assert!(v.linking.is_none() && v.task("t-o-r-1").is_none());
+    });
+    assert_eq!(store.status("t-o-r-1"), "dismissed");
+
+    // With both claimed nothing is merged, and the box keeps the link.
+    store.set("t-o-r-3", "running", None);
+    view.update(cx, |v, cx| v.reload(cx));
+    cx.run_until_parked();
+    add(cx, "https://github.com/o/r/issues/3");
+    view.read_with(cx, |v, _| {
+        assert!(v.failed["t-o-r-2"].text.contains("each have an agent"), "{}", v.failed["t-o-r-2"].text);
+        assert!(v.linking.as_ref().is_some_and(|linking| linking.draft.text().ends_with("/3")));
+    });
+    assert_eq!(store.status("t-o-r-3"), "running");
+}
+
+#[gpui::test]
 fn an_agent_asked_for_on_a_finished_task_puts_the_task_back_on_the_board(cx: &mut TestAppContext) {
     let store = Fixture::new("done-agent");
     store.set("t-o-r-1", "dismissed", None);

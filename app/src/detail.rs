@@ -98,6 +98,7 @@ impl BoardView {
         self.detail_tab = None;
         self.refocus = true;
         self.marking = false;
+        self.linking = None;
         self.show_draft_beside(false);
         cx.notify();
     }
@@ -108,6 +109,7 @@ impl BoardView {
             self.renaming = None;
         }
         self.answering = None;
+        self.linking = None;
         self.detail = None;
         self.detail_tab = None;
         self.refocus = true;
@@ -656,6 +658,8 @@ impl BoardView {
         add("note", t.note.clone().filter(|note| !t.body.contains(note.trim())), cx);
 
         let refs: Vec<AnyElement> = t.issues.iter().chain(&t.prs).map(|r| self.detail_ref(r, cx)).collect();
+        let links: Vec<AnyElement> = t.links.iter().enumerate().map(|(n, l)| self.link_row(id, n, l, cx)).collect();
+        let (links_head, link_box) = (self.links_head(id, cx), self.link_box(cx));
 
         // The record's notes, read the way the inbox reads them.
         let now = derive::now();
@@ -1019,7 +1023,10 @@ impl BoardView {
             .children(reasons)
             .children(facts)
             .when_some(feedback, |body, feedback| body.child(heading("feedback", &p)).child(feedback))
-            .when(!refs.is_empty(), |body| body.child(heading("linked", &p)).children(refs))
+            .child(links_head)
+            .children(link_box)
+            .children(refs)
+            .children(links)
             .when(!notes.is_empty(), |body| body.child(heading("notes", &p)).children(notes));
         // Buttons that do not fit beside each other go to a second line.
         let row = || div().flex().flex_wrap().items_center().gap(px(8.));

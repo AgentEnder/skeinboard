@@ -526,6 +526,29 @@ fn work_joined_by_hand_stays_together_before_and_after_its_pr_opens() {
 }
 
 #[test]
+fn a_pr_joined_by_hand_stays_beside_the_tasks_own() {
+    let joined = Front {
+        joined: vec!["github:o/r#2".into()],
+        ..task("t-o-r-8", "running", "2026-02-01", vec![stored_pr(8), stored_pr(2)])
+    };
+    let put_away =
+        Front { note: Some("merged into t-o-r-8".into()), ..task("t-o-r-2", "dismissed", "2026-01-01", vec![]) };
+    let prs = vec![pr_node(2, "me", Some(5)), pr_node(8, "me", None), pr_node(9, "me", None)];
+    let fx = fixture(&[("issues: search", swept(vec![issue_node(5)], prs))]);
+    fx.keep(joined, "");
+    fx.keep(put_away, "");
+    // The second sweep reads what the first one wrote.
+    for _ in 0..2 {
+        let out = fx.run(&["--no-cleanup"]);
+        let mut held = fx.front("t-o-r-8").ref_keys();
+        held.sort();
+        assert_eq!(held, ["github:o/r#2", "github:o/r#5", "github:o/r#8"], "{}", out.stdout);
+        assert_eq!(fx.front("t-o-r-2").status, "dismissed");
+        assert_eq!(fx.front("t-o-r-9").ref_keys(), ["github:o/r#9"], "a pr nobody joined has its own task");
+    }
+}
+
+#[test]
 fn a_pr_that_left_the_sweep_is_asked_about_by_name() {
     let mut merged = pr_node(2, "me", None);
     merged["state"] = json!("MERGED");

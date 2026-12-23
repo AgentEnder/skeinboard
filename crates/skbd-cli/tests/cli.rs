@@ -678,6 +678,28 @@ fn a_spawn_is_refused_before_anything_is_claimed() {
 }
 
 #[test]
+fn a_link_another_task_holds_merges_the_two() {
+    let s = Sandbox::new();
+    s.work(&["new", "https://github.com/nrwl/nx/issues/40061", "--title", "the issue"]);
+    s.work(&["new", "https://github.com/nrwl/nx/pull/40062", "--title", "the fix"]);
+    let (one, two) = ("t-nrwl-nx-40061", "t-nrwl-nx-40062");
+    assert_eq!(
+        s.work(&["link", one, "https://example.com/notes"]).out,
+        format!("{one} keeps https://example.com/notes")
+    );
+    assert!(s.work(&["show", one]).out.contains("link https://example.com/notes"));
+    s.work(&["start", two]);
+    let merged = s.work(&["link", one, "https://github.com/nrwl/nx/pull/40062"]);
+    assert_eq!(
+        (merged.code, merged.out),
+        (0, format!("{two} now holds github:nrwl/nx#40062\n{one} folded into {two}")),
+        "the claimed task stays"
+    );
+    assert_eq!(s.show(two)["links"], json!(["https://example.com/notes"]));
+    assert_eq!(s.show(one)["status"], "dismissed");
+}
+
+#[test]
 fn a_ref_is_split_off_and_a_repo_gets_instructions_of_its_own() {
     let s = Sandbox::new();
     s.work(&["new", "https://github.com/nrwl/nx/pull/40041", "--title", "the fix"]);
@@ -2194,6 +2216,7 @@ fn the_board_is_the_view_the_app_reads() {
             "updated",
             "issues",
             "prs",
+            "links",
             "body",
             "broken",
             "file"

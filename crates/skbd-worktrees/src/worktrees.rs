@@ -143,12 +143,13 @@ pub fn checkout_of(front: Option<&Front>) -> Checkout {
 
 /// `checkout_of` against the given settings.
 pub fn checkout_of_in(repos: &Repos, front: Option<&Front>) -> Checkout {
-    let named = front.and_then(|f| f.own_refs().find_map(|r| r.r#ref.strip_prefix("github:")));
-    let slug = match named {
-        Some(id) => id.split('#').next(),
-        // A task started from the board names its repos before it has a ref in one.
-        None => front.and_then(|f| f.repos.first()).map(String::as_str).or(repos.default_repo.as_deref()),
-    };
+    fn slug_in<'a>(mut refs: impl Iterator<Item = &'a Ref>) -> Option<&'a str> {
+        refs.find_map(|r| r.r#ref.strip_prefix("github:"))?.split('#').next()
+    }
+    // A task started from the board names its repos before it has a ref in one.
+    let slug = front
+        .and_then(|f| slug_in(f.own_refs()).or(f.repos.first().map(String::as_str)).or_else(|| slug_in(f.refs.iter())))
+        .or(repos.default_repo.as_deref());
     checkout_for_in(repos, slug)
 }
 

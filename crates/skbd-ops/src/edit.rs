@@ -390,6 +390,11 @@ pub fn detach(ops: &Ops, id: &str, named: &str) -> Result<Detached> {
         bail!("detach needs <id> <ref>");
     }
     let mut task = ops.must_read(Some(id))?;
+    if let Some(at) = task.front.links.iter().position(|link| link == named) {
+        task.front.links.remove(at);
+        ops.save(&mut task)?;
+        return Ok(Detached { id: task.id, r#ref: named.to_string() });
+    }
     let before = task.front.refs.len();
     task.front.refs.retain(|r| !refs::same_ref(&r.r#ref, named));
     task.front.joined.retain(|r| !refs::same_ref(r, named));
@@ -493,7 +498,7 @@ pub(crate) fn absorb(ops: &Ops, task: &mut Task, owner: &store::Record) -> Resul
 }
 
 /// Put away a record whose refs another task took.
-fn fold_away(ops: &Ops, rec: &store::Record, into: &str) -> Result<()> {
+pub(crate) fn fold_away(ops: &Ops, rec: &store::Record, into: &str) -> Result<()> {
     let folded = Front {
         refs: Vec::new(),
         joined: Vec::new(),

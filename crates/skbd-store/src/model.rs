@@ -298,9 +298,12 @@ pub struct Front {
     pub adhoc: bool,
     #[serde(default, deserialize_with = "or_empty", skip_serializing_if = "Vec::is_empty")]
     pub repos: Vec<String>,
-    /// The issues and tickets joined to this task by hand, to be worked with its own in one PR.
+    /// The refs joined to this task by hand. No provider links them to its own, and a sweep keeps them here.
     #[serde(default, deserialize_with = "or_empty", skip_serializing_if = "Vec::is_empty")]
     pub joined: Vec<String>,
+    /// Links no provider knows, such as a document or a chat thread.
+    #[serde(default, deserialize_with = "or_empty", skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     #[serde(flatten)]

@@ -441,6 +441,7 @@ pub fn task_view(
     put("updated", json!(front.updated));
     put("issues", json!(of_kind("issue")));
     put("prs", json!(of_kind("pr")));
+    put("links", json!(front.links));
     put("body", json!(rec.body.trim()));
     put("broken", json!(rec.front.is_none()));
     put("file", json!(rec.file));

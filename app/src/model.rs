@@ -190,6 +190,8 @@ pub struct Task {
     pub labels: Vec<String>,
     pub issues: Vec<Ref>,
     pub prs: Vec<Ref>,
+    /// Links no provider knows.
+    pub links: Vec<String>,
     pub updated: Option<String>,
     pub started_at: Option<String>,
     pub confidence: Option<String>,

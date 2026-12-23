@@ -188,6 +188,16 @@ pub fn draw(args: &[String]) {
             }),
         ),
         (
+            "detail-link",
+            Box::new(|v, cx| {
+                let doc = "https://docs.example.com/config-reload/notes";
+                job(cli::run(|ops| skbd_ops::link::link(ops, "t-acme-api-2", doc)));
+                v.reload(cx);
+                v.open_linking("t-acme-api-2", cx);
+                v.linking.as_mut().expect("the box is open").draft.set("https://github.com/acme/api/pull/9");
+            }),
+        ),
+        (
             "draft",
             Box::new(move |v, cx| {
                 v.close_overlays();

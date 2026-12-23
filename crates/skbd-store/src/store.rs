@@ -297,6 +297,17 @@ impl Store {
         Ok(())
     }
 
+    /// Follow the links between these refs again, whichever of them were kept apart.
+    pub fn rejoin(&self, refs: &[String]) -> Result<()> {
+        let had = self.apart_pairs();
+        let among = |r: &str| refs.iter().any(|one| same_ref(one, r));
+        let left: Vec<_> = had.iter().filter(|(a, b)| !(among(a) && among(b))).collect();
+        if left.len() < had.len() {
+            std::fs::write(self.apart_file(), format!("{}\n", serde_json::to_string_pretty(&left)?))?;
+        }
+        Ok(())
+    }
+
     fn feedback_file(&self, r: &str) -> PathBuf {
         let mut slug = String::new();
         let mut gap = false;

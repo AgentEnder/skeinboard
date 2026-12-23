@@ -345,6 +345,49 @@ pub fn change<T>(store_dir: &Path, task: &str, with: impl FnOnce(&mut Book) -> R
     Ok(made)
 }
 
+/// Move every comment on one task to another, and what was read of its changes.
+///
+/// `ahead` is how many agents the task that takes them had, because a comment
+/// names the agent it is for by place and the ones that come along go after those.
+pub fn hand_over(store_dir: &Path, from: &str, to: &str, ahead: usize) -> Result<()> {
+    let theirs = read(store_dir, from)?;
+    if theirs == (Book { task: theirs.task.clone(), ..Book::default() }) {
+        return Ok(());
+    }
+    change(store_dir, to, |book| {
+        let after = |asked: &mut Option<Asked>| {
+            if let Some(who) = asked.as_mut().and_then(|asked| asked.who.as_mut()) {
+                *who += ahead;
+            }
+        };
+        for mut comment in theirs.comments {
+            comment.id = book.next_id();
+            after(&mut comment.asked);
+            for reply in &mut comment.replies {
+                reply.id = book.next_id();
+                after(&mut reply.asked);
+            }
+            book.comments.push(comment);
+        }
+        if !theirs.summary.is_empty() {
+            book.summary = format!("{}\n\n{}", book.summary, theirs.summary).trim().to_string();
+        }
+        book.commits.extend(theirs.commits);
+        book.proposal = book.proposal.take().or(theirs.proposal);
+        for (subject, files) in theirs.read {
+            for (file, marks) in files {
+                book.read.entry(subject.clone()).or_default().entry(file).or_default().extend(marks);
+            }
+        }
+        Ok(())
+    })?;
+    // The ids stay given out, so an old one never names another comment.
+    change(store_dir, from, |book| {
+        *book = Book { task: std::mem::take(&mut book.task), given: book.given, ..Book::default() };
+        Ok(())
+    })
+}
+
 /// The time now, for something said just now.
 pub fn now() -> String {
     store::now()

@@ -117,21 +117,40 @@ pub fn task_id_of(refs: &[Ref]) -> Option<String> {
 ///
 /// Nothing at a provider links it, so the sweep sorts it apart. Work an open PR
 /// claims stays with that PR, so the rest moves to the PR that has the task's
-/// own refs. Before there is one, it moves to the task's first piece.
+/// own refs. Before there is one, it moves to the task's first piece. A PR that
+/// was itself joined moves too, with everything it claims.
 pub fn join_work(mut groups: Vec<Vec<Ref>>, tasks: &[&Front]) -> Vec<Vec<Ref>> {
     let has = |g: &[Ref], r: &Ref| g.iter().any(|m| same_ref(&m.r#ref, &r.r#ref));
     let claims = |g: &[Ref]| {
         g.iter().any(|r| r.is_pr() && !r.beyond && !r.unresolved && CLAIMS.contains(&r.state.as_deref().unwrap_or("")))
     };
     for front in tasks.iter().filter(|front| !front.joined.is_empty()) {
+        // With every ref joined, none is the task's own and the first piece takes the rest.
+        let by_hand = |g: &[Ref]| claims(g) && g.iter().any(|r| r.is_pr() && front.has_joined(&r.r#ref));
         let mut into: Vec<usize> = (0..groups.len())
-            .filter(|at| claims(&groups[*at]) && front.own_refs().any(|r| has(&groups[*at], r)))
+            .filter(|at| {
+                claims(&groups[*at]) && !by_hand(&groups[*at]) && front.own_refs().any(|r| has(&groups[*at], r))
+            })
             .collect();
+        let mut brought: Vec<usize> = (0..groups.len()).filter(|at| by_hand(&groups[*at])).collect();
         let mut loose: Vec<usize> = (0..groups.len())
             .filter(|at| !claims(&groups[*at]) && front.refs.iter().any(|r| has(&groups[*at], r)))
             .collect();
-        if into.is_empty() && !loose.is_empty() {
-            into.push(loose.remove(0));
+        if into.is_empty() {
+            let first = if loose.is_empty() { &mut brought } else { &mut loose };
+            into.extend((!first.is_empty()).then(|| first.remove(0)));
+        }
+        // Several PRs can claim the task's own issue. A joined one goes to the PR the task holds.
+        let holds_pr =
+            |g: &[Ref]| g.iter().any(|r| r.is_pr() && front.refs.iter().any(|m| same_ref(&m.r#ref, &r.r#ref)));
+        let home = into.iter().copied().find(|at| holds_pr(&groups[*at])).or(into.first().copied());
+        for at in brought {
+            let Some(home) = home else { break };
+            for r in std::mem::take(&mut groups[at]) {
+                if !has(&groups[home], &r) {
+                    groups[home].push(r);
+                }
+            }
         }
         for at in &loose {
             for r in std::mem::take(&mut groups[*at]) {

@@ -499,6 +499,11 @@ pub fn context_of(front: &Front, body: &str, text_of: impl Fn(&str) -> Option<St
             line(""),
         ]);
     }
+    if !front.links.is_empty() {
+        out.extend([line("## Links"), line("")]);
+        out.extend(front.links.iter().map(|link| format!("- {link}")));
+        out.push(line(""));
+    }
     if !front.worktrees.is_empty() {
         out.extend([line("## Worktrees"), line("")]);
         out.extend(front.worktrees.iter().map(|t| format!("- {}: {}", shown(t.get("repo")), shown(t.get("path")))));

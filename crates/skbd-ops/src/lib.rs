@@ -16,6 +16,7 @@ pub mod changes;
 pub mod comments;
 pub mod edit;
 pub mod github;
+pub mod link;
 pub mod plugins;
 pub mod posting;
 pub mod preview;
@@ -177,6 +178,9 @@ pub struct Summary {
     pub stacked_under: Vec<Link>,
     pub confidence: Option<String>,
     pub refs: Vec<Ref>,
+    /// Links no provider knows.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<String>,
     pub branch: Option<String>,
     pub worktree: Option<String>,
     pub session: Option<String>,
@@ -385,6 +389,7 @@ impl Ops {
             stacked_under: links(&stack.children_of),
             confidence: front.confidence,
             refs: front.refs,
+            links: front.links,
             branch: front.branch,
             worktree: front.worktree,
             session: front.session,

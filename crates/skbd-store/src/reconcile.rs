@@ -208,18 +208,11 @@ pub fn plan<'a>(components: &'a [Vec<Ref>], existing: &'a [Record]) -> Plan<'a> 
 /// A ref this sweep saw and placed on other work no longer belongs here. That
 /// is a second PR that used to share the task, or an issue a PR has since
 /// claimed. A ref the sweep did not see is kept, because a narrower scan must
-/// never erase what a wider one, or a person, attached. `scanned` holds every
-/// ref the sweep saw, in lower case.
-pub fn release_refs(stored: &[Ref], component: &[Ref], scanned: &HashSet<String>) -> Vec<Ref> {
+/// never erase what a wider one, or a person, attached. `placed` says whether
+/// the sweep saw a ref and put it somewhere.
+pub fn release_refs(stored: &[Ref], component: &[Ref], placed: impl Fn(&str) -> bool) -> Vec<Ref> {
     let here: HashSet<String> = component.iter().map(|r| r.r#ref.to_lowercase()).collect();
-    stored
-        .iter()
-        .filter(|r| {
-            let key = r.r#ref.to_lowercase();
-            here.contains(&key) || !scanned.contains(&key)
-        })
-        .cloned()
-        .collect()
+    stored.iter().filter(|r| here.contains(&r.r#ref.to_lowercase()) || !placed(&r.r#ref)).cloned().collect()
 }
 
 fn fields(r: &Ref) -> Map<String, Value> {
@@ -473,7 +466,7 @@ mod tests {
         let kept = release_refs(
             &[pr("github:o/r#2"), pr("github:o/r#3"), issue("github:o/r#77")],
             &[pr("github:o/r#2")],
-            &scanned,
+            |r| scanned.contains(r),
         );
         assert_eq!(keys(&kept), ["github:o/r#2", "github:o/r#77"]);
     }

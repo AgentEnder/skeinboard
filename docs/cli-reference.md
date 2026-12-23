@@ -148,13 +148,21 @@ skbd attach <id> <url> [--state S] [--title T]
 
 Add an issue, ticket or PR to a task.
 
+### `skbd link`
+
+```text
+skbd link <id> <url>
+```
+
+Add a link to a task, and merge it with the task that holds what the link names; a task with an agent at work is the one that stays open.
+
 ### `skbd detach`
 
 ```text
 skbd detach <id> <ref>
 ```
 
-Take an issue, ticket or PR off a task.
+Take an issue, ticket, PR or other link off a task.
 
 ### `skbd split`
 

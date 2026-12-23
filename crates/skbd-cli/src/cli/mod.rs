@@ -57,8 +57,10 @@ fn usage(store: &Store) -> String {
                                         session, sessionUrl, agent, note, fixLocation
   attach <id> <url> [--state S] [--title T]
                                         add an issue, ticket or PR to a task
+  link   <id> <url>                     add a link to a task, and merge it with the task that holds what the link names;
+                                        a task with an agent at work is the one that stays open
   split <id> <ref>                      give one of a task's refs a task of its own, and keep a sweep from folding it back
-  detach <id> <ref>                     take an issue, ticket or PR off a task
+  detach <id> <ref>                     take an issue, ticket, PR or other link off a task
   note   <id> "text"                    append to the record body
 
   start  <id> [--agent A] [--branch B] [--worktree W] [--sessionUrl U]
@@ -426,6 +428,7 @@ fn dispatch(ctx: &Ops, cmd: &str, rest: &[String]) -> Option<Result<i32>> {
         "field" => done(edit::field(ctx, rest)),
         "attach" => done(edit::attach(ctx, rest)),
         "detach" => done(edit::detach(ctx, rest)),
+        "link" => done(edit::link(ctx, rest)),
         "split" => done(edit::split(ctx, rest)),
         "note" => done(edit::note(ctx, rest)),
         "start" => done(edit::start(ctx, rest)),

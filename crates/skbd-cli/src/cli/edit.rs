@@ -6,6 +6,7 @@ use skbd_ops::Ops;
 use skbd_ops::edit::{
     self, Attach, FIELDS, Finish, LoopSet, LoopTurn, New, NewTask, PromptChange, RUN_FIELDS, SetStatus, Verdict,
 };
+use skbd_ops::link::{self, Linked};
 
 use super::view::pretty;
 use super::{Flags, owned, pad, told, word};
@@ -90,6 +91,16 @@ pub(super) fn attach(ops: &Ops, argv: &[String]) -> Result<()> {
     };
     let held = edit::attach(ops, &args)?;
     println!("{} now holds {} ref(s): {} attached", held.id, held.refs, held.r#ref);
+    Ok(())
+}
+
+pub(super) fn link(ops: &Ops, argv: &[String]) -> Result<()> {
+    let f = Flags::parse(argv);
+    match link::link(ops, word(&f, 0), word(&f, 1))? {
+        Linked::Kept { id, link } => println!("{id} keeps {link}"),
+        // The line about the task that was folded away follows this one.
+        Linked::Added { id, r#ref } | Linked::Merged { id, r#ref, .. } => println!("{id} now holds {ref}"),
+    }
     Ok(())
 }
 

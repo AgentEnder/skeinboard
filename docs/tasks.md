@@ -6,7 +6,7 @@ A task is one job, however many issues, tickets and pull requests it spans. On t
 
 ## See a task
 
-Click a card to open its details. The details show the task's id, status, agents, priority, projects, labels, branch, worktree and note, then every linked ticket, issue and PR, then the notes written on the record. **copy** beside the id copies it, and `c` on a card does the same.
+Click a card to open its details. The details show the task's id, status, agents, priority, projects, labels, branch, worktree and note, then every linked ticket, issue, PR and other link, then the notes written on the record. **copy** beside the id copies it, and `c` on a card does the same.
 
 A finished task leaves the columns. Press `d`, or **done N** in the footer, to open the done drawer, and click a row there to open that task's details.
 
@@ -14,6 +14,7 @@ A finished task leaves the columns. Press `d`, or **done N** in the footer, to o
 
 | To                                     | Do this                                                                                                                              |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| add a link to a task                   | press **+** beside **linked** in its details and paste the link. See [Add a link](#add-a-link)                                       |
 | rename a task                          | press the title in its details, or right-click the card and pick **rename…**                                                         |
 | mark a task done, dismissed or triaged | right-click the card and pick **mark done**, **mark dismissed** or **mark triaged**                                                  |
 | set the same statuses from the details | press the status pill, then **done**, **dismissed** or **triaged**                                                                   |
@@ -28,6 +29,20 @@ A finished task leaves the columns. Press `d`, or **done N** in the footer, to o
 Marking a task done or dismissed also closes its agent's terminal, as a sweep would.
 
 The other statuses belong to agents. An agent sets `running`, `needs-input`, `pr-open` and `failed` as it works, and the board shows each change about a second later.
+
+## Add a link
+
+Press **+** beside **linked** in a task's details, paste a link and press `enter`. The line beside the box says what the link would do. `skbd link <id> <url>` does the same from a terminal.
+
+- An issue, ticket or PR no other task holds is added to this one. GitHub, Linear and your plugins each say which links are theirs.
+- When another task holds it, the two tasks merge.
+- Any other link is kept on the task and goes into an agent's brief. Its row has an **×** that removes it.
+
+One task stays open after a merge and takes over the other's refs, links, notes, comments, agents and worktrees. The board picks the one with more to lose by closing. In order, that is the one with an agent at work, the one that is not finished, the one with a terminal, the one with a worktree, and the one with a session to resume. If they are equal, the task you added the link to stays.
+
+When both have an agent at work, nothing changes. Detach or finish one of the agents and add the link again.
+
+A sweep keeps the merged work together, two PRs included. To take a ref out again, use [`skbd split`](#create-a-task-and-change-its-refs).
 
 ## Hold a task
 
@@ -183,17 +198,18 @@ skbd show 123                # one task, its file path and its body
 
 ### Create a task and change its refs
 
-The board makes a task from a sweep, from **+ new task** and from a PR link. Only a command makes one from an issue link or changes a task's refs.
+The board makes a task from a sweep, from **+ new task** and from a PR link. The command palette makes one from any link a provider knows, and [the details](#add-a-link) add a link to one.
 
 ```bash
 skbd new https://github.com/owner/repo/issues/123 --title "Watcher drops events"
 skbd attach 123 https://github.com/owner/repo/pull/130
+skbd link 123 https://github.com/owner/repo/issues/140
 skbd detach 123 github:owner/repo#130
 ```
 
 `new` also takes `--status` and `--confidence`. It makes nothing when a task already holds the ref, and prints that task's id.
 
-`attach` takes `--state` and `--title` for the new ref. It refuses a ref that another task holds. `detach` refuses to remove a task's last ref, so use `rm` for that.
+`attach` takes `--state` and `--title` for the new ref. It refuses a ref that another task holds, where `link` [merges the two](#add-a-link). `detach` refuses to remove a task's last ref, so use `rm` for that.
 
 A sweep puts a ref back when GitHub or Linear still links it to the task. That happens when a follow-up ticket cites the PR that exposed it, because Linear records the citation as a link to the PR. `split` moves the ref to a task of its own and remembers the link in `<store>/apart.json`, so no sweep follows it again. It also takes out an issue you [merged in as a related task](./agents.md#work-several-tasks-in-one-pr).
 

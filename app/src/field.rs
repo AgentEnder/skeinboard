@@ -131,7 +131,7 @@ impl Field {
                 });
                 (Control::Code(state), sub)
             } else if self.line {
-                let state = cx.new(|cx| InputState::new(window, cx));
+                let state = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
                 let sub = cx.subscribe_in(&state, window, move |view, state, event: &InputEvent, _, cx| {
                     heard(view, state.entity_id(), state.read(cx).value().to_string(), event, cx)
                 });
@@ -218,6 +218,8 @@ enum Holder {
     Note,
     Review,
     Rename,
+    /// A link being added to the open task.
+    AddLink,
     Close,
     NewTask,
     WorkIn,
@@ -239,6 +241,9 @@ impl BoardView {
         let launch = (!naming).then_some(Holder::Launch);
         if self.renaming.is_some() {
             return Some(Holder::Rename);
+        }
+        if self.linking_now() {
+            return Some(Holder::AddLink);
         }
         if self.answering.is_some() && self.detail.is_some() {
             return Some(Holder::Ask);
@@ -297,6 +302,7 @@ impl BoardView {
             Holder::Note => self.reading_mut()?.writing.as_mut().map(|writing| &mut writing.draft),
             Holder::Review => self.reviewing.as_mut(),
             Holder::Rename => self.renaming.as_mut().map(|(_, field)| field),
+            Holder::AddLink => self.linking.as_mut().map(|linking| &mut linking.draft),
             Holder::Close => self.closing.as_mut().map(|closing| &mut closing.draft),
             Holder::NewTask => self.creating.as_mut().map(|new| &mut new.draft),
             Holder::WorkIn => self.working_in.as_mut().map(|ask| &mut ask.say),
@@ -320,6 +326,7 @@ impl BoardView {
             .chain(self.launching.as_mut().map(|(_, field)| field))
             .chain(self.reviewing.as_mut())
             .chain(self.renaming.as_mut().map(|(_, field)| field))
+            .chain(self.linking.as_mut().map(|linking| &mut linking.draft))
             .chain(self.closing.as_mut().map(|closing| &mut closing.draft))
             .chain(self.creating.as_mut().map(|new| &mut new.draft))
             .chain(self.working_in.as_mut().map(|ask| &mut ask.say))

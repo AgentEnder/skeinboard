@@ -117,6 +117,9 @@ pub(super) fn show(ops: &Ops, argv: &[String]) -> Result<()> {
         return pretty(&shown);
     }
     println!("{}", line(&shown.summary));
+    for link in &shown.summary.links {
+        println!("  link {link}");
+    }
     println!("  file {}", shown.summary.file.display());
     if !shown.body.trim().is_empty() {
         println!("\n{}", shown.body.trim());

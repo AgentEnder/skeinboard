@@ -574,10 +574,13 @@ fn sweep(env: &Env, f: &Flags) -> Result<String> {
         let mut front = before.clone();
         // Another PR that was only looked up does not stay on a PR's task.
         let own_pr = u.refs.iter().any(|r| r.is_pr() && !r.beyond && !r.unresolved);
-        let kept: Vec<Ref> = release_refs(&front.refs, u.refs, &scanned_refs)
+        // What a person joined stays, though the sweep only looked it up.
+        let by_hand = |r: &str| beyond_of.contains_key(&r.to_lowercase()) && before.has_joined(r);
+        let placed = |r: &str| scanned_refs.contains(&r.to_lowercase()) && !by_hand(r);
+        let kept: Vec<Ref> = release_refs(&front.refs, u.refs, placed)
             .into_iter()
             .map(&resolved)
-            .filter(|r| !(own_pr && r.beyond && r.is_pr()))
+            .filter(|r| !(own_pr && r.beyond && r.is_pr()) || by_hand(&r.r#ref))
             .collect();
         front.refs = reclaim(merge_scanned(&kept, u.refs), u.refs);
         if front.title.is_empty() {

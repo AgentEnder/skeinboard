@@ -137,9 +137,10 @@ pub fn reclaim(mut refs: Vec<Ref>, scanned: &[Ref]) -> Vec<Ref> {
 /// Take a task off the board when its issue or ticket went to somebody else.
 ///
 /// Only a task no agent or person has moved is let go. `triaged` and `pr-open`
-/// are the two statuses a scan sets by itself.
+/// are the two statuses a scan sets by itself. A task somebody started without
+/// an issue stays theirs, whatever was linked to it since.
 pub fn let_go(front: &mut Front) {
-    if !["triaged", "pr-open"].contains(&front.status.as_str()) {
+    if front.adhoc || !["triaged", "pr-open"].contains(&front.status.as_str()) {
         return;
     }
     let Some(owner) = handed_off(front).map(str::to_string) else { return };

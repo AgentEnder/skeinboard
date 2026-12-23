@@ -107,7 +107,7 @@ fn paragraphs(lines: &[String]) -> Vec<String> {
 const TOPICS: &[(&str, &[&str])] = &[
     ("Open the board", &["skbd", "ui", "themes", "theme"]),
     ("Read tasks", &["list", "board", "show", "feedback", "needs-rebase", "watch", "monitor", "--version"]),
-    ("Change tasks", &["new", "set", "field", "note", "attach", "detach", "split", "hold", "release"]),
+    ("Change tasks", &["new", "set", "field", "note", "attach", "link", "detach", "split", "hold", "release"]),
     ("Start and reach agents", &["launch", "spawn", "focus", "tell", "agents", "adopt", "move", "mux", "prompt"]),
     ("Review and merge", &["review", "verdict", "loop", "auto-review", "ready", "approve-ci", "merge", "close-issue"]),
     ("What agents run", &["start", "finish", "ask-user", "preview", "comment", "comments", "reply", "propose"]),
