@@ -1,0 +1,27 @@
+{
+  "name": "skbd-cli",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "crates/skbd-cli/src",
+  "tags": [
+    "lang:rust"
+  ],
+  "targets": {
+    "build": {
+      "executor": "@monodon/rust:build",
+      "cache": false
+    },
+    "lint": {
+      "executor": "@monodon/rust:lint"
+    },
+    "test": {
+      "executor": "@monodon/rust:test",
+      "inputs": [
+        "rust",
+        "^rust",
+        "{workspaceRoot}/docs/cli-reference.md",
+        "{workspaceRoot}/docs/settings.md"
+      ]
+    }
+  }
+}

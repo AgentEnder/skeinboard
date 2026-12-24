@@ -1,0 +1,25 @@
+{
+  "name": "skbd-plugin-linear",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "plugins/linear/src",
+  "tags": [
+    "lang:rust"
+  ],
+  "targets": {
+    "lint": {
+      "executor": "@monodon/rust:lint",
+      "options": {
+        "manifest-path": "plugins/Cargo.toml",
+        "target-dir": "app/target/plugins"
+      }
+    },
+    "test": {
+      "executor": "@monodon/rust:test",
+      "options": {
+        "manifest-path": "plugins/Cargo.toml",
+        "target-dir": "app/target/plugins"
+      }
+    }
+  }
+}

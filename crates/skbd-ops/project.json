@@ -1,0 +1,17 @@
+{
+  "name": "skbd-ops",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "crates/skbd-ops/src",
+  "tags": [
+    "lang:rust"
+  ],
+  "targets": {
+    "lint": {
+      "executor": "@monodon/rust:lint"
+    },
+    "test": {
+      "executor": "@monodon/rust:test"
+    }
+  }
+}

@@ -90,10 +90,11 @@ jobs:
       - name: Publish the release
         run: |
           git fetch --tags --quiet origin
-          git checkout --quiet "$GITHUB_REF_NAME" -- release
+          git checkout --quiet "$GITHUB_REF_NAME" -- release CHANGELOG.md
           cp release/install.sh release/install.ps1 dist/
           (cd dist && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS .)
-          gh release create "$GITHUB_REF_NAME" dist/* --title "Skeinboard $GITHUB_REF_NAME" --generate-notes
+          release/notes "${GITHUB_REF_NAME#v}" > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Skeinboard $GITHUB_REF_NAME" --notes-file notes.md
 
       # Homebrew reads the formula from main.
       - name: Point the Homebrew formula at it

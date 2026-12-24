@@ -1,0 +1,26 @@
+{
+  "name": "skbd-plugins",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "crates/skbd-plugins/src",
+  "tags": [
+    "lang:rust"
+  ],
+  "implicitDependencies": [
+    "skbd-plugin-claude",
+    "skbd-plugin-codex",
+    "skbd-plugin-example",
+    "skbd-plugin-git",
+    "skbd-plugin-github",
+    "skbd-plugin-linear",
+    "skbd-plugin-starter"
+  ],
+  "targets": {
+    "lint": {
+      "executor": "@monodon/rust:lint"
+    },
+    "test": {
+      "executor": "@monodon/rust:test"
+    }
+  }
+}

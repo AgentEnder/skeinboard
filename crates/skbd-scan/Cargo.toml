@@ -3,6 +3,7 @@ name = "skbd-scan"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Skeinboard's sweep of GitHub and Linear."
 
 [dependencies]

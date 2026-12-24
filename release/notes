@@ -1,0 +1,8 @@
+#!/bin/sh
+# Print what CHANGELOG.md says about one release: release/notes <version>
+set -eu
+awk -v version="$1" '
+  /^##? / { inside = ($2 == version); found = found || inside; next }
+  inside
+  END { if (!found) { print "CHANGELOG.md has nothing for " version > "/dev/stderr"; exit 1 } }
+' "$(dirname "$0")/../CHANGELOG.md"

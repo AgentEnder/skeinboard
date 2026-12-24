@@ -24,18 +24,18 @@ tempfile = "3"
 thiserror = "2"
 windows-sys = "0.61"
 
-skbd-agents = { version = "0.2.0", path = "crates/skbd-agents" }
-skbd-board = { version = "0.2.0", path = "crates/skbd-board" }
-skbd-config = { version = "0.2.0", path = "crates/skbd-config" }
-skbd-daemon = { version = "0.2.0", path = "crates/skbd-daemon" }
-skbd-daemon-client = { version = "0.2.0", path = "crates/skbd-daemon-client" }
-skbd-ops = { version = "0.2.0", path = "crates/skbd-ops" }
-skbd-plugin-api = { version = "0.2.0", path = "crates/skbd-plugin-api" }
-skbd-plugins = { version = "0.2.0", path = "crates/skbd-plugins" }
-skbd-pty-host = { version = "0.2.0", path = "crates/skbd-pty-host" }
-skbd-scan = { version = "0.2.0", path = "crates/skbd-scan" }
-skbd-store = { version = "0.2.0", path = "crates/skbd-store" }
-skbd-worktrees = { version = "0.2.0", path = "crates/skbd-worktrees" }
+skbd-agents = { path = "crates/skbd-agents" }
+skbd-board = { path = "crates/skbd-board" }
+skbd-config = { path = "crates/skbd-config" }
+skbd-daemon = { path = "crates/skbd-daemon" }
+skbd-daemon-client = { path = "crates/skbd-daemon-client" }
+skbd-ops = { path = "crates/skbd-ops" }
+skbd-plugin-api = { path = "crates/skbd-plugin-api" }
+skbd-plugins = { path = "crates/skbd-plugins" }
+skbd-pty-host = { path = "crates/skbd-pty-host" }
+skbd-scan = { path = "crates/skbd-scan" }
+skbd-store = { path = "crates/skbd-store" }
+skbd-worktrees = { path = "crates/skbd-worktrees" }
 
 # A backtrace still names its lines. The rest of the debug info is left out,
 # because it is most of what a debug build takes on disk.

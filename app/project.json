@@ -1,17 +1,23 @@
 {
-  "name": "app",
+  "name": "skeinboard",
   "$schema": "../node_modules/nx/schemas/project-schema.json",
   "projectType": "application",
+  "sourceRoot": "app/src",
   "tags": [
     "lang:rust"
   ],
+  "implicitDependencies": [
+    "skbd-cli",
+    "themes"
+  ],
+  "release": {
+    "version": {
+      "versionActions": "./release/version-actions.cjs"
+    }
+  },
   "targets": {
     "bundle": {
       "command": "app/bundle",
-      "inputs": [
-        "rust",
-        "crates"
-      ],
       "outputs": [
         "{projectRoot}/target/Skeinboard.app",
         "{projectRoot}/target/Skeinboard"
@@ -19,17 +25,17 @@
       "cache": false
     },
     "check": {
-      "command": "cargo check -p skeinboard --all-targets",
-      "inputs": [
-        "rust",
-        "crates"
-      ]
+      "executor": "@monodon/rust:check"
     },
     "test": {
-      "command": "cargo build -p skbd-cli && cargo test -p skeinboard",
-      "inputs": [
-        "rust",
-        "crates"
+      "executor": "@monodon/rust:test",
+      "dependsOn": [
+        {
+          "projects": [
+            "skbd-cli"
+          ],
+          "target": "build"
+        }
       ]
     }
   }

@@ -3,6 +3,7 @@ name = "skbd-plugins"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Loads Skeinboard plugins and gives each only what its manifest asks for."
 
 [dependencies]

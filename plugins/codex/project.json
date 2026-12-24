@@ -1,0 +1,29 @@
+{
+  "name": "skbd-plugin-codex",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "plugins/codex/src",
+  "tags": [
+    "lang:rust"
+  ],
+  "implicitDependencies": [
+    "skbd-plugin-api",
+    "skbd-plugin-sdk"
+  ],
+  "targets": {
+    "lint": {
+      "executor": "@monodon/rust:lint",
+      "options": {
+        "manifest-path": "plugins/Cargo.toml",
+        "target-dir": "app/target/plugins"
+      }
+    },
+    "test": {
+      "executor": "@monodon/rust:test",
+      "options": {
+        "manifest-path": "plugins/Cargo.toml",
+        "target-dir": "app/target/plugins"
+      }
+    }
+  }
+}

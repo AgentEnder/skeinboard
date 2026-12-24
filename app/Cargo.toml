@@ -3,6 +3,7 @@ name = "skeinboard"
 version.workspace = true
 edition = "2024"
 license = "MIT"
+publish = false
 description = "Skeinboard as a native app for macOS, Linux and Windows."
 
 [lib]

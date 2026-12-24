@@ -7,10 +7,11 @@
   "scripts": {
     "test": "nx run-many -t test",
     "sfx": "cargo run -p skbd-board --example make_sfx",
-    "app": "nx run app:bundle",
+    "app": "nx run skeinboard:bundle",
     "docs": "nx run docs-site:dev"
   },
   "devDependencies": {
+    "@monodon/rust": "3.0.0",
     "@nx/js": "23.1.0",
     "@types/node": "^22.10.0",
     "nx": "23.1.0",
@@ -22,7 +23,7 @@
   },
   "packageManager": "pnpm@10.33.2",
   "nx": {
-    "name": "skeinboard",
+    "name": "workspace",
     "targets": {
       "test": {
         "executor": "nx:run-commands",

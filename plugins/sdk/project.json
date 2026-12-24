@@ -1,0 +1,9 @@
+{
+  "name": "skbd-plugin-sdk",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "plugins/sdk/src",
+  "tags": [
+    "lang:rust"
+  ]
+}

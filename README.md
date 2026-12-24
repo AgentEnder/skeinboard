@@ -107,14 +107,18 @@ skbd scan                        # one sweep, without the board
 
 ## Workspace
 
-The repo is an Nx workspace with five projects: `cli` (the crates under `crates/`), `app`,
-`skeinboard` (the skills), `docs` and `docs-site`. A Cargo workspace at the repo root builds the
-crates and the app into `app/target/`.
+The repo is an Nx workspace. Each crate and plugin is a project with the name in its `Cargo.toml`, so the
+app is `skeinboard`. The others are `themes`, `docs`, `docs-site` and `workspace`, which has the skills.
+`@monodon/rust` reads how the crates depend on each other from Cargo. A dependency Cargo does not know
+of, such as the plugins built into `skbd-plugins`, is under `implicitDependencies` in `project.json`.
+
+A Cargo workspace at the repo root builds the crates and the app into `app/target/`.
 
 ```bash
 pnpm install
-pnpm nx run-many -t test             # the Rust tests of the CLI and the app, the skill's spec and the site's tests
-pnpm nx run cli:lint                 # clippy
+pnpm nx run-many -t test             # every crate's tests, the skill's spec and the site's tests
+pnpm nx affected -t lint,test        # only what your changes reach
+pnpm nx run skbd-store:test          # one crate
 pnpm nx run-many -t lint,format:check,check
 pnpm nx run docs:vale                # prose lint; needs vale, pinned in mise.toml
 pnpm sfx                             # regenerate the theme sounds
@@ -146,15 +150,20 @@ pnpm nx run docs:generate            # rewrite the two reference pages from `skb
 
 ## Release
 
-Set `version` in `Cargo.toml`, and the version of each `skbd-*` crate under it. Build once so
-`Cargo.lock` follows, and commit. Then tag that commit:
-
 ```bash
-git tag v0.2.0 && git push origin main v0.2.0
+pnpm nx release --skip-publish --dry-run     # what the next release would be
+pnpm nx release --skip-publish               # commit and tag it here
+git push --atomic --follow-tags origin main  # send it out
 ```
 
-`.github/workflows/release.yml` builds each system, installs each build, publishes the release and
-points the Homebrew formula at it. `gh workflow run release.yml` does the same and publishes nothing.
+The commits since the last tag decide the version. A `feat` is a minor release, a `fix` is a patch, and
+a breaking change is a major one. To choose it yourself, name it, as in `pnpm nx release minor --skip-publish`. Every crate
+has the one version in `Cargo.toml`. Nx changes it there, writes `CHANGELOG.md`, commits and
+tags the commit. Nothing leaves your machine until you push.
+
+The tag starts `.github/workflows/release.yml`. It builds each system, installs each build, publishes
+the release with its part of the changelog and points the Homebrew formula at it. That adds a commit to
+`main`, so pull before the next release. `gh workflow run release.yml` builds and installs, and publishes nothing.
 
 ## License
 

@@ -50,13 +50,13 @@ jobs:
       # Derives NX_BASE / NX_HEAD, which `nx affected` reads with no flags.
       - uses: nrwl/nx-set-shas@v4
 
-      #   lint          clippy on the CLI, oxlint on the skills and the site
+      #   lint          clippy on the crates and the plugins, oxlint on the skills and the site
       #   format:check  oxfmt on the guides and the site
-      #   test          the CLI's and the app's Rust tests, the skill's spec and the site's Vitest
+      #   test          each crate's tests, the skill's spec and the site's Vitest
       #   typecheck     the site's TypeScript
-      #   check         the generated reference pages match the code
+      #   check         the app compiles, and the generated reference pages match the code
       #   vale          published prose; errors fail, suggestions do not
-      - run: npx nx affected -t lint,format:check,test,typecheck,check,vale
+      - run: npx nx affected --parallel=3 -t lint,format:check,test,typecheck,check,vale
 
   # Everything in Rust on the other systems it runs on. Plain cargo runs it all, because no graph
   # decides what to skip.

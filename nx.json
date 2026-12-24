@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "parallel": 6,
   "namedInputs": {
     "default": [
       "{projectRoot}/**/*",
@@ -10,7 +11,13 @@
     ],
     "rust": [
       "default",
-      "!{projectRoot}/target/**/*"
+      "!{projectRoot}/target/**/*",
+      "{workspaceRoot}/Cargo.toml",
+      "{workspaceRoot}/Cargo.lock",
+      "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/plugins/Cargo.toml",
+      "{workspaceRoot}/plugins/Cargo.lock"
     ],
     "js": [
       "default",
@@ -67,6 +74,40 @@
     "format:check": {
       "cache": true,
       "outputs": []
+    },
+    "@monodon/rust:check": {
+      "cache": true,
+      "inputs": [
+        "rust",
+        "^rust"
+      ],
+      "outputs": [],
+      "options": {
+        "all-targets": true
+      }
+    },
+    "@monodon/rust:lint": {
+      "cache": true,
+      "inputs": [
+        "rust",
+        "^rust"
+      ],
+      "outputs": [],
+      "options": {
+        "all-targets": true,
+        "args": [
+          "-D",
+          "warnings"
+        ]
+      }
+    },
+    "@monodon/rust:test": {
+      "cache": true,
+      "inputs": [
+        "rust",
+        "^rust"
+      ],
+      "outputs": []
     }
   },
   "plugins": [
@@ -77,7 +118,39 @@
           "targetName": "typecheck"
         }
       }
-    }
+    },
+    "@monodon/rust"
   ],
+  "release": {
+    "projects": [
+      "skeinboard"
+    ],
+    "releaseTag": {
+      "pattern": "v{version}"
+    },
+    "conventionalCommits": {
+      "useCommitScope": false
+    },
+    "version": {
+      "conventionalCommits": true,
+      "adjustSemverBumpsForZeroMajorVersion": false
+    },
+    "changelog": {
+      "workspaceChangelog": {
+        "file": "{workspaceRoot}/CHANGELOG.md",
+        "createRelease": false,
+        "renderOptions": {
+          "authors": false,
+          "applyUsernameToAuthors": false
+        }
+      },
+      "projectChangelogs": false
+    },
+    "git": {
+      "commit": true,
+      "commitMessage": "chore: version {version}",
+      "tag": true
+    }
+  },
   "analytics": false
 }

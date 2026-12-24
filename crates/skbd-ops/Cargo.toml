@@ -3,6 +3,7 @@ name = "skbd-ops"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Skeinboard's actions on tasks, agents and settings, as a library."
 
 [dependencies]

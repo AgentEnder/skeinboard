@@ -5,6 +5,7 @@ name = "skbd-plugin-linear"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+publish = false
 description = "Skeinboard's Linear plugin: the tickets assigned to you."
 
 [lib]

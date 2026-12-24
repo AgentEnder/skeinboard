@@ -1,0 +1,17 @@
+{
+  "name": "skbd-daemon",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "crates/skbd-daemon/src",
+  "tags": [
+    "lang:rust"
+  ],
+  "targets": {
+    "lint": {
+      "executor": "@monodon/rust:lint"
+    },
+    "test": {
+      "executor": "@monodon/rust:test"
+    }
+  }
+}

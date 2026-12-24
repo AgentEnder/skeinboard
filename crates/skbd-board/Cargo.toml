@@ -3,6 +3,7 @@ name = "skbd-board"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Skeinboard's board view, jobs and themes."
 
 [dependencies]

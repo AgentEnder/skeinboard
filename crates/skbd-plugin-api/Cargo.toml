@@ -3,6 +3,7 @@ name = "skbd-plugin-api"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "What a Skeinboard plugin declares and answers with: the manifest, the capabilities and the items."
 
 [dependencies]
