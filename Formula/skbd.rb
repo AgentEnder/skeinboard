@@ -2,19 +2,19 @@
 class Skbd < Formula
   desc "One board for the issues, tickets and PRs that make up a job"
   homepage "https://github.com/AgentEnder/skeinboard"
-  version "0.1.0"
+  version "0.2.0"
   license "MIT"
 
   depends_on macos: :monterey
 
   on_macos do
     on_arm do
-      url "https://github.com/AgentEnder/skeinboard/releases/download/v0.1.0/skeinboard-aarch64-apple-darwin.tar.gz"
-      sha256 "6154489dbfd041484c14f154e85c2c4509e18a46593820456f599e2f79c0d6a8"
+      url "https://github.com/AgentEnder/skeinboard/releases/download/v0.2.0/skeinboard-aarch64-apple-darwin.tar.gz"
+      sha256 "82134c46e6a59addd36bf99051d1750a11bd9b9ae24908b365afb784632473cd"
     end
     on_intel do
-      url "https://github.com/AgentEnder/skeinboard/releases/download/v0.1.0/skeinboard-x86_64-apple-darwin.tar.gz"
-      sha256 "0f4fedc797e1608d610cf191696db2bdc7b6732505df7156b71b7480095aaee2"
+      url "https://github.com/AgentEnder/skeinboard/releases/download/v0.2.0/skeinboard-x86_64-apple-darwin.tar.gz"
+      sha256 "08182ff5262850c1c1b6627d36a82ffca27b14a4f567d8d78a19b4fe8a5a094b"
     end
   end
 
