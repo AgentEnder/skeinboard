@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <link rel="stylesheet" type="text/css" href="/skeinboard/assets/static/pages_tailwind-65fb2459.CGgYYD4V.css">
+        <meta charset="UTF-8" />
+        
+        
+    <title>Write a plugin | Skeinboard</title><meta property="og:title" content="Write a plugin | Skeinboard" />
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <link rel="icon" type="image/svg+xml" href="/skeinboard/favicon.svg"/><meta property="og:type" content="website"/><meta property="og:site_name" content="Skeinboard"/><meta property="og:image" content="https://agentender.github.io/skeinboard/pictures/board.jpg"/><meta property="og:image:alt" content="The board, with sample tasks in six columns"/><meta name="twitter:card" content="summary_large_image"/><meta name="color-scheme" content="dark light"/><link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/><link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/><script>
+(function () {
+  var root = document.documentElement;
+  try {
+    var stored = localStorage.getItem('sk-theme');
+    root.dataset.theme = stored || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  } catch (e) {
+    root.dataset.theme = 'dark';
+  }
+})();
+</script>
+    
+    <meta name="description" content="Add a tracker, an agent or a hook of your own." /><meta property="og:description" content="Add a tracker, an agent or a hook of your own." />
+    
+  
+        
+      </head>
+      <body>
+        
+        <div id="root"><div class="shell min-h-screen text-text-2 relative"><header class="shell-header" data-pagefind-ignore="true"><div class="flex items-center h-full gap-2 px-4 sm:px-6"><a href="/skeinboard/" class="brand"><svg class="brand-mark" viewBox="0 0 44 44" aria-hidden="true"><g class="brand-lane" fill="none" stroke-width="2.5" stroke-linecap="round"><path d="M8 4v36M22 4v36M36 4v36"></path></g><rect class="brand-card" data-n="1" x="2" y="8" width="12" height="9" rx="2.5" fill="var(--sk-todo)"></rect><rect class="brand-card" data-n="2" x="16" y="19" width="12" height="9" rx="2.5" fill="var(--sk-mine)"></rect><rect class="brand-card" data-n="3" x="30" y="28" width="12" height="9" rx="2.5" fill="var(--sk-review)"></rect></svg>Skeinboard</a><nav class="hidden md:flex items-stretch h-full ml-6"><a href="/skeinboard/docs" class="nav-link no-underline" data-active="true">Docs</a><a href="/skeinboard/docs/cli-reference" class="nav-link no-underline" data-active="false">Commands</a><a href="/skeinboard/docs/settings" class="nav-link no-underline" data-active="false">Settings</a></nav><div class="ml-auto flex items-center gap-1.5"><div class="hidden sm:block w-44 lg:w-56"><div class="relative"><div class="relative"><svg class="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none w-3.5 h-3.5 text-text-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg><input type="search" placeholder="Search" aria-label="Search the docs" class="search-input" value=""/><kbd class="key absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none hidden lg:block">⌘K</kbd></div></div></div><a href="https://github.com/AgentEnder/skeinboard" target="_blank" rel="noopener noreferrer" class="icon-btn" aria-label="Skeinboard on GitHub"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.5 15.6c.4.07.55-.17.55-.38v-1.35C3.84 14.3 3.4 13 3.4 13c-.36-.9-.87-1.15-.87-1.15-.71-.48.05-.47.05-.47.79.05 1.2.81 1.2.81.7 1.2 1.83.85 2.28.65.07-.5.27-.85.5-1.05-1.74-.2-3.56-.87-3.56-3.87 0-.85.3-1.55.8-2.1-.08-.2-.35-1 .08-2.07 0 0 .65-.21 2.14.8a7.4 7.4 0 0 1 3.9 0c1.49-1.01 2.14-.8 2.14-.8.43 1.07.16 1.87.08 2.07.5.55.8 1.25.8 2.1 0 3.01-1.83 3.67-3.57 3.86.28.24.53.72.53 1.45v2.15c0 .21.14.46.55.38A8 8 0 0 0 8 0z"></path></svg></a><span class="w-8 h-8 shrink-0" aria-hidden="true"></span><button type="button" class="icon-btn md:hidden" aria-expanded="false" aria-label="Open the menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></button></div></div></header><div class="doc-layout"><div class="rail-wrap hidden md:block border-r border-hairline overflow-y-auto" data-pagefind-ignore="true"><nav class="rail"><div class="rail-group"><span class="rail-group-label">Start here</span><a href="/skeinboard/docs/install" class="rail-link no-underline" data-active="false">Install</a><a href="/skeinboard/docs/getting-started" class="rail-link no-underline" data-active="false">Getting started</a><a href="/skeinboard/docs/overview" class="rail-link no-underline" data-active="false">How it works</a></div><div class="rail-group"><span class="rail-group-label">The board</span><a href="/skeinboard/docs/board" class="rail-link no-underline" data-active="false">The board</a><a href="/skeinboard/docs/inbox" class="rail-link no-underline" data-active="false">The inbox</a><a href="/skeinboard/docs/tasks" class="rail-link no-underline" data-active="false">Tasks</a><a href="/skeinboard/docs/scan" class="rail-link no-underline" data-active="false">Sweeps</a></div><div class="rail-group"><span class="rail-group-label">Agents</span><a href="/skeinboard/docs/agents" class="rail-link no-underline" data-active="false">Agents</a><a href="/skeinboard/docs/reviews" class="rail-link no-underline" data-active="false">Reviews</a><a href="/skeinboard/docs/review-pane" class="rail-link no-underline" data-active="false">The review pane</a><a href="/skeinboard/docs/worktrees" class="rail-link no-underline" data-active="false">Worktrees</a><a href="/skeinboard/docs/prompts" class="rail-link no-underline" data-active="false">Prompts</a><a href="/skeinboard/docs/terminals" class="rail-link no-underline" data-active="false">Terminals</a></div><div class="rail-group"><span class="rail-group-label">Make it yours</span><a href="/skeinboard/docs/linear" class="rail-link no-underline" data-active="false">Linear</a><a href="/skeinboard/docs/themes" class="rail-link no-underline" data-active="false">Themes</a><a href="/skeinboard/docs/plugins" class="rail-link no-underline" data-active="false">Plugins</a><a href="/skeinboard/docs/writing-plugins" class="rail-link no-underline" data-active="true">Write a plugin</a></div><div class="rail-group"><span class="rail-group-label">Reference</span><a href="/skeinboard/docs/cli-reference" class="rail-link no-underline" data-active="false">Commands</a><a href="/skeinboard/docs/settings" class="rail-link no-underline" data-active="false">Settings</a><a href="/skeinboard/docs/troubleshooting" class="rail-link no-underline" data-active="false">Troubleshooting</a></div></nav></div><main class="min-w-0 px-5 py-9 md:px-10 md:py-12"><div class="flex gap-12"><article class="flex-1 min-w-0 max-w-[54rem]" style="view-transition-name:doc-article"><nav aria-label="Breadcrumb" class="crumbs mb-4" data-pagefind-ignore="true"><ol><li><a href="/skeinboard/docs">Docs</a></li><li><span class="crumb-sep" aria-hidden="true">/</span><a href="/skeinboard/docs#make-it-yours">Make it yours</a></li><li><span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page">Write a plugin</span></li></ol></nav><h1 class="t-title mb-7">Write a plugin</h1><details class="toc-fold xl:hidden" data-pagefind-ignore="true"><summary>On this page</summary><nav><a href="#write-a-plugin-in-rust" class="toc-link" data-level="2" data-active="false">Write a plugin in Rust</a><a href="#use-the-sdk" class="toc-link" data-level="3" data-active="false">Use the SDK</a><a href="#use-another-language" class="toc-link" data-level="3" data-active="false">Use another language</a><a href="#the-manifest" class="toc-link" data-level="2" data-active="false">The manifest</a><a href="#capabilities" class="toc-link" data-level="3" data-active="false">Capabilities</a><a href="#permissions" class="toc-link" data-level="3" data-active="false">Permissions</a><a href="#settings" class="toc-link" data-level="3" data-active="false">Settings</a><a href="#what-the-board-asks" class="toc-link" data-level="2" data-active="false">What the board asks</a><a href="#optional-functions" class="toc-link" data-level="3" data-active="false">Optional functions</a><a href="#actions" class="toc-link" data-level="3" data-active="false">Actions</a><a href="#plan-usage" class="toc-link" data-level="3" data-active="false">Plan usage</a><a href="#links-to-other-providers" class="toc-link" data-level="2" data-active="false">Links to other providers</a><a href="#filter-sections" class="toc-link" data-level="3" data-active="false">Filter sections</a><a href="#report-a-failure" class="toc-link" data-level="2" data-active="false">Report a failure</a><a href="#an-agent-plugin" class="toc-link" data-level="2" data-active="false">An agent plugin</a><a href="#an-agent-with-a-hooks-file" class="toc-link" data-level="3" data-active="false">An agent with a hooks file</a><a href="#a-hook-plugin" class="toc-link" data-level="2" data-active="false">A hook plugin</a></nav></details><div class="prose-content" data-pagefind-body="true"><p>A plugin teaches Skeinboard about another issue tracker, another code host or another coding agent. It is a WebAssembly module with a manifest beside it. You can write one in any language that has an <a href="https://extism.org">Extism</a> plugin kit, and Skeinboard gives you a starter in Rust.</p>
+<p><a href="/skeinboard/docs/plugins">Plugins</a> covers how to install and turn off a plugin somebody else wrote.</p>
+<h2 id="write-a-plugin-in-rust">Write a plugin in Rust</h2>
+<p>You need Rust with the WebAssembly target.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">rustup</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> target</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> wasm32-unknown-unknown</span></span></code></pre>
+<p>Create the plugin and install it.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> plugin</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> create</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tracker</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> plugin</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tracker</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --build</span></span></code></pre>
+<p>The first command writes the source into a directory named <code>tracker</code>. The second compiles it to <code>plugin.wasm</code>, puts that beside the manifest and installs the plugin.</p>
+<p>The starter reports the issues it finds in <code>~/.skeinboard/tracker/issues.json</code>, so give it one.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">[{ </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"id"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"TRACKER-1"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"title"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"Tidy the shed"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"state"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"open"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> }]</span></span></code></pre>
+<p>Run <code>skbd scan</code>, and the issue is a card on the board. Now change <code>issues</code> in <code>src/lib.rs</code> to call your tracker, and list every program, directory, host and variable it reaches in <code>plugin.json</code>.</p>
+<p><code>--build</code> compiles only when there is no <code>plugin.wasm</code> in the directory. Delete the old one before you install a change.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">rm</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tracker/plugin.wasm</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> plugin</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tracker</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --build</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --force</span></span></code></pre>
+<h3 id="use-the-sdk">Use the SDK</h3>
+<p>The starter declares the board's functions itself and needs no crate of Skeinboard's. With <code>--sdk</code> the new plugin is built on the <code>skbd-plugin-sdk</code> crate, which has those functions and the board's types ready. Name the crate's directory in a checkout of Skeinboard, or the URL of a git repository that holds it.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> plugin</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> create</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tracker</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --sdk</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/repos/skeinboard/plugins/sdk</span></span></code></pre>
+<p>With the SDK a sweep looks like this. <code>parse</code> stands for your own code.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">use</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> extism_pdk</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">::</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">FnResult</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Json</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, plugin_fn};</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">use</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> skbd_plugin_sdk</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">::</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">api</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">::</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Scanned</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Scope</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">};</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">#[plugin_fn]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">pub</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> fn</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> sweep</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Json</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(scope)</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Json</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&#x3C;</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Scope</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">>) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">-></span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> FnResult</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&#x3C;</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Json</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&#x3C;</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Scanned</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">>> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    let</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> listed </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> skbd_plugin_sdk</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">::</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">exec</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"tracker-cli"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x26;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">[</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"mine"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"--json"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">])</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">?</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    Ok</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Json</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">parse</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x26;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">listed</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">stdout, scope</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">limit)))</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
+<table style="--cols: 3">
+<thead>
+<tr>
+<th>SDK function</th>
+<th>Needs</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>exec(program, args)</code></td>
+<td><code>exec</code></td>
+<td>runs a program and gives its exit status, output and errors</td>
+</tr>
+<tr>
+<td><code>exec_within(program, args, ms)</code></td>
+<td><code>exec</code></td>
+<td>does the same, and ends the program after that many milliseconds</td>
+</tr>
+<tr>
+<td><code>exec_each(program, args)</code></td>
+<td><code>exec</code></td>
+<td>runs every program of that name on <code>PATH</code></td>
+</tr>
+<tr>
+<td><code>read(path)</code></td>
+<td><code>read</code></td>
+<td>reads a file as text</td>
+</tr>
+<tr>
+<td><code>read_part(path, offset, length)</code></td>
+<td><code>read</code></td>
+<td>reads part of a file. A negative <code>offset</code> counts back from the end</td>
+</tr>
+<tr>
+<td><code>list(dir, depth)</code></td>
+<td><code>read</code></td>
+<td>lists the <code>.jsonl</code> files under a directory</td>
+</tr>
+<tr>
+<td><code>write(path, text)</code></td>
+<td><code>write</code></td>
+<td>writes a file</td>
+</tr>
+<tr>
+<td><code>env(name)</code></td>
+<td><code>env</code></td>
+<td>gives an environment variable, when it is set</td>
+</tr>
+<tr>
+<td><code>setting(key)</code></td>
+<td></td>
+<td>gives one of the plugin's own settings as text</td>
+</tr>
+<tr>
+<td><code>wait(ms)</code></td>
+<td></td>
+<td>waits, for up to thirty seconds</td>
+</tr>
+<tr>
+<td><code>extism_pdk::http::request</code></td>
+<td><code>hosts</code></td>
+<td>makes an HTTP request</td>
+</tr>
+</tbody>
+</table>
+<p>The plugins Skeinboard is built with use the same contract, so their source is a good reference. It is in <code>plugins/github</code>, <code>plugins/linear</code>, <code>plugins/claude</code>, <code>plugins/codex</code> and <code>plugins/git</code>.</p>
+<h3 id="use-another-language">Use another language</h3>
+<p>The module imports <code>skbd_exec</code>, <code>skbd_read</code>, <code>skbd_list</code>, <code>skbd_write</code>, <code>skbd_env</code> and <code>skbd_wait</code> from the <code>extism:host/user</code> namespace.</p>
+<table style="--cols: 3">
+<thead>
+<tr>
+<th>Function</th>
+<th>Takes</th>
+<th>Returns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>skbd_exec</code></td>
+<td><code>{ "program", "args" }</code>, with <code>"within"</code> or <code>"each"</code> when wanted</td>
+<td><code>{ "ok", "code", "stdout", "stderr" }</code></td>
+</tr>
+<tr>
+<td><code>skbd_read</code></td>
+<td><code>{ "path" }</code>, with <code>"offset"</code>, <code>"length"</code>, <code>"lines"</code>, <code>"holding"</code></td>
+<td><code>{ "text", "size", "from", "read" }</code></td>
+</tr>
+<tr>
+<td><code>skbd_list</code></td>
+<td><code>{ "dir", "depth" }</code></td>
+<td><code>{ "files": [{ "file", "name", "born", "touched" }] }</code></td>
+</tr>
+<tr>
+<td><code>skbd_write</code></td>
+<td><code>{ "path", "text" }</code></td>
+<td><code>{ "file" }</code></td>
+</tr>
+<tr>
+<td><code>skbd_env</code></td>
+<td>the variable's name as text</td>
+<td>its value, or empty text</td>
+</tr>
+<tr>
+<td><code>skbd_wait</code></td>
+<td>a number of milliseconds as text</td>
+<td>empty text</td>
+</tr>
+</tbody>
+</table>
+<p>A refusal from the first four comes back as <code>{ "refused": "why" }</code>.</p>
+<ul>
+<li><code>"within"</code> ends the program after that many milliseconds, and after two minutes at most. The program runs in the system's temporary directory. A program that fails or runs out of time is refused.</li>
+<li><code>"each": true</code> runs every program of that name on <code>PATH</code> and returns <code>{ "each": [{ "path", "ok", "stdout" }] }</code>, first found first.</li>
+<li><code>"lines": true</code> ends a read on a whole line. <code>"holding": [..]</code> keeps only the lines that hold one of the given texts. One read returns at most 8 MB.</li>
+</ul>
+<h2 id="the-manifest">The manifest</h2>
+<p><code>plugin.json</code> says what the plugin provides and what it may reach.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  "name"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"tracker"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  "version"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"0.1.0"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  "api"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">1</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  "capabilities"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: [</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"issues"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">],</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  "permissions"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: {</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">    "exec"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: [</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"tracker-cli"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">],</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">    "read"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: [</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"~/.tracker"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">],</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">    "hosts"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: [</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"tracker.example"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">],</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">    "env"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: [</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"TRACKER_TOKEN"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  },</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  "ids"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: {</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">    "prefix"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"tracker"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">    "written"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: [</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">      { </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"find"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\\</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">bTR-</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\\</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">d+</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\\</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">b"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> },</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">      { </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"find"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"https://tracker</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\\</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">.example/issue/(TR-</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\\</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">d+)"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"id"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"$1"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    ]</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  },</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  "settings"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: [</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    { </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"key"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"limit"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"kind"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"number"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"default"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">100</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"about"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"issues a sweep asks for"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> },</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    {</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">      "key"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"bin"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">      "default"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"tracker-cli"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">      "about"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"the tracker-cli program"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">      "program"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"tracker-cli"</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  ]</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>Field</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>lowercase letters, digits and dashes. It names the installed directory</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>the plugin's own version, shown by <code>skbd plugins</code></td>
+</tr>
+<tr>
+<td><code>api</code></td>
+<td>the version of the plugin contract. This board speaks <code>1</code> and loads no other</td>
+</tr>
+<tr>
+<td><code>capabilities</code></td>
+<td>what the plugin provides, from the list below</td>
+</tr>
+<tr>
+<td><code>permissions</code></td>
+<td>what the plugin may reach. A plugin with none reaches nothing</td>
+</tr>
+<tr>
+<td><code>ids</code></td>
+<td>what the plugin's ids look like. A plugin that reports items must give it</td>
+</tr>
+<tr>
+<td><code>settings</code></td>
+<td>what the person can change about the plugin. See <a href="#settings">Settings</a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="capabilities">Capabilities</h3>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>Capability</th>
+<th>The plugin provides</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>changes</code></td>
+<td>your open pull requests or merge requests</td>
+</tr>
+<tr>
+<td><code>issues</code></td>
+<td>the issues or tickets assigned to you</td>
+</tr>
+<tr>
+<td><code>change-actions</code></td>
+<td>merging a change, marking it ready, approving CI, reviewing it, opening one</td>
+</tr>
+<tr>
+<td><code>issue-actions</code></td>
+<td>closing an issue</td>
+</tr>
+<tr>
+<td><code>agent</code></td>
+<td>a coding agent the board can start and read</td>
+</tr>
+<tr>
+<td><code>hooks</code></td>
+<td>a hook of the board's kept in another program</td>
+</tr>
+</tbody>
+</table>
+<p>The sweep asks a plugin with <code>changes</code> or <code>issues</code> for items. An action goes to the plugin that owns the item and declares the capability. A plugin with <code>agent</code> adds a coding agent under the plugin's name, and <code>skbd config set agent &#x3C;name></code> chooses it for new work.</p>
+<h3 id="permissions">Permissions</h3>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>Permission</th>
+<th>Lets the plugin</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>exec</code></td>
+<td>run a program by its bare name, such as <code>gh</code>. A path is refused</td>
+</tr>
+<tr>
+<td><code>read</code></td>
+<td>read files under a directory. A leading <code>~</code> is your home directory</td>
+</tr>
+<tr>
+<td><code>write</code></td>
+<td>write one file, named whole, and read it back. A leading <code>~</code> is your home directory</td>
+</tr>
+<tr>
+<td><code>hosts</code></td>
+<td>make HTTP requests to a host. With none listed the plugin has no network</td>
+</tr>
+<tr>
+<td><code>env</code></td>
+<td>read an environment variable</td>
+</tr>
+</tbody>
+</table>
+<p>The board resolves a path before it checks <code>read</code>, so <code>..</code> and a symbolic link do not lead out of a listed directory. A refusal names the entry the manifest is missing.</p>
+<p>A program the plugin runs gets the board's environment, without the variables that only other plugins list under <code>env</code>.</p>
+<h3 id="settings">Settings</h3>
+<p>Each entry under <code>settings</code> is one value the person can change. The board saves it in <code>~/.skeinboard/config.json</code> as <code>&#x3C;plugin>.&#x3C;key></code>, shows it under the plugin in the settings window, and checks what is typed against its kind.</p>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>Field</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>key</code></td>
+<td>one word of letters and digits. <code>limit</code> of the <code>tracker</code> plugin is <code>tracker.limit</code></td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td><code>text</code>, <code>number</code> or <code>boolean</code>. Text when left out</td>
+</tr>
+<tr>
+<td><code>default</code></td>
+<td>the value when the person set none. It has to be of the setting's kind</td>
+</tr>
+<tr>
+<td><code>about</code></td>
+<td>one line on what the setting is for</td>
+</tr>
+<tr>
+<td><code>env</code></td>
+<td>an environment variable that overrides the file. Its name has to start with <code>SKBD_</code></td>
+</tr>
+<tr>
+<td><code>program</code></td>
+<td>a program under <code>exec</code>. The setting's value is the file the board runs for that name</td>
+</tr>
+</tbody>
+</table>
+<p>The plugin reads its own settings as Extism config, each as text, and cannot read another plugin's. In the SDK that is <code>setting("limit")</code>.</p>
+<p>The board uses three keys itself. A sweep passes <code>&#x3C;plugin>.org</code> and <code>&#x3C;plugin>.limit</code> to the plugin in its request. <code>&#x3C;plugin>.defaultRepo</code> is the repository a bare number typed into the board means.</p>
+<p>A setting with <code>program</code> lets the person point the board at another copy of a program. The plugin still asks for the program by its bare name and never sees the path.</p>
+<h2 id="what-the-board-asks">What the board asks</h2>
+<p>Each request is a call to a function the module exports. The request and the answer are JSON. A plugin with <code>changes</code> or <code>issues</code> must export these two.</p>
+<table style="--cols: 3">
+<thead>
+<tr>
+<th>Function</th>
+<th>Request</th>
+<th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sweep</code></td>
+<td><code>{ "org": "acme", "limit": 100 }</code></td>
+<td>everything of yours that is still open</td>
+</tr>
+<tr>
+<td><code>fetch</code></td>
+<td><code>{ "refs": ["tracker:TR-7"] }</code></td>
+<td>those items, whatever state they are in</td>
+</tr>
+</tbody>
+</table>
+<p><code>org</code> is left out when the person set none. The board calls <code>fetch</code> for an item a task holds that left the sweep, which is how a task learns that its issue closed.</p>
+<p>Both answer with the same shape.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  "items"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: [</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    {</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">      "ref"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"tracker:TR-7"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">      "kind"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"issue"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">      "title"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"Mend the gate"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">      "state"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"open"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">      "url"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"https://tracker.example/issue/TR-7"</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  ],</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  "edges"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: [[</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"tracker:TR-7"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"github:acme/shop#12"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]],</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  "texts"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: { </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"tracker:TR-7"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"The gate drags on the path."</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> },</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  "notes"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: [</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"2 issues could not be read"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
+<ul>
+<li><code>items</code> holds one entry for each issue or change. Its <code>ref</code> is the manifest's <code>prefix</code>, a colon and the id. <code>kind</code> is <code>issue</code> or <code>pr</code>.</li>
+<li><code>edges</code> pairs two refs that belong to one job, and the board puts both on one task. One end of each pair must be the plugin's own.</li>
+<li><code>texts</code> holds an item's description by its ref.</li>
+<li><code>notes</code> holds what the person should know about the answer. The sweep prints each one.</li>
+</ul>
+<p>The board drops an item whose <code>ref</code> does not start with the plugin's own prefix, so a plugin cannot change what GitHub or Linear said. Two plugins cannot share a prefix, and the second one is left out.</p>
+<h3 id="optional-functions">Optional functions</h3>
+<p>The board calls each of these only when the module has it.</p>
+<table style="--cols: 3">
+<thead>
+<tr>
+<th>Function</th>
+<th>Request</th>
+<th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>for_task</code></td>
+<td><code>{ "items": [..] }</code></td>
+<td>everything the plugin holds for one task, given all its items</td>
+</tr>
+<tr>
+<td><code>detail</code></td>
+<td><code>{ "items": [..] }</code></td>
+<td>a list of the same items, with what costs more to read</td>
+</tr>
+<tr>
+<td><code>heard</code></td>
+<td><code>{ "items": [..] }</code></td>
+<td><code>{ "said", "texts", "notes" }</code>, what other people said on them</td>
+</tr>
+<tr>
+<td><code>act</code></td>
+<td><code>{ "do": "merge", "ref": "..." }</code></td>
+<td><code>{ "refused", "set", "facts" }</code></td>
+</tr>
+<tr>
+<td><code>spent</code></td>
+<td><code>{}</code></td>
+<td><code>{ "steps", "left" }</code>, the cost of its calls since last asked</td>
+</tr>
+<tr>
+<td><code>allowance</code></td>
+<td><code>{}</code></td>
+<td>the system's own count of what is left, by counter</td>
+</tr>
+<tr>
+<td><code>usage</code></td>
+<td><code>{}</code></td>
+<td>what is left of the plans the system sells, as a list of plans</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>for_task</code> is how <code>skbd scan --task</code> finds an item that links to one of the task's, such as a ticket a pull request is attached to. It answers with the same shape as <code>sweep</code>. Without it the board fetches the plugin's own items.</li>
+<li><code>detail</code> gets every item the sweep gathered, and a plugin changes only its own.</li>
+<li><code>heard</code> gets only items that moved since the board last read them.</li>
+<li><code>act</code> needs <code>issue-actions</code> for <code>close</code>, and <code>change-actions</code> for the rest. In the answer, <code>refused</code> says why the action was not taken, and <code>set</code> holds fields of the item to change at once, such as <code>{ "state": "merged" }</code>.</li>
+<li><code>spent</code> and <code>allowance</code> are for a system that meters its API. <code>allowance</code> answers with <code>{ "resources": { "graphql": { "limit": 5000, "remaining": 4000, "reset": 1796239500 } } }</code>, and the board keeps the first reading a plugin gives.</li>
+</ul>
+<h3 id="actions">Actions</h3>
+<p>Every action names what it is taken on in <code>ref</code>, apart from <code>open</code>, which names a repository in <code>in</code>.</p>
+<table style="--cols: 3">
+<thead>
+<tr>
+<th><code>do</code></th>
+<th>Also carries</th>
+<th>Facts in the answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>merge</code></td>
+<td><code>dry_run</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>ready</code></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>approve-ci</code></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>close</code></td>
+<td><code>reason</code>, <code>comment</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>discuss</code></td>
+<td></td>
+<td><code>discussion</code>, with the change's head, its branch and its threads</td>
+</tr>
+<tr>
+<td><code>review</code></td>
+<td><code>commit</code>, <code>event</code>, <code>body</code>, <code>threads</code>, <code>replies</code></td>
+<td><code>url</code>, and <code>threads</code> with the ids of the new threads, in their order</td>
+</tr>
+<tr>
+<td><code>resolve</code></td>
+<td><code>thread</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>open</code></td>
+<td><code>head</code>, <code>base</code>, <code>title</code>, <code>body</code>, <code>draft</code></td>
+<td><code>url</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>review</code> posts one review with all its comments. Refuse it when the change is no longer at <code>commit</code>, because the line numbers are counted there. <code>event</code> is <code>approve</code>, <code>request-changes</code> or <code>comment</code>.</li>
+<li>A thread is <code>{ "path", "lines", "old_side", "body" }</code>. <code>lines</code> is the first and the last line, and a thread without it is on the whole file. <code>old_side</code> counts the lines before the change.</li>
+<li>A reply is <code>{ "thread", "body" }</code>.</li>
+<li>The branch of an <code>open</code> is pushed before the plugin is asked.</li>
+</ul>
+<h3 id="plan-usage">Plan usage</h3>
+<p>A whole sweep asks each plugin for <code>usage</code>, and the board's footer shows a chip for each plan. A plan is <code>{ "id", "title", "plan", "unlimited", "limits", "at" }</code>, and each limit is <code>{ "name", "used", "resetsAt", "resets", "remaining", "entitlement" }</code>. <code>used</code> is a percentage. <code>resetsAt</code> is a timestamp, and <code>resets</code> is for a system that says when in words. <code>at</code> says when the numbers were true, for a plugin that reads them from a file.</p>
+<h2 id="links-to-other-providers">Links to other providers</h2>
+<p>A pull request that names <code>TR-7</code> in its description is work on that issue. The board finds that link itself. It reads the description of each change in the sweep for the patterns under <code>ids.written</code>, and it puts the change and the item on one task when the sweep holds both.</p>
+<p>Each <code>written</code> entry has a regular expression in <code>find</code>. The id is the whole match unless <code>id</code> builds it from the groups, as <code>$1</code> does in the manifest above. A pattern can match text that is not an id, such as <code>UTF-8</code>. That links nothing, because no item in the sweep has that id.</p>
+<p>A pattern for a link also lets <code>skbd new &#x3C;url></code>, <code>skbd attach &#x3C;id> &#x3C;url></code> and the board's <a href="/skeinboard/docs/board">command palette</a> take that link. Put <code>"kind": "pr"</code> on the entry when the link is to a change.</p>
+<p><code>skbd split</code> separates two refs the board linked, and the next sweep leaves them apart.</p>
+<h3 id="filter-sections">Filter sections</h3>
+<p>A plugin adds sections to the board's filter menu with <code>facets</code> under <code>ids</code>. Each facet reads one value out of an item's id.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"facets"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: [</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  { </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"key"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"group"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"title"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"GitLab"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"find"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"^([</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\\</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">w.-]+)/"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> },</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  { </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"key"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"project"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"title"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"Project"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"find"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"^([</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\\</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">w.-]+/[</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\\</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">w.-]+)[#!]"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"under"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"group"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]</span></span></code></pre>
+<p><code>find</code> is a regular expression over the id without its prefix, and the value is <code>$1</code> unless <code>value</code> builds it another way. An id the pattern does not match has no value in that facet. <code>title</code> heads the section. A facet with <code>under</code> has no section of its own, and its values are listed under the values of the facet it names. <code>key</code> is the name the person's choices are saved under, and two plugins that use one key share a section.</p>
+<h2 id="report-a-failure">Report a failure</h2>
+<p>An error from a function costs the plugin's own items, and the sweep prints its first line as a note.</p>
+<p>A plugin can stop the sweep instead, when going on would hide a broken setup. It raises an error whose text is <code>skbd-failure:</code> followed by <code>{ "step": "..", "message": "..", "detail": [".."] }</code>. The scan exits with the message and prints each <code>detail</code> line under it. In Rust, <code>skbd_plugin_sdk::api::raised</code> builds that text from a <code>Failure</code>.</p>
+<h2 id="an-agent-plugin">An agent plugin</h2>
+<p>A plugin with the <code>agent</code> capability answers for one coding agent. The board starts the agent's program itself, in a terminal, with the arguments the plugin gives. The plugin reads the agent's saved sessions, so its manifest lists the directory they are kept in under <code>read</code>.</p>
+<p>In Rust, implement <code>skbd_plugin_sdk::api::agent::Adapter</code> and export it with <code>skbd_plugin_sdk::export_agent!(MyAgent::new(skbd_plugin_sdk::Board));</code>. The helpers in <code>api::sessions</code> read the start, the end or every line of a session.</p>
+<table style="--cols: 3">
+<thead>
+<tr>
+<th>Function</th>
+<th>Request</th>
+<th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>about</code></td>
+<td><code>{}</code></td>
+<td><code>{ "title", "bin", "takesSettings" }</code></td>
+</tr>
+<tr>
+<td><code>prompt_args</code></td>
+<td><code>{ "first": prompt, "settings" }</code></td>
+<td>the arguments that start the agent on a prompt</td>
+</tr>
+<tr>
+<td><code>resume_args</code></td>
+<td><code>{ "first": id, "settings", "prompt" }</code></td>
+<td>the arguments that pick a session back up</td>
+</tr>
+<tr>
+<td><code>transcripts</code></td>
+<td><code>{}</code></td>
+<td>every saved session as <code>{ "id", "file", "born" }</code></td>
+</tr>
+<tr>
+<td><code>opening</code></td>
+<td><code>{ "file" }</code></td>
+<td><code>{ "prompts", "cwd" }</code>, as the session began</td>
+</tr>
+<tr>
+<td><code>session_here</code></td>
+<td><code>{}</code></td>
+<td>the session this process runs inside, or <code>null</code></td>
+</tr>
+<tr>
+<td><code>said</code></td>
+<td><code>{ "file" }</code></td>
+<td>what the person typed and what ended each turn</td>
+</tr>
+<tr>
+<td><code>activity</code></td>
+<td><code>{ "file" }</code></td>
+<td><code>"thinking"</code>, <code>"typing"</code>, <code>"idle"</code>, <code>{ "running": tool }</code>, <code>{ "waiting": "a command" }</code> or <code>null</code></td>
+</tr>
+<tr>
+<td><code>session_name</code></td>
+<td><code>{ "file" }</code></td>
+<td>the name the person gave the session, or <code>null</code></td>
+</tr>
+<tr>
+<td><code>state</code></td>
+<td><code>{ "file" }</code></td>
+<td><code>working</code>, <code>blocked</code>, <code>idle</code> or <code>null</code></td>
+</tr>
+<tr>
+<td><code>hosted_args</code></td>
+<td><code>{}</code></td>
+<td>arguments for an agent the daemon's terminal hosts</td>
+</tr>
+<tr>
+<td><code>usage</code></td>
+<td><code>{}</code></td>
+<td>what is left of the plan the agent runs on, as a list of plans</td>
+</tr>
+<tr>
+<td><code>settings</code></td>
+<td><code>{ "command" }</code></td>
+<td>the settings that have the agent run that command on each hook event, for an agent that takes its hooks as it starts</td>
+</tr>
+<tr>
+<td><code>hook_state</code></td>
+<td><code>{ "event" }</code></td>
+<td><code>working</code>, <code>blocked</code>, <code>idle</code>, or <code>gone</code> when the session ended</td>
+</tr>
+<tr>
+<td><code>asking</code></td>
+<td><code>{ "event" }</code></td>
+<td><code>{ "tool", "questions" }</code> when the event says the agent is about to ask with its own question tool</td>
+</tr>
+<tr>
+<td><code>turn_away</code></td>
+<td><code>{ "reason" }</code></td>
+<td>what the hook prints to refuse that tool with that reason</td>
+</tr>
+<tr>
+<td><code>set_hooks</code></td>
+<td><code>{ "command" }</code></td>
+<td><code>{ "file", "changed", "problem", "notes" }</code>, after the board's hook went in or came out</td>
+</tr>
+</tbody>
+</table>
+<p>The board refuses an agent plugin with no <code>about</code>, or one whose <code>about</code> names no <code>bin</code>. It takes any other missing function to have nothing to say, but an agent needs <code>prompt_args</code> to start on a job, and <code>resume_args</code>, <code>transcripts</code> and <code>opening</code> to be resumed.</p>
+<ul>
+<li><code>bin</code> is the program's bare name. <code>takesSettings</code> says the program takes hooks as <code>--settings</code>, the way Claude Code does.</li>
+<li><code>opening</code> must give the prompts as they were typed, because the board finds an agent's session by the task id its first prompt names.</li>
+<li><code>activity</code> is asked every few seconds for each agent on screen, so read only the end of the file for it.</li>
+<li><code>usage</code> is the list described in <a href="#plan-usage">Plan usage</a>. A plugin that has to run its agent's program to learn the plan passes <code>"within"</code> to <code>skbd_exec</code>, so the program cannot hold the sweep up.</li>
+</ul>
+<h3 id="an-agent-with-a-hooks-file">An agent with a hooks file</h3>
+<p>An agent that reports its state through a hooks file of its own declares <code>hooks</code> beside <code>agent</code> and lists that file under <code>write</code>. <code>skbd hooks &#x3C;agent></code> calls <code>set_hooks</code> with the command the agent should run, which ends in <code>hook &#x3C;agent>-state</code>. With <code>--remove</code> it passes no command. The agent then runs that command on each event, and the board passes the event to <code>hook_state</code>.</p>
+<h2 id="a-hook-plugin">A hook plugin</h2>
+<p>A plugin with the <code>hooks</code> capability and no <code>agent</code> keeps a hook of the board's in another program. <code>skbd hooks &#x3C;name></code> asks it to put its hook in. The built-in <code>git</code> plugin is one. It names a <code>pre-push</code> hook in git's global config, so the board reads a task again as soon as its branch is pushed.</p>
+<table style="--cols: 3">
+<thead>
+<tr>
+<th>Function</th>
+<th>Request</th>
+<th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>set_hooks</code></td>
+<td><code>{ "command" }</code></td>
+<td><code>{ "file", "changed", "problem", "notes" }</code></td>
+</tr>
+<tr>
+<td><code>hook_event</code></td>
+<td><code>{ "args", "input" }</code></td>
+<td>what the run means to the board, or <code>null</code> when it means nothing</td>
+</tr>
+</tbody>
+</table>
+<p><code>set_hooks</code> gets the command the program should run, which is <code>"&#x3C;skbd>" hook &#x3C;name></code>. The plugin adds whatever its program needs around it. <code>skbd hooks &#x3C;name> --remove</code> passes no command.</p>
+<ul>
+<li><code>file</code> says where the hook is kept, in words a person can read.</li>
+<li><code>changed</code> says whether anything was written.</li>
+<li><code>problem</code> says why the hook was left as it was, and <code>skbd hooks</code> fails with it.</li>
+<li><code>notes</code> holds lines for <code>skbd hooks</code> to print.</li>
+</ul>
+<p>When the program runs the command, the board calls <code>hook_event</code> with the arguments and the input the program gave it. The one answer the board acts on is a push.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{ </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"pushed"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: { </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"url"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"git@github.com:owner/repo.git"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"branches"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: [</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"fix-it"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">], </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"after"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"git"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> } }</span></span></code></pre>
+<p>The board reads again every task the push concerns. <code>after</code> names the program above the hook that is still sending. The board waits for that program to end first, because a hook that runs before a push would otherwise read the task too early.</p></div><footer data-pagefind-ignore="true"><nav class="pager" aria-label="More guides"><a href="/skeinboard/docs/plugins" rel="prev"><span>Previous</span><strong>Plugins</strong></a><a href="/skeinboard/docs/cli-reference" rel="next"><span>Next</span><strong>Commands</strong></a></nav><a href="https://github.com/AgentEnder/skeinboard/edit/main/docs/writing-plugins.md" target="_blank" rel="noopener noreferrer" class="mt-8 inline-block text-sm text-text-3 no-underline hover:text-text">Edit this page on GitHub</a></footer></article><aside data-pagefind-ignore="true" class="hidden xl:block w-56 shrink-0"><div class="toc-column"><p class="t-label mb-2">On this page</p><nav><a href="#write-a-plugin-in-rust" class="toc-link" data-level="2" data-active="false">Write a plugin in Rust</a><a href="#use-the-sdk" class="toc-link" data-level="3" data-active="false">Use the SDK</a><a href="#use-another-language" class="toc-link" data-level="3" data-active="false">Use another language</a><a href="#the-manifest" class="toc-link" data-level="2" data-active="false">The manifest</a><a href="#capabilities" class="toc-link" data-level="3" data-active="false">Capabilities</a><a href="#permissions" class="toc-link" data-level="3" data-active="false">Permissions</a><a href="#settings" class="toc-link" data-level="3" data-active="false">Settings</a><a href="#what-the-board-asks" class="toc-link" data-level="2" data-active="false">What the board asks</a><a href="#optional-functions" class="toc-link" data-level="3" data-active="false">Optional functions</a><a href="#actions" class="toc-link" data-level="3" data-active="false">Actions</a><a href="#plan-usage" class="toc-link" data-level="3" data-active="false">Plan usage</a><a href="#links-to-other-providers" class="toc-link" data-level="2" data-active="false">Links to other providers</a><a href="#filter-sections" class="toc-link" data-level="3" data-active="false">Filter sections</a><a href="#report-a-failure" class="toc-link" data-level="2" data-active="false">Report a failure</a><a href="#an-agent-plugin" class="toc-link" data-level="2" data-active="false">An agent plugin</a><a href="#an-agent-with-a-hooks-file" class="toc-link" data-level="3" data-active="false">An agent with a hooks file</a><a href="#a-hook-plugin" class="toc-link" data-level="2" data-active="false">A hook plugin</a></nav></div></aside></div></main></div></div></div>
+        
+        <script id="vike_pageContext" type="application/json">{"pageId":"\/pages\/docs\/@slug","routeParams":{"slug":"writing-plugins"},"data":{"doc":{"slug":"writing-plugins","title":"Write a plugin","label":"Write a plugin","section":"Make it yours","order":16,"renderedHtml":"\u003cp>A plugin teaches Skeinboard about another issue tracker, another code host or another coding agent. It is a WebAssembly module with a manifest beside it. You can write one in any language that has an \u003ca href=\"https:\/\/extism.org\">Extism\u003c\/a> plugin kit, and Skeinboard gives you a starter in Rust.\u003c\/p>\n\u003cp>\u003ca href=\"\/skeinboard\/docs\/plugins\">Plugins\u003c\/a> covers how to install and turn off a plugin somebody else wrote.\u003c\/p>\n\u003ch2 id=\"write-a-plugin-in-rust\">Write a plugin in Rust\u003c\/h2>\n\u003cp>You need Rust with the WebAssembly target.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">rustup\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> target\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> add\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> wasm32-unknown-unknown\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>Create the plugin and install it.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> plugin\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> create\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> tracker\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> plugin\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> add\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> tracker\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --build\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>The first command writes the source into a directory named \u003ccode>tracker\u003c\/code>. The second compiles it to \u003ccode>plugin.wasm\u003c\/code>, puts that beside the manifest and installs the plugin.\u003c\/p>\n\u003cp>The starter reports the issues it finds in \u003ccode>~\/.skeinboard\/tracker\/issues.json\u003c\/code>, so give it one.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">[{ \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"id\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"TRACKER-1\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"title\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"Tidy the shed\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"state\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"open\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\"> }]\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>Run \u003ccode>skbd scan\u003c\/code>, and the issue is a card on the board. Now change \u003ccode>issues\u003c\/code> in \u003ccode>src\/lib.rs\u003c\/code> to call your tracker, and list every program, directory, host and variable it reaches in \u003ccode>plugin.json\u003c\/code>.\u003c\/p>\n\u003cp>\u003ccode>--build\u003c\/code> compiles only when there is no \u003ccode>plugin.wasm\u003c\/code> in the directory. Delete the old one before you install a change.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">rm\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> tracker\/plugin.wasm\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> plugin\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> add\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> tracker\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --build\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --force\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003ch3 id=\"use-the-sdk\">Use the SDK\u003c\/h3>\n\u003cp>The starter declares the board's functions itself and needs no crate of Skeinboard's. With \u003ccode>--sdk\u003c\/code> the new plugin is built on the \u003ccode>skbd-plugin-sdk\u003c\/code> crate, which has those functions and the board's types ready. Name the crate's directory in a checkout of Skeinboard, or the URL of a git repository that holds it.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> plugin\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> create\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> tracker\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --sdk\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> ~\/repos\/skeinboard\/plugins\/sdk\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>With the SDK a sweep looks like this. \u003ccode>parse\u003c\/code> stands for your own code.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">use\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\"> extism_pdk\u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">::\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">{\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">FnResult\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">Json\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, plugin_fn};\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">use\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\"> skbd_plugin_sdk\u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">::\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">api\u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">::\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">{\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">Scanned\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">Scope\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">};\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">#[plugin_fn]\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">pub\u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\"> fn\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\"> sweep\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">(\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">Json\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">(scope)\u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">:\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\"> Json\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">&#x3C;\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">Scope\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">>) \u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">->\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\"> FnResult\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">&#x3C;\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">Json\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">&#x3C;\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">Scanned\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">>> {\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">    let\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\"> listed \u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">=\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\"> skbd_plugin_sdk\u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">::\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">exec\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">(\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"tracker-cli\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">&#x26;\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">[\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"mine\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"--json\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">])\u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">?\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">;\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">    Ok\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">(\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">Json\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">(\u003c\/span>\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">parse\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">(\u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">&#x26;\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">listed\u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">.\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">stdout, scope\u003c\/span>\u003cspan style=\"--shiki-light:#D73A49;--shiki-dark:#F97583\">.\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">limit)))\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">}\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003ctable style=\"--cols: 3\">\n\u003cthead>\n\u003ctr>\n\u003cth>SDK function\u003c\/th>\n\u003cth>Needs\u003c\/th>\n\u003cth>Does\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>exec(program, args)\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>exec\u003c\/code>\u003c\/td>\n\u003ctd>runs a program and gives its exit status, output and errors\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>exec_within(program, args, ms)\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>exec\u003c\/code>\u003c\/td>\n\u003ctd>does the same, and ends the program after that many milliseconds\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>exec_each(program, args)\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>exec\u003c\/code>\u003c\/td>\n\u003ctd>runs every program of that name on \u003ccode>PATH\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>read(path)\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>read\u003c\/code>\u003c\/td>\n\u003ctd>reads a file as text\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>read_part(path, offset, length)\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>read\u003c\/code>\u003c\/td>\n\u003ctd>reads part of a file. A negative \u003ccode>offset\u003c\/code> counts back from the end\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>list(dir, depth)\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>read\u003c\/code>\u003c\/td>\n\u003ctd>lists the \u003ccode>.jsonl\u003c\/code> files under a directory\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>write(path, text)\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>write\u003c\/code>\u003c\/td>\n\u003ctd>writes a file\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>env(name)\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>env\u003c\/code>\u003c\/td>\n\u003ctd>gives an environment variable, when it is set\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>setting(key)\u003c\/code>\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003ctd>gives one of the plugin's own settings as text\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>wait(ms)\u003c\/code>\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003ctd>waits, for up to thirty seconds\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>extism_pdk::http::request\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>hosts\u003c\/code>\u003c\/td>\n\u003ctd>makes an HTTP request\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>The plugins Skeinboard is built with use the same contract, so their source is a good reference. It is in \u003ccode>plugins\/github\u003c\/code>, \u003ccode>plugins\/linear\u003c\/code>, \u003ccode>plugins\/claude\u003c\/code>, \u003ccode>plugins\/codex\u003c\/code> and \u003ccode>plugins\/git\u003c\/code>.\u003c\/p>\n\u003ch3 id=\"use-another-language\">Use another language\u003c\/h3>\n\u003cp>The module imports \u003ccode>skbd_exec\u003c\/code>, \u003ccode>skbd_read\u003c\/code>, \u003ccode>skbd_list\u003c\/code>, \u003ccode>skbd_write\u003c\/code>, \u003ccode>skbd_env\u003c\/code> and \u003ccode>skbd_wait\u003c\/code> from the \u003ccode>extism:host\/user\u003c\/code> namespace.\u003c\/p>\n\u003ctable style=\"--cols: 3\">\n\u003cthead>\n\u003ctr>\n\u003cth>Function\u003c\/th>\n\u003cth>Takes\u003c\/th>\n\u003cth>Returns\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>skbd_exec\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"program\", \"args\" }\u003c\/code>, with \u003ccode>\"within\"\u003c\/code> or \u003ccode>\"each\"\u003c\/code> when wanted\u003c\/td>\n\u003ctd>\u003ccode>{ \"ok\", \"code\", \"stdout\", \"stderr\" }\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>skbd_read\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"path\" }\u003c\/code>, with \u003ccode>\"offset\"\u003c\/code>, \u003ccode>\"length\"\u003c\/code>, \u003ccode>\"lines\"\u003c\/code>, \u003ccode>\"holding\"\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"text\", \"size\", \"from\", \"read\" }\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>skbd_list\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"dir\", \"depth\" }\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"files\": [{ \"file\", \"name\", \"born\", \"touched\" }] }\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>skbd_write\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"path\", \"text\" }\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"file\" }\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>skbd_env\u003c\/code>\u003c\/td>\n\u003ctd>the variable's name as text\u003c\/td>\n\u003ctd>its value, or empty text\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>skbd_wait\u003c\/code>\u003c\/td>\n\u003ctd>a number of milliseconds as text\u003c\/td>\n\u003ctd>empty text\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>A refusal from the first four comes back as \u003ccode>{ \"refused\": \"why\" }\u003c\/code>.\u003c\/p>\n\u003cul>\n\u003cli>\u003ccode>\"within\"\u003c\/code> ends the program after that many milliseconds, and after two minutes at most. The program runs in the system's temporary directory. A program that fails or runs out of time is refused.\u003c\/li>\n\u003cli>\u003ccode>\"each\": true\u003c\/code> runs every program of that name on \u003ccode>PATH\u003c\/code> and returns \u003ccode>{ \"each\": [{ \"path\", \"ok\", \"stdout\" }] }\u003c\/code>, first found first.\u003c\/li>\n\u003cli>\u003ccode>\"lines\": true\u003c\/code> ends a read on a whole line. \u003ccode>\"holding\": [..]\u003c\/code> keeps only the lines that hold one of the given texts. One read returns at most 8 MB.\u003c\/li>\n\u003c\/ul>\n\u003ch2 id=\"the-manifest\">The manifest\u003c\/h2>\n\u003cp>\u003ccode>plugin.json\u003c\/code> says what the plugin provides and what it may reach.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">{\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">  \"name\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"tracker\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">,\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">  \"version\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"0.1.0\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">,\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">  \"api\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">1\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">,\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">  \"capabilities\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: [\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"issues\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">],\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">  \"permissions\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: {\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">    \"exec\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: [\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"tracker-cli\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">],\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">    \"read\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: [\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"~\/.tracker\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">],\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">    \"hosts\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: [\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"tracker.example\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">],\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">    \"env\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: [\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"TRACKER_TOKEN\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">]\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">  },\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">  \"ids\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: {\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">    \"prefix\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"tracker\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">,\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">    \"written\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: [\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">      { \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"find\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\\\\\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">bTR-\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\\\\\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">d+\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\\\\\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">b\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\"> },\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">      { \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"find\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"https:\/\/tracker\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\\\\\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">.example\/issue\/(TR-\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\\\\\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">d+)\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"id\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"$1\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\"> }\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">    ]\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">  },\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">  \"settings\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: [\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">    { \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"key\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"limit\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"kind\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"number\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"default\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">100\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"about\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"issues a sweep asks for\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\"> },\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">    {\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">      \"key\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"bin\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">,\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">      \"default\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"tracker-cli\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">,\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">      \"about\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"the tracker-cli program\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">,\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">      \"program\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"tracker-cli\"\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">    }\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">  ]\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">}\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>Field\u003c\/th>\n\u003cth>What\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>name\u003c\/code>\u003c\/td>\n\u003ctd>lowercase letters, digits and dashes. It names the installed directory\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>version\u003c\/code>\u003c\/td>\n\u003ctd>the plugin's own version, shown by \u003ccode>skbd plugins\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>api\u003c\/code>\u003c\/td>\n\u003ctd>the version of the plugin contract. This board speaks \u003ccode>1\u003c\/code> and loads no other\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>capabilities\u003c\/code>\u003c\/td>\n\u003ctd>what the plugin provides, from the list below\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>permissions\u003c\/code>\u003c\/td>\n\u003ctd>what the plugin may reach. A plugin with none reaches nothing\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>ids\u003c\/code>\u003c\/td>\n\u003ctd>what the plugin's ids look like. A plugin that reports items must give it\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>settings\u003c\/code>\u003c\/td>\n\u003ctd>what the person can change about the plugin. See \u003ca href=\"#settings\">Settings\u003c\/a>\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003ch3 id=\"capabilities\">Capabilities\u003c\/h3>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>Capability\u003c\/th>\n\u003cth>The plugin provides\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>changes\u003c\/code>\u003c\/td>\n\u003ctd>your open pull requests or merge requests\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>issues\u003c\/code>\u003c\/td>\n\u003ctd>the issues or tickets assigned to you\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>change-actions\u003c\/code>\u003c\/td>\n\u003ctd>merging a change, marking it ready, approving CI, reviewing it, opening one\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>issue-actions\u003c\/code>\u003c\/td>\n\u003ctd>closing an issue\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>agent\u003c\/code>\u003c\/td>\n\u003ctd>a coding agent the board can start and read\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>hooks\u003c\/code>\u003c\/td>\n\u003ctd>a hook of the board's kept in another program\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>The sweep asks a plugin with \u003ccode>changes\u003c\/code> or \u003ccode>issues\u003c\/code> for items. An action goes to the plugin that owns the item and declares the capability. A plugin with \u003ccode>agent\u003c\/code> adds a coding agent under the plugin's name, and \u003ccode>skbd config set agent &#x3C;name>\u003c\/code> chooses it for new work.\u003c\/p>\n\u003ch3 id=\"permissions\">Permissions\u003c\/h3>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>Permission\u003c\/th>\n\u003cth>Lets the plugin\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>exec\u003c\/code>\u003c\/td>\n\u003ctd>run a program by its bare name, such as \u003ccode>gh\u003c\/code>. A path is refused\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>read\u003c\/code>\u003c\/td>\n\u003ctd>read files under a directory. A leading \u003ccode>~\u003c\/code> is your home directory\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>write\u003c\/code>\u003c\/td>\n\u003ctd>write one file, named whole, and read it back. A leading \u003ccode>~\u003c\/code> is your home directory\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>hosts\u003c\/code>\u003c\/td>\n\u003ctd>make HTTP requests to a host. With none listed the plugin has no network\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>env\u003c\/code>\u003c\/td>\n\u003ctd>read an environment variable\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>The board resolves a path before it checks \u003ccode>read\u003c\/code>, so \u003ccode>..\u003c\/code> and a symbolic link do not lead out of a listed directory. A refusal names the entry the manifest is missing.\u003c\/p>\n\u003cp>A program the plugin runs gets the board's environment, without the variables that only other plugins list under \u003ccode>env\u003c\/code>.\u003c\/p>\n\u003ch3 id=\"settings\">Settings\u003c\/h3>\n\u003cp>Each entry under \u003ccode>settings\u003c\/code> is one value the person can change. The board saves it in \u003ccode>~\/.skeinboard\/config.json\u003c\/code> as \u003ccode>&#x3C;plugin>.&#x3C;key>\u003c\/code>, shows it under the plugin in the settings window, and checks what is typed against its kind.\u003c\/p>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>Field\u003c\/th>\n\u003cth>What\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>key\u003c\/code>\u003c\/td>\n\u003ctd>one word of letters and digits. \u003ccode>limit\u003c\/code> of the \u003ccode>tracker\u003c\/code> plugin is \u003ccode>tracker.limit\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>kind\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>text\u003c\/code>, \u003ccode>number\u003c\/code> or \u003ccode>boolean\u003c\/code>. Text when left out\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>default\u003c\/code>\u003c\/td>\n\u003ctd>the value when the person set none. It has to be of the setting's kind\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>about\u003c\/code>\u003c\/td>\n\u003ctd>one line on what the setting is for\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>env\u003c\/code>\u003c\/td>\n\u003ctd>an environment variable that overrides the file. Its name has to start with \u003ccode>SKBD_\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>program\u003c\/code>\u003c\/td>\n\u003ctd>a program under \u003ccode>exec\u003c\/code>. The setting's value is the file the board runs for that name\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>The plugin reads its own settings as Extism config, each as text, and cannot read another plugin's. In the SDK that is \u003ccode>setting(\"limit\")\u003c\/code>.\u003c\/p>\n\u003cp>The board uses three keys itself. A sweep passes \u003ccode>&#x3C;plugin>.org\u003c\/code> and \u003ccode>&#x3C;plugin>.limit\u003c\/code> to the plugin in its request. \u003ccode>&#x3C;plugin>.defaultRepo\u003c\/code> is the repository a bare number typed into the board means.\u003c\/p>\n\u003cp>A setting with \u003ccode>program\u003c\/code> lets the person point the board at another copy of a program. The plugin still asks for the program by its bare name and never sees the path.\u003c\/p>\n\u003ch2 id=\"what-the-board-asks\">What the board asks\u003c\/h2>\n\u003cp>Each request is a call to a function the module exports. The request and the answer are JSON. A plugin with \u003ccode>changes\u003c\/code> or \u003ccode>issues\u003c\/code> must export these two.\u003c\/p>\n\u003ctable style=\"--cols: 3\">\n\u003cthead>\n\u003ctr>\n\u003cth>Function\u003c\/th>\n\u003cth>Request\u003c\/th>\n\u003cth>Answer\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>sweep\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"org\": \"acme\", \"limit\": 100 }\u003c\/code>\u003c\/td>\n\u003ctd>everything of yours that is still open\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>fetch\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"refs\": [\"tracker:TR-7\"] }\u003c\/code>\u003c\/td>\n\u003ctd>those items, whatever state they are in\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>\u003ccode>org\u003c\/code> is left out when the person set none. The board calls \u003ccode>fetch\u003c\/code> for an item a task holds that left the sweep, which is how a task learns that its issue closed.\u003c\/p>\n\u003cp>Both answer with the same shape.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">{\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">  \"items\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: [\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">    {\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">      \"ref\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"tracker:TR-7\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">,\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">      \"kind\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"issue\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">,\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">      \"title\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"Mend the gate\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">,\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">      \"state\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"open\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">,\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">      \"url\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"https:\/\/tracker.example\/issue\/TR-7\"\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">    }\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">  ],\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">  \"edges\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: [[\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"tracker:TR-7\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"github:acme\/shop#12\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">]],\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">  \"texts\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: { \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"tracker:TR-7\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"The gate drags on the path.\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\"> },\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">  \"notes\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: [\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"2 issues could not be read\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">]\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">}\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cul>\n\u003cli>\u003ccode>items\u003c\/code> holds one entry for each issue or change. Its \u003ccode>ref\u003c\/code> is the manifest's \u003ccode>prefix\u003c\/code>, a colon and the id. \u003ccode>kind\u003c\/code> is \u003ccode>issue\u003c\/code> or \u003ccode>pr\u003c\/code>.\u003c\/li>\n\u003cli>\u003ccode>edges\u003c\/code> pairs two refs that belong to one job, and the board puts both on one task. One end of each pair must be the plugin's own.\u003c\/li>\n\u003cli>\u003ccode>texts\u003c\/code> holds an item's description by its ref.\u003c\/li>\n\u003cli>\u003ccode>notes\u003c\/code> holds what the person should know about the answer. The sweep prints each one.\u003c\/li>\n\u003c\/ul>\n\u003cp>The board drops an item whose \u003ccode>ref\u003c\/code> does not start with the plugin's own prefix, so a plugin cannot change what GitHub or Linear said. Two plugins cannot share a prefix, and the second one is left out.\u003c\/p>\n\u003ch3 id=\"optional-functions\">Optional functions\u003c\/h3>\n\u003cp>The board calls each of these only when the module has it.\u003c\/p>\n\u003ctable style=\"--cols: 3\">\n\u003cthead>\n\u003ctr>\n\u003cth>Function\u003c\/th>\n\u003cth>Request\u003c\/th>\n\u003cth>Answer\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>for_task\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"items\": [..] }\u003c\/code>\u003c\/td>\n\u003ctd>everything the plugin holds for one task, given all its items\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>detail\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"items\": [..] }\u003c\/code>\u003c\/td>\n\u003ctd>a list of the same items, with what costs more to read\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>heard\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"items\": [..] }\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"said\", \"texts\", \"notes\" }\u003c\/code>, what other people said on them\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>act\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"do\": \"merge\", \"ref\": \"...\" }\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"refused\", \"set\", \"facts\" }\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>spent\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{}\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"steps\", \"left\" }\u003c\/code>, the cost of its calls since last asked\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>allowance\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{}\u003c\/code>\u003c\/td>\n\u003ctd>the system's own count of what is left, by counter\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>usage\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{}\u003c\/code>\u003c\/td>\n\u003ctd>what is left of the plans the system sells, as a list of plans\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cul>\n\u003cli>\u003ccode>for_task\u003c\/code> is how \u003ccode>skbd scan --task\u003c\/code> finds an item that links to one of the task's, such as a ticket a pull request is attached to. It answers with the same shape as \u003ccode>sweep\u003c\/code>. Without it the board fetches the plugin's own items.\u003c\/li>\n\u003cli>\u003ccode>detail\u003c\/code> gets every item the sweep gathered, and a plugin changes only its own.\u003c\/li>\n\u003cli>\u003ccode>heard\u003c\/code> gets only items that moved since the board last read them.\u003c\/li>\n\u003cli>\u003ccode>act\u003c\/code> needs \u003ccode>issue-actions\u003c\/code> for \u003ccode>close\u003c\/code>, and \u003ccode>change-actions\u003c\/code> for the rest. In the answer, \u003ccode>refused\u003c\/code> says why the action was not taken, and \u003ccode>set\u003c\/code> holds fields of the item to change at once, such as \u003ccode>{ \"state\": \"merged\" }\u003c\/code>.\u003c\/li>\n\u003cli>\u003ccode>spent\u003c\/code> and \u003ccode>allowance\u003c\/code> are for a system that meters its API. \u003ccode>allowance\u003c\/code> answers with \u003ccode>{ \"resources\": { \"graphql\": { \"limit\": 5000, \"remaining\": 4000, \"reset\": 1796239500 } } }\u003c\/code>, and the board keeps the first reading a plugin gives.\u003c\/li>\n\u003c\/ul>\n\u003ch3 id=\"actions\">Actions\u003c\/h3>\n\u003cp>Every action names what it is taken on in \u003ccode>ref\u003c\/code>, apart from \u003ccode>open\u003c\/code>, which names a repository in \u003ccode>in\u003c\/code>.\u003c\/p>\n\u003ctable style=\"--cols: 3\">\n\u003cthead>\n\u003ctr>\n\u003cth>\u003ccode>do\u003c\/code>\u003c\/th>\n\u003cth>Also carries\u003c\/th>\n\u003cth>Facts in the answer\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>merge\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>dry_run\u003c\/code>\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>ready\u003c\/code>\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>approve-ci\u003c\/code>\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>close\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>reason\u003c\/code>, \u003ccode>comment\u003c\/code>\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>discuss\u003c\/code>\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003ctd>\u003ccode>discussion\u003c\/code>, with the change's head, its branch and its threads\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>review\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>commit\u003c\/code>, \u003ccode>event\u003c\/code>, \u003ccode>body\u003c\/code>, \u003ccode>threads\u003c\/code>, \u003ccode>replies\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>url\u003c\/code>, and \u003ccode>threads\u003c\/code> with the ids of the new threads, in their order\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>resolve\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>thread\u003c\/code>\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>open\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>head\u003c\/code>, \u003ccode>base\u003c\/code>, \u003ccode>title\u003c\/code>, \u003ccode>body\u003c\/code>, \u003ccode>draft\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>url\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cul>\n\u003cli>\u003ccode>review\u003c\/code> posts one review with all its comments. Refuse it when the change is no longer at \u003ccode>commit\u003c\/code>, because the line numbers are counted there. \u003ccode>event\u003c\/code> is \u003ccode>approve\u003c\/code>, \u003ccode>request-changes\u003c\/code> or \u003ccode>comment\u003c\/code>.\u003c\/li>\n\u003cli>A thread is \u003ccode>{ \"path\", \"lines\", \"old_side\", \"body\" }\u003c\/code>. \u003ccode>lines\u003c\/code> is the first and the last line, and a thread without it is on the whole file. \u003ccode>old_side\u003c\/code> counts the lines before the change.\u003c\/li>\n\u003cli>A reply is \u003ccode>{ \"thread\", \"body\" }\u003c\/code>.\u003c\/li>\n\u003cli>The branch of an \u003ccode>open\u003c\/code> is pushed before the plugin is asked.\u003c\/li>\n\u003c\/ul>\n\u003ch3 id=\"plan-usage\">Plan usage\u003c\/h3>\n\u003cp>A whole sweep asks each plugin for \u003ccode>usage\u003c\/code>, and the board's footer shows a chip for each plan. A plan is \u003ccode>{ \"id\", \"title\", \"plan\", \"unlimited\", \"limits\", \"at\" }\u003c\/code>, and each limit is \u003ccode>{ \"name\", \"used\", \"resetsAt\", \"resets\", \"remaining\", \"entitlement\" }\u003c\/code>. \u003ccode>used\u003c\/code> is a percentage. \u003ccode>resetsAt\u003c\/code> is a timestamp, and \u003ccode>resets\u003c\/code> is for a system that says when in words. \u003ccode>at\u003c\/code> says when the numbers were true, for a plugin that reads them from a file.\u003c\/p>\n\u003ch2 id=\"links-to-other-providers\">Links to other providers\u003c\/h2>\n\u003cp>A pull request that names \u003ccode>TR-7\u003c\/code> in its description is work on that issue. The board finds that link itself. It reads the description of each change in the sweep for the patterns under \u003ccode>ids.written\u003c\/code>, and it puts the change and the item on one task when the sweep holds both.\u003c\/p>\n\u003cp>Each \u003ccode>written\u003c\/code> entry has a regular expression in \u003ccode>find\u003c\/code>. The id is the whole match unless \u003ccode>id\u003c\/code> builds it from the groups, as \u003ccode>$1\u003c\/code> does in the manifest above. A pattern can match text that is not an id, such as \u003ccode>UTF-8\u003c\/code>. That links nothing, because no item in the sweep has that id.\u003c\/p>\n\u003cp>A pattern for a link also lets \u003ccode>skbd new &#x3C;url>\u003c\/code>, \u003ccode>skbd attach &#x3C;id> &#x3C;url>\u003c\/code> and the board's \u003ca href=\"\/skeinboard\/docs\/board\">command palette\u003c\/a> take that link. Put \u003ccode>\"kind\": \"pr\"\u003c\/code> on the entry when the link is to a change.\u003c\/p>\n\u003cp>\u003ccode>skbd split\u003c\/code> separates two refs the board linked, and the next sweep leaves them apart.\u003c\/p>\n\u003ch3 id=\"filter-sections\">Filter sections\u003c\/h3>\n\u003cp>A plugin adds sections to the board's filter menu with \u003ccode>facets\u003c\/code> under \u003ccode>ids\u003c\/code>. Each facet reads one value out of an item's id.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"facets\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: [\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">  { \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"key\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"group\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"title\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"GitLab\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"find\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"^([\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\\\\\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">w.-]+)\/\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\"> },\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">  { \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"key\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"project\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"title\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"Project\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"find\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"^([\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\\\\\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">w.-]+\/[\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\\\\\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">w.-]+)[#!]\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"under\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"group\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\"> }\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">]\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>\u003ccode>find\u003c\/code> is a regular expression over the id without its prefix, and the value is \u003ccode>$1\u003c\/code> unless \u003ccode>value\u003c\/code> builds it another way. An id the pattern does not match has no value in that facet. \u003ccode>title\u003c\/code> heads the section. A facet with \u003ccode>under\u003c\/code> has no section of its own, and its values are listed under the values of the facet it names. \u003ccode>key\u003c\/code> is the name the person's choices are saved under, and two plugins that use one key share a section.\u003c\/p>\n\u003ch2 id=\"report-a-failure\">Report a failure\u003c\/h2>\n\u003cp>An error from a function costs the plugin's own items, and the sweep prints its first line as a note.\u003c\/p>\n\u003cp>A plugin can stop the sweep instead, when going on would hide a broken setup. It raises an error whose text is \u003ccode>skbd-failure:\u003c\/code> followed by \u003ccode>{ \"step\": \"..\", \"message\": \"..\", \"detail\": [\"..\"] }\u003c\/code>. The scan exits with the message and prints each \u003ccode>detail\u003c\/code> line under it. In Rust, \u003ccode>skbd_plugin_sdk::api::raised\u003c\/code> builds that text from a \u003ccode>Failure\u003c\/code>.\u003c\/p>\n\u003ch2 id=\"an-agent-plugin\">An agent plugin\u003c\/h2>\n\u003cp>A plugin with the \u003ccode>agent\u003c\/code> capability answers for one coding agent. The board starts the agent's program itself, in a terminal, with the arguments the plugin gives. The plugin reads the agent's saved sessions, so its manifest lists the directory they are kept in under \u003ccode>read\u003c\/code>.\u003c\/p>\n\u003cp>In Rust, implement \u003ccode>skbd_plugin_sdk::api::agent::Adapter\u003c\/code> and export it with \u003ccode>skbd_plugin_sdk::export_agent!(MyAgent::new(skbd_plugin_sdk::Board));\u003c\/code>. The helpers in \u003ccode>api::sessions\u003c\/code> read the start, the end or every line of a session.\u003c\/p>\n\u003ctable style=\"--cols: 3\">\n\u003cthead>\n\u003ctr>\n\u003cth>Function\u003c\/th>\n\u003cth>Request\u003c\/th>\n\u003cth>Answer\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>about\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{}\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"title\", \"bin\", \"takesSettings\" }\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>prompt_args\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"first\": prompt, \"settings\" }\u003c\/code>\u003c\/td>\n\u003ctd>the arguments that start the agent on a prompt\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>resume_args\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"first\": id, \"settings\", \"prompt\" }\u003c\/code>\u003c\/td>\n\u003ctd>the arguments that pick a session back up\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>transcripts\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{}\u003c\/code>\u003c\/td>\n\u003ctd>every saved session as \u003ccode>{ \"id\", \"file\", \"born\" }\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>opening\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"file\" }\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"prompts\", \"cwd\" }\u003c\/code>, as the session began\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>session_here\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{}\u003c\/code>\u003c\/td>\n\u003ctd>the session this process runs inside, or \u003ccode>null\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>said\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"file\" }\u003c\/code>\u003c\/td>\n\u003ctd>what the person typed and what ended each turn\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>activity\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"file\" }\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>\"thinking\"\u003c\/code>, \u003ccode>\"typing\"\u003c\/code>, \u003ccode>\"idle\"\u003c\/code>, \u003ccode>{ \"running\": tool }\u003c\/code>, \u003ccode>{ \"waiting\": \"a command\" }\u003c\/code> or \u003ccode>null\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>session_name\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"file\" }\u003c\/code>\u003c\/td>\n\u003ctd>the name the person gave the session, or \u003ccode>null\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>state\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"file\" }\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>working\u003c\/code>, \u003ccode>blocked\u003c\/code>, \u003ccode>idle\u003c\/code> or \u003ccode>null\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>hosted_args\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{}\u003c\/code>\u003c\/td>\n\u003ctd>arguments for an agent the daemon's terminal hosts\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>usage\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{}\u003c\/code>\u003c\/td>\n\u003ctd>what is left of the plan the agent runs on, as a list of plans\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>settings\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"command\" }\u003c\/code>\u003c\/td>\n\u003ctd>the settings that have the agent run that command on each hook event, for an agent that takes its hooks as it starts\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>hook_state\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"event\" }\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>working\u003c\/code>, \u003ccode>blocked\u003c\/code>, \u003ccode>idle\u003c\/code>, or \u003ccode>gone\u003c\/code> when the session ended\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>asking\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"event\" }\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"tool\", \"questions\" }\u003c\/code> when the event says the agent is about to ask with its own question tool\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>turn_away\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"reason\" }\u003c\/code>\u003c\/td>\n\u003ctd>what the hook prints to refuse that tool with that reason\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>set_hooks\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"command\" }\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"file\", \"changed\", \"problem\", \"notes\" }\u003c\/code>, after the board's hook went in or came out\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>The board refuses an agent plugin with no \u003ccode>about\u003c\/code>, or one whose \u003ccode>about\u003c\/code> names no \u003ccode>bin\u003c\/code>. It takes any other missing function to have nothing to say, but an agent needs \u003ccode>prompt_args\u003c\/code> to start on a job, and \u003ccode>resume_args\u003c\/code>, \u003ccode>transcripts\u003c\/code> and \u003ccode>opening\u003c\/code> to be resumed.\u003c\/p>\n\u003cul>\n\u003cli>\u003ccode>bin\u003c\/code> is the program's bare name. \u003ccode>takesSettings\u003c\/code> says the program takes hooks as \u003ccode>--settings\u003c\/code>, the way Claude Code does.\u003c\/li>\n\u003cli>\u003ccode>opening\u003c\/code> must give the prompts as they were typed, because the board finds an agent's session by the task id its first prompt names.\u003c\/li>\n\u003cli>\u003ccode>activity\u003c\/code> is asked every few seconds for each agent on screen, so read only the end of the file for it.\u003c\/li>\n\u003cli>\u003ccode>usage\u003c\/code> is the list described in \u003ca href=\"#plan-usage\">Plan usage\u003c\/a>. A plugin that has to run its agent's program to learn the plan passes \u003ccode>\"within\"\u003c\/code> to \u003ccode>skbd_exec\u003c\/code>, so the program cannot hold the sweep up.\u003c\/li>\n\u003c\/ul>\n\u003ch3 id=\"an-agent-with-a-hooks-file\">An agent with a hooks file\u003c\/h3>\n\u003cp>An agent that reports its state through a hooks file of its own declares \u003ccode>hooks\u003c\/code> beside \u003ccode>agent\u003c\/code> and lists that file under \u003ccode>write\u003c\/code>. \u003ccode>skbd hooks &#x3C;agent>\u003c\/code> calls \u003ccode>set_hooks\u003c\/code> with the command the agent should run, which ends in \u003ccode>hook &#x3C;agent>-state\u003c\/code>. With \u003ccode>--remove\u003c\/code> it passes no command. The agent then runs that command on each event, and the board passes the event to \u003ccode>hook_state\u003c\/code>.\u003c\/p>\n\u003ch2 id=\"a-hook-plugin\">A hook plugin\u003c\/h2>\n\u003cp>A plugin with the \u003ccode>hooks\u003c\/code> capability and no \u003ccode>agent\u003c\/code> keeps a hook of the board's in another program. \u003ccode>skbd hooks &#x3C;name>\u003c\/code> asks it to put its hook in. The built-in \u003ccode>git\u003c\/code> plugin is one. It names a \u003ccode>pre-push\u003c\/code> hook in git's global config, so the board reads a task again as soon as its branch is pushed.\u003c\/p>\n\u003ctable style=\"--cols: 3\">\n\u003cthead>\n\u003ctr>\n\u003cth>Function\u003c\/th>\n\u003cth>Request\u003c\/th>\n\u003cth>Answer\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>set_hooks\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"command\" }\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"file\", \"changed\", \"problem\", \"notes\" }\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>hook_event\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>{ \"args\", \"input\" }\u003c\/code>\u003c\/td>\n\u003ctd>what the run means to the board, or \u003ccode>null\u003c\/code> when it means nothing\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>\u003ccode>set_hooks\u003c\/code> gets the command the program should run, which is \u003ccode>\"&#x3C;skbd>\" hook &#x3C;name>\u003c\/code>. The plugin adds whatever its program needs around it. \u003ccode>skbd hooks &#x3C;name> --remove\u003c\/code> passes no command.\u003c\/p>\n\u003cul>\n\u003cli>\u003ccode>file\u003c\/code> says where the hook is kept, in words a person can read.\u003c\/li>\n\u003cli>\u003ccode>changed\u003c\/code> says whether anything was written.\u003c\/li>\n\u003cli>\u003ccode>problem\u003c\/code> says why the hook was left as it was, and \u003ccode>skbd hooks\u003c\/code> fails with it.\u003c\/li>\n\u003cli>\u003ccode>notes\u003c\/code> holds lines for \u003ccode>skbd hooks\u003c\/code> to print.\u003c\/li>\n\u003c\/ul>\n\u003cp>When the program runs the command, the board calls \u003ccode>hook_event\u003c\/code> with the arguments and the input the program gave it. The one answer the board acts on is a push.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">{ \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"pushed\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: { \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"url\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"git@github.com:owner\/repo.git\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">, \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"branches\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: [\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"fix-it\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">], \u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\">\"after\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"git\"\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\"> } }\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>The board reads again every task the push concerns. \u003ccode>after\u003c\/code> names the program above the hook that is still sending. The board waits for that program to end first, because a hook that runs before a push would otherwise read the task too early.\u003c\/p>","headings":[{"id":"write-a-plugin-in-rust","text":"Write a plugin in Rust","level":2},{"id":"use-the-sdk","text":"Use the SDK","level":3},{"id":"use-another-language","text":"Use another language","level":3},{"id":"the-manifest","text":"The manifest","level":2},{"id":"capabilities","text":"Capabilities","level":3},{"id":"permissions","text":"Permissions","level":3},{"id":"settings","text":"Settings","level":3},{"id":"what-the-board-asks","text":"What the board asks","level":2},{"id":"optional-functions","text":"Optional functions","level":3},{"id":"actions","text":"Actions","level":3},{"id":"plan-usage","text":"Plan usage","level":3},{"id":"links-to-other-providers","text":"Links to other providers","level":2},{"id":"filter-sections","text":"Filter sections","level":3},{"id":"report-a-failure","text":"Report a failure","level":2},{"id":"an-agent-plugin","text":"An agent plugin","level":2},{"id":"an-agent-with-a-hooks-file","text":"An agent with a hooks file","level":3},{"id":"a-hook-plugin","text":"A hook plugin","level":2}]},"previous":{"slug":"plugins","label":"Plugins"},"next":{"slug":"cli-reference","label":"Commands"}}}</script>
+        <script id="vike_globalContext" type="application/json">{"navigation":[{"title":"Start here","children":[{"title":"Install","path":"\/docs\/install"},{"title":"Getting started","path":"\/docs\/getting-started"},{"title":"How it works","path":"\/docs\/overview"}]},{"title":"The board","children":[{"title":"The board","path":"\/docs\/board"},{"title":"The inbox","path":"\/docs\/inbox"},{"title":"Tasks","path":"\/docs\/tasks"},{"title":"Sweeps","path":"\/docs\/scan"}]},{"title":"Agents","children":[{"title":"Agents","path":"\/docs\/agents"},{"title":"Reviews","path":"\/docs\/reviews"},{"title":"The review pane","path":"\/docs\/review-pane"},{"title":"Worktrees","path":"\/docs\/worktrees"},{"title":"Prompts","path":"\/docs\/prompts"},{"title":"Terminals","path":"\/docs\/terminals"}]},{"title":"Make it yours","children":[{"title":"Linear","path":"\/docs\/linear"},{"title":"Themes","path":"\/docs\/themes"},{"title":"Plugins","path":"\/docs\/plugins"},{"title":"Write a plugin","path":"\/docs\/writing-plugins"}]},{"title":"Reference","children":[{"title":"Commands","path":"\/docs\/cli-reference"},{"title":"Settings","path":"\/docs\/settings"},{"title":"Troubleshooting","path":"\/docs\/troubleshooting"}]}]}</script>
+        <script src="/skeinboard/assets/entries/entry-client-routing.Buwa61tL.js" type="module" async></script>
+        <link rel="modulepreload" href="/skeinboard/assets/entries/pages_docs_-slug.Crptlq7C.js" as="script" type="text/javascript">
+        <link rel="modulepreload" href="/skeinboard/assets/chunks/chunk-0rLrTpcM.js" as="script" type="text/javascript">
+        <link rel="modulepreload" href="/skeinboard/assets/chunks/chunk-CI-SPh0v.js" as="script" type="text/javascript">
+        <link rel="modulepreload" href="/skeinboard/assets/chunks/chunk-C7ofrBFY.js" as="script" type="text/javascript">
+      </body>
+    </html>

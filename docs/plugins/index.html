@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <link rel="stylesheet" type="text/css" href="/skeinboard/assets/static/pages_tailwind-65fb2459.CGgYYD4V.css">
+        <meta charset="UTF-8" />
+        
+        
+    <title>Plugins | Skeinboard</title><meta property="og:title" content="Plugins | Skeinboard" />
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <link rel="icon" type="image/svg+xml" href="/skeinboard/favicon.svg"/><meta property="og:type" content="website"/><meta property="og:site_name" content="Skeinboard"/><meta property="og:image" content="https://agentender.github.io/skeinboard/pictures/board.jpg"/><meta property="og:image:alt" content="The board, with sample tasks in six columns"/><meta name="twitter:card" content="summary_large_image"/><meta name="color-scheme" content="dark light"/><link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/><link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/><script>
+(function () {
+  var root = document.documentElement;
+  try {
+    var stored = localStorage.getItem('sk-theme');
+    root.dataset.theme = stored || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  } catch (e) {
+    root.dataset.theme = 'dark';
+  }
+})();
+</script>
+    
+    <meta name="description" content="What is built in, and how to add another." /><meta property="og:description" content="What is built in, and how to add another." />
+    
+  
+        
+      </head>
+      <body>
+        
+        <div id="root"><div class="shell min-h-screen text-text-2 relative"><header class="shell-header" data-pagefind-ignore="true"><div class="flex items-center h-full gap-2 px-4 sm:px-6"><a href="/skeinboard/" class="brand"><svg class="brand-mark" viewBox="0 0 44 44" aria-hidden="true"><g class="brand-lane" fill="none" stroke-width="2.5" stroke-linecap="round"><path d="M8 4v36M22 4v36M36 4v36"></path></g><rect class="brand-card" data-n="1" x="2" y="8" width="12" height="9" rx="2.5" fill="var(--sk-todo)"></rect><rect class="brand-card" data-n="2" x="16" y="19" width="12" height="9" rx="2.5" fill="var(--sk-mine)"></rect><rect class="brand-card" data-n="3" x="30" y="28" width="12" height="9" rx="2.5" fill="var(--sk-review)"></rect></svg>Skeinboard</a><nav class="hidden md:flex items-stretch h-full ml-6"><a href="/skeinboard/docs" class="nav-link no-underline" data-active="true">Docs</a><a href="/skeinboard/docs/cli-reference" class="nav-link no-underline" data-active="false">Commands</a><a href="/skeinboard/docs/settings" class="nav-link no-underline" data-active="false">Settings</a></nav><div class="ml-auto flex items-center gap-1.5"><div class="hidden sm:block w-44 lg:w-56"><div class="relative"><div class="relative"><svg class="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none w-3.5 h-3.5 text-text-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg><input type="search" placeholder="Search" aria-label="Search the docs" class="search-input" value=""/><kbd class="key absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none hidden lg:block">⌘K</kbd></div></div></div><a href="https://github.com/AgentEnder/skeinboard" target="_blank" rel="noopener noreferrer" class="icon-btn" aria-label="Skeinboard on GitHub"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.5 15.6c.4.07.55-.17.55-.38v-1.35C3.84 14.3 3.4 13 3.4 13c-.36-.9-.87-1.15-.87-1.15-.71-.48.05-.47.05-.47.79.05 1.2.81 1.2.81.7 1.2 1.83.85 2.28.65.07-.5.27-.85.5-1.05-1.74-.2-3.56-.87-3.56-3.87 0-.85.3-1.55.8-2.1-.08-.2-.35-1 .08-2.07 0 0 .65-.21 2.14.8a7.4 7.4 0 0 1 3.9 0c1.49-1.01 2.14-.8 2.14-.8.43 1.07.16 1.87.08 2.07.5.55.8 1.25.8 2.1 0 3.01-1.83 3.67-3.57 3.86.28.24.53.72.53 1.45v2.15c0 .21.14.46.55.38A8 8 0 0 0 8 0z"></path></svg></a><span class="w-8 h-8 shrink-0" aria-hidden="true"></span><button type="button" class="icon-btn md:hidden" aria-expanded="false" aria-label="Open the menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></button></div></div></header><div class="doc-layout"><div class="rail-wrap hidden md:block border-r border-hairline overflow-y-auto" data-pagefind-ignore="true"><nav class="rail"><div class="rail-group"><span class="rail-group-label">Start here</span><a href="/skeinboard/docs/install" class="rail-link no-underline" data-active="false">Install</a><a href="/skeinboard/docs/getting-started" class="rail-link no-underline" data-active="false">Getting started</a><a href="/skeinboard/docs/overview" class="rail-link no-underline" data-active="false">How it works</a></div><div class="rail-group"><span class="rail-group-label">The board</span><a href="/skeinboard/docs/board" class="rail-link no-underline" data-active="false">The board</a><a href="/skeinboard/docs/inbox" class="rail-link no-underline" data-active="false">The inbox</a><a href="/skeinboard/docs/tasks" class="rail-link no-underline" data-active="false">Tasks</a><a href="/skeinboard/docs/scan" class="rail-link no-underline" data-active="false">Sweeps</a></div><div class="rail-group"><span class="rail-group-label">Agents</span><a href="/skeinboard/docs/agents" class="rail-link no-underline" data-active="false">Agents</a><a href="/skeinboard/docs/reviews" class="rail-link no-underline" data-active="false">Reviews</a><a href="/skeinboard/docs/review-pane" class="rail-link no-underline" data-active="false">The review pane</a><a href="/skeinboard/docs/worktrees" class="rail-link no-underline" data-active="false">Worktrees</a><a href="/skeinboard/docs/prompts" class="rail-link no-underline" data-active="false">Prompts</a><a href="/skeinboard/docs/terminals" class="rail-link no-underline" data-active="false">Terminals</a></div><div class="rail-group"><span class="rail-group-label">Make it yours</span><a href="/skeinboard/docs/linear" class="rail-link no-underline" data-active="false">Linear</a><a href="/skeinboard/docs/themes" class="rail-link no-underline" data-active="false">Themes</a><a href="/skeinboard/docs/plugins" class="rail-link no-underline" data-active="true">Plugins</a><a href="/skeinboard/docs/writing-plugins" class="rail-link no-underline" data-active="false">Write a plugin</a></div><div class="rail-group"><span class="rail-group-label">Reference</span><a href="/skeinboard/docs/cli-reference" class="rail-link no-underline" data-active="false">Commands</a><a href="/skeinboard/docs/settings" class="rail-link no-underline" data-active="false">Settings</a><a href="/skeinboard/docs/troubleshooting" class="rail-link no-underline" data-active="false">Troubleshooting</a></div></nav></div><main class="min-w-0 px-5 py-9 md:px-10 md:py-12"><div class="flex gap-12"><article class="flex-1 min-w-0 max-w-[54rem]" style="view-transition-name:doc-article"><nav aria-label="Breadcrumb" class="crumbs mb-4" data-pagefind-ignore="true"><ol><li><a href="/skeinboard/docs">Docs</a></li><li><span class="crumb-sep" aria-hidden="true">/</span><a href="/skeinboard/docs#make-it-yours">Make it yours</a></li><li><span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page">Plugins</span></li></ol></nav><h1 class="t-title mb-7">Plugins</h1><details class="toc-fold xl:hidden" data-pagefind-ignore="true"><summary>On this page</summary><nav><a href="#built-in-plugins" class="toc-link" data-level="2" data-active="false">Built-in plugins</a><a href="#install-a-plugin" class="toc-link" data-level="2" data-active="false">Install a plugin</a><a href="#in-the-board" class="toc-link" data-level="3" data-active="false">In the board</a><a href="#from-a-terminal" class="toc-link" data-level="3" data-active="false">From a terminal</a><a href="#what-a-plugin-may-reach" class="toc-link" data-level="2" data-active="false">What a plugin may reach</a><a href="#turn-a-plugin-off" class="toc-link" data-level="2" data-active="false">Turn a plugin off</a><a href="#remove-a-plugin" class="toc-link" data-level="2" data-active="false">Remove a plugin</a><a href="#change-a-plugins-settings" class="toc-link" data-level="2" data-active="false">Change a plugin&#x27;s settings</a><a href="#when-a-plugin-fails" class="toc-link" data-level="2" data-active="false">When a plugin fails</a></nav></details><div class="prose-content" data-pagefind-body="true"><p>A plugin connects Skeinboard to a program or a service. One reads your pull requests from GitHub, another starts Claude Code, and you can install more, such as one for an issue tracker the board does not know. To write one yourself, see <a href="/skeinboard/docs/writing-plugins">Write a plugin</a>.</p>
+<h2 id="built-in-plugins">Built-in plugins</h2>
+<p>Five plugins come with Skeinboard. They need no install, and all of them are on to begin with.</p>
+<table style="--cols: 3">
+<thead>
+<tr>
+<th>Plugin</th>
+<th>What it does</th>
+<th>What it needs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>github</code></td>
+<td>reads your issues and pull requests, and merges, marks ready, approves CI and closes for you</td>
+<td>the <code>gh</code> program, signed in</td>
+</tr>
+<tr>
+<td><code>linear</code></td>
+<td>reads the Linear tickets assigned to you</td>
+<td>a token in <code>LINEAR_TOKEN</code></td>
+</tr>
+<tr>
+<td><code>git</code></td>
+<td>has the board read a task again when you push its branch</td>
+<td><code>skbd hooks git</code>, run once. See <a href="/skeinboard/docs/scan#refetch-on-a-push">Refetch on a push</a></td>
+</tr>
+<tr>
+<td><code>claude</code></td>
+<td>starts, resumes and reads Claude Code agents</td>
+<td>the <code>claude</code> program</td>
+</tr>
+<tr>
+<td><code>codex</code></td>
+<td>starts, resumes and reads Codex agents</td>
+<td>the <code>codex</code> program. See <a href="/skeinboard/docs/agents#agent-states">Agent states</a> for its hook</td>
+</tr>
+</tbody>
+</table>
+<p>Linear is optional. The <code>linear</code> plugin reads nothing until it has a token, and <a href="/skeinboard/docs/linear">Linear</a> covers how to give it one. Without a token, each sweep notes that <code>LINEAR_TOKEN</code> is not set. If you do not use Linear, turn the plugin off and the note goes away.</p>
+<h2 id="install-a-plugin">Install a plugin</h2>
+<p>A plugin is a folder that holds <code>plugin.json</code>, which says what the plugin does and what it may reach, and <code>plugin.wasm</code>, which is the plugin itself. You can install from a folder on your machine or from a git repository.</p>
+<h3 id="in-the-board">In the board</h3>
+<p>Open the settings window with <code>cmd-,</code> and pick <strong>Plugins</strong>.</p>
+<ol>
+<li>Press <strong>install…</strong> and type a folder or the address of a git repository, or press <strong>install from folder…</strong> and choose one.</li>
+<li>Read what the board found. It lists each plugin with what that plugin may reach, and nothing is installed yet.</li>
+<li>Press <strong>install</strong>.</li>
+</ol>
+<p>The button reads <strong>build and install</strong> when a plugin has to be compiled first. Installing a plugin you already have replaces it.</p>
+<p>The section also lists every plugin you have. Press one to see what it may reach, where it came from and its settings.</p>
+<h3 id="from-a-terminal">From a terminal</h3>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>To</th>
+<th>Run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>install every plugin in a folder</td>
+<td><code>skbd plugin add &#x3C;dir></code></td>
+</tr>
+<tr>
+<td>install every plugin in a repository</td>
+<td><code>skbd plugin add https://host/owner/repo</code></td>
+</tr>
+<tr>
+<td>install one plugin of several</td>
+<td><code>skbd plugin add &#x3C;from> --only &#x3C;name></code></td>
+</tr>
+<tr>
+<td>compile a plugin that is only source</td>
+<td><code>skbd plugin add &#x3C;from> --build</code></td>
+</tr>
+<tr>
+<td>replace one that is installed</td>
+<td><code>skbd plugin add &#x3C;from> --force</code></td>
+</tr>
+<tr>
+<td>list every plugin and what each needs</td>
+<td><code>skbd plugins</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>skbd plugin add</code> looks in the folder you name and up to four folders below it. A git address starts with <code>https://</code>, <code>ssh://</code>, <code>file://</code> or <code>git@</code>, and the board takes the newest commit.</p>
+<p>A plugin the board cannot take, such as one with a broken <code>plugin.json</code>, is left out and named. The command installs nothing when a plugin needs <code>--build</code> or <code>--force</code> and you did not pass it. Once a plugin is in, the command prints what it may reach. Installed plugins are kept in <code>~/.skeinboard/plugins</code>.</p>
+<h2 id="what-a-plugin-may-reach">What a plugin may reach</h2>
+<p>A plugin cannot open a file, start a program or use the network by itself. It asks the board, and the board allows only what the plugin's <code>plugin.json</code> lists. You see that list before you install in the settings window, and in <code>skbd plugins</code> afterwards.</p>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>Line</th>
+<th>The plugin may</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>runs</code></td>
+<td>run these programs</td>
+</tr>
+<tr>
+<td><code>reads</code></td>
+<td>read files under these directories</td>
+</tr>
+<tr>
+<td><code>writes</code></td>
+<td>write these files, and read them back</td>
+</tr>
+<tr>
+<td><code>network</code></td>
+<td>make HTTP requests to these hosts</td>
+</tr>
+<tr>
+<td><code>environment</code></td>
+<td>read these environment variables</td>
+</tr>
+</tbody>
+</table>
+<p>Look hardest at <code>runs</code>. The limits hold for the plugin and not for a program it starts, so a plugin that runs <code>gh</code> can do anything <code>gh</code> can do with your account. Install a plugin only when you trust its author with what it asks for.</p>
+<p>Compiling a plugin has no such limits either. Its build scripts run on your machine as any program does, so build only source you have read or trust.</p>
+<h2 id="turn-a-plugin-off">Turn a plugin off</h2>
+<p>Turn off the switch beside the plugin in the settings window, or use the command line.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> plugin</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> off</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> linear</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> plugin</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> on</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> linear</span></span></code></pre>
+<p>The plugin stays installed and the board stops loading it. A sweep skips it, its agent is not offered, and its sections leave the filter menu. This works for the built-in plugins too. The names are kept in the <code>plugins.off</code> setting.</p>
+<p>To leave a plugin out of one sweep only, run <code>skbd scan --no-&#x3C;name></code>, as in <code>skbd scan --no-linear</code>.</p>
+<h2 id="remove-a-plugin">Remove a plugin</h2>
+<p>Press <strong>remove</strong> beside the plugin and then <strong>confirm remove</strong>, or run <code>skbd plugin remove &#x3C;name></code>. Its settings stay in <code>config.json</code>. A built-in plugin can be turned off and not removed.</p>
+<h2 id="change-a-plugins-settings">Change a plugin's settings</h2>
+<p>Press the plugin in the <strong>Plugins</strong> section, and its settings show under it. The <code>github</code> plugin has one for the org a sweep covers, for example. From a terminal, a plugin's setting is named <code>&#x3C;plugin>.&#x3C;key></code>.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> config</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> set</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> github.org</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> my-org</span></span></code></pre>
+<p><a href="/skeinboard/docs/settings">Settings</a> lists the settings of the built-in plugins.</p>
+<h2 id="when-a-plugin-fails">When a plugin fails</h2>
+<p>A plugin that fails during a sweep costs its own items and nothing else. The sweep prints a note that names the plugin and the first line of the error, and the other plugins' items still arrive.</p>
+<p>Some failures stop the whole sweep, because going on would hide a broken setup. GitHub stops it when <code>gh</code> fails. Linear stops it when <code>LINEAR_TOKEN</code> holds a <code>secret://</code> reference that nothing resolved. <a href="/skeinboard/docs/troubleshooting">Troubleshooting</a> covers the messages.</p>
+<p>Every sweep names a plugin that does not load until you fix it, turn it off or remove it. When the fault is in its <code>plugin.json</code>, <code>skbd plugins</code> lists it as <code>BROKEN</code> with the reason, and the <strong>Plugins</strong> section shows the reason too.</p></div><footer data-pagefind-ignore="true"><nav class="pager" aria-label="More guides"><a href="/skeinboard/docs/themes" rel="prev"><span>Previous</span><strong>Themes</strong></a><a href="/skeinboard/docs/writing-plugins" rel="next"><span>Next</span><strong>Write a plugin</strong></a></nav><a href="https://github.com/AgentEnder/skeinboard/edit/main/docs/plugins.md" target="_blank" rel="noopener noreferrer" class="mt-8 inline-block text-sm text-text-3 no-underline hover:text-text">Edit this page on GitHub</a></footer></article><aside data-pagefind-ignore="true" class="hidden xl:block w-56 shrink-0"><div class="toc-column"><p class="t-label mb-2">On this page</p><nav><a href="#built-in-plugins" class="toc-link" data-level="2" data-active="false">Built-in plugins</a><a href="#install-a-plugin" class="toc-link" data-level="2" data-active="false">Install a plugin</a><a href="#in-the-board" class="toc-link" data-level="3" data-active="false">In the board</a><a href="#from-a-terminal" class="toc-link" data-level="3" data-active="false">From a terminal</a><a href="#what-a-plugin-may-reach" class="toc-link" data-level="2" data-active="false">What a plugin may reach</a><a href="#turn-a-plugin-off" class="toc-link" data-level="2" data-active="false">Turn a plugin off</a><a href="#remove-a-plugin" class="toc-link" data-level="2" data-active="false">Remove a plugin</a><a href="#change-a-plugins-settings" class="toc-link" data-level="2" data-active="false">Change a plugin&#x27;s settings</a><a href="#when-a-plugin-fails" class="toc-link" data-level="2" data-active="false">When a plugin fails</a></nav></div></aside></div></main></div></div></div>
+        
+        <script id="vike_pageContext" type="application/json">{"pageId":"\/pages\/docs\/@slug","routeParams":{"slug":"plugins"},"data":{"doc":{"slug":"plugins","title":"Plugins","label":"Plugins","section":"Make it yours","order":15,"renderedHtml":"\u003cp>A plugin connects Skeinboard to a program or a service. One reads your pull requests from GitHub, another starts Claude Code, and you can install more, such as one for an issue tracker the board does not know. To write one yourself, see \u003ca href=\"\/skeinboard\/docs\/writing-plugins\">Write a plugin\u003c\/a>.\u003c\/p>\n\u003ch2 id=\"built-in-plugins\">Built-in plugins\u003c\/h2>\n\u003cp>Five plugins come with Skeinboard. They need no install, and all of them are on to begin with.\u003c\/p>\n\u003ctable style=\"--cols: 3\">\n\u003cthead>\n\u003ctr>\n\u003cth>Plugin\u003c\/th>\n\u003cth>What it does\u003c\/th>\n\u003cth>What it needs\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>github\u003c\/code>\u003c\/td>\n\u003ctd>reads your issues and pull requests, and merges, marks ready, approves CI and closes for you\u003c\/td>\n\u003ctd>the \u003ccode>gh\u003c\/code> program, signed in\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>linear\u003c\/code>\u003c\/td>\n\u003ctd>reads the Linear tickets assigned to you\u003c\/td>\n\u003ctd>a token in \u003ccode>LINEAR_TOKEN\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>git\u003c\/code>\u003c\/td>\n\u003ctd>has the board read a task again when you push its branch\u003c\/td>\n\u003ctd>\u003ccode>skbd hooks git\u003c\/code>, run once. See \u003ca href=\"\/skeinboard\/docs\/scan#refetch-on-a-push\">Refetch on a push\u003c\/a>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>claude\u003c\/code>\u003c\/td>\n\u003ctd>starts, resumes and reads Claude Code agents\u003c\/td>\n\u003ctd>the \u003ccode>claude\u003c\/code> program\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>codex\u003c\/code>\u003c\/td>\n\u003ctd>starts, resumes and reads Codex agents\u003c\/td>\n\u003ctd>the \u003ccode>codex\u003c\/code> program. See \u003ca href=\"\/skeinboard\/docs\/agents#agent-states\">Agent states\u003c\/a> for its hook\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>Linear is optional. The \u003ccode>linear\u003c\/code> plugin reads nothing until it has a token, and \u003ca href=\"\/skeinboard\/docs\/linear\">Linear\u003c\/a> covers how to give it one. Without a token, each sweep notes that \u003ccode>LINEAR_TOKEN\u003c\/code> is not set. If you do not use Linear, turn the plugin off and the note goes away.\u003c\/p>\n\u003ch2 id=\"install-a-plugin\">Install a plugin\u003c\/h2>\n\u003cp>A plugin is a folder that holds \u003ccode>plugin.json\u003c\/code>, which says what the plugin does and what it may reach, and \u003ccode>plugin.wasm\u003c\/code>, which is the plugin itself. You can install from a folder on your machine or from a git repository.\u003c\/p>\n\u003ch3 id=\"in-the-board\">In the board\u003c\/h3>\n\u003cp>Open the settings window with \u003ccode>cmd-,\u003c\/code> and pick \u003cstrong>Plugins\u003c\/strong>.\u003c\/p>\n\u003col>\n\u003cli>Press \u003cstrong>install…\u003c\/strong> and type a folder or the address of a git repository, or press \u003cstrong>install from folder…\u003c\/strong> and choose one.\u003c\/li>\n\u003cli>Read what the board found. It lists each plugin with what that plugin may reach, and nothing is installed yet.\u003c\/li>\n\u003cli>Press \u003cstrong>install\u003c\/strong>.\u003c\/li>\n\u003c\/ol>\n\u003cp>The button reads \u003cstrong>build and install\u003c\/strong> when a plugin has to be compiled first. Installing a plugin you already have replaces it.\u003c\/p>\n\u003cp>The section also lists every plugin you have. Press one to see what it may reach, where it came from and its settings.\u003c\/p>\n\u003ch3 id=\"from-a-terminal\">From a terminal\u003c\/h3>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>To\u003c\/th>\n\u003cth>Run\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>install every plugin in a folder\u003c\/td>\n\u003ctd>\u003ccode>skbd plugin add &#x3C;dir>\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>install every plugin in a repository\u003c\/td>\n\u003ctd>\u003ccode>skbd plugin add https:\/\/host\/owner\/repo\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>install one plugin of several\u003c\/td>\n\u003ctd>\u003ccode>skbd plugin add &#x3C;from> --only &#x3C;name>\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>compile a plugin that is only source\u003c\/td>\n\u003ctd>\u003ccode>skbd plugin add &#x3C;from> --build\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>replace one that is installed\u003c\/td>\n\u003ctd>\u003ccode>skbd plugin add &#x3C;from> --force\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>list every plugin and what each needs\u003c\/td>\n\u003ctd>\u003ccode>skbd plugins\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>\u003ccode>skbd plugin add\u003c\/code> looks in the folder you name and up to four folders below it. A git address starts with \u003ccode>https:\/\/\u003c\/code>, \u003ccode>ssh:\/\/\u003c\/code>, \u003ccode>file:\/\/\u003c\/code> or \u003ccode>git@\u003c\/code>, and the board takes the newest commit.\u003c\/p>\n\u003cp>A plugin the board cannot take, such as one with a broken \u003ccode>plugin.json\u003c\/code>, is left out and named. The command installs nothing when a plugin needs \u003ccode>--build\u003c\/code> or \u003ccode>--force\u003c\/code> and you did not pass it. Once a plugin is in, the command prints what it may reach. Installed plugins are kept in \u003ccode>~\/.skeinboard\/plugins\u003c\/code>.\u003c\/p>\n\u003ch2 id=\"what-a-plugin-may-reach\">What a plugin may reach\u003c\/h2>\n\u003cp>A plugin cannot open a file, start a program or use the network by itself. It asks the board, and the board allows only what the plugin's \u003ccode>plugin.json\u003c\/code> lists. You see that list before you install in the settings window, and in \u003ccode>skbd plugins\u003c\/code> afterwards.\u003c\/p>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>Line\u003c\/th>\n\u003cth>The plugin may\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>runs\u003c\/code>\u003c\/td>\n\u003ctd>run these programs\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>reads\u003c\/code>\u003c\/td>\n\u003ctd>read files under these directories\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>writes\u003c\/code>\u003c\/td>\n\u003ctd>write these files, and read them back\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>network\u003c\/code>\u003c\/td>\n\u003ctd>make HTTP requests to these hosts\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>environment\u003c\/code>\u003c\/td>\n\u003ctd>read these environment variables\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>Look hardest at \u003ccode>runs\u003c\/code>. The limits hold for the plugin and not for a program it starts, so a plugin that runs \u003ccode>gh\u003c\/code> can do anything \u003ccode>gh\u003c\/code> can do with your account. Install a plugin only when you trust its author with what it asks for.\u003c\/p>\n\u003cp>Compiling a plugin has no such limits either. Its build scripts run on your machine as any program does, so build only source you have read or trust.\u003c\/p>\n\u003ch2 id=\"turn-a-plugin-off\">Turn a plugin off\u003c\/h2>\n\u003cp>Turn off the switch beside the plugin in the settings window, or use the command line.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> plugin\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> off\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> linear\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> plugin\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> on\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> linear\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>The plugin stays installed and the board stops loading it. A sweep skips it, its agent is not offered, and its sections leave the filter menu. This works for the built-in plugins too. The names are kept in the \u003ccode>plugins.off\u003c\/code> setting.\u003c\/p>\n\u003cp>To leave a plugin out of one sweep only, run \u003ccode>skbd scan --no-&#x3C;name>\u003c\/code>, as in \u003ccode>skbd scan --no-linear\u003c\/code>.\u003c\/p>\n\u003ch2 id=\"remove-a-plugin\">Remove a plugin\u003c\/h2>\n\u003cp>Press \u003cstrong>remove\u003c\/strong> beside the plugin and then \u003cstrong>confirm remove\u003c\/strong>, or run \u003ccode>skbd plugin remove &#x3C;name>\u003c\/code>. Its settings stay in \u003ccode>config.json\u003c\/code>. A built-in plugin can be turned off and not removed.\u003c\/p>\n\u003ch2 id=\"change-a-plugins-settings\">Change a plugin's settings\u003c\/h2>\n\u003cp>Press the plugin in the \u003cstrong>Plugins\u003c\/strong> section, and its settings show under it. The \u003ccode>github\u003c\/code> plugin has one for the org a sweep covers, for example. From a terminal, a plugin's setting is named \u003ccode>&#x3C;plugin>.&#x3C;key>\u003c\/code>.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> config\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> set\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> github.org\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> my-org\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>\u003ca href=\"\/skeinboard\/docs\/settings\">Settings\u003c\/a> lists the settings of the built-in plugins.\u003c\/p>\n\u003ch2 id=\"when-a-plugin-fails\">When a plugin fails\u003c\/h2>\n\u003cp>A plugin that fails during a sweep costs its own items and nothing else. The sweep prints a note that names the plugin and the first line of the error, and the other plugins' items still arrive.\u003c\/p>\n\u003cp>Some failures stop the whole sweep, because going on would hide a broken setup. GitHub stops it when \u003ccode>gh\u003c\/code> fails. Linear stops it when \u003ccode>LINEAR_TOKEN\u003c\/code> holds a \u003ccode>secret:\/\/\u003c\/code> reference that nothing resolved. \u003ca href=\"\/skeinboard\/docs\/troubleshooting\">Troubleshooting\u003c\/a> covers the messages.\u003c\/p>\n\u003cp>Every sweep names a plugin that does not load until you fix it, turn it off or remove it. When the fault is in its \u003ccode>plugin.json\u003c\/code>, \u003ccode>skbd plugins\u003c\/code> lists it as \u003ccode>BROKEN\u003c\/code> with the reason, and the \u003cstrong>Plugins\u003c\/strong> section shows the reason too.\u003c\/p>","headings":[{"id":"built-in-plugins","text":"Built-in plugins","level":2},{"id":"install-a-plugin","text":"Install a plugin","level":2},{"id":"in-the-board","text":"In the board","level":3},{"id":"from-a-terminal","text":"From a terminal","level":3},{"id":"what-a-plugin-may-reach","text":"What a plugin may reach","level":2},{"id":"turn-a-plugin-off","text":"Turn a plugin off","level":2},{"id":"remove-a-plugin","text":"Remove a plugin","level":2},{"id":"change-a-plugins-settings","text":"Change a plugin's settings","level":2},{"id":"when-a-plugin-fails","text":"When a plugin fails","level":2}]},"previous":{"slug":"themes","label":"Themes"},"next":{"slug":"writing-plugins","label":"Write a plugin"}}}</script>
+        <script id="vike_globalContext" type="application/json">{"navigation":[{"title":"Start here","children":[{"title":"Install","path":"\/docs\/install"},{"title":"Getting started","path":"\/docs\/getting-started"},{"title":"How it works","path":"\/docs\/overview"}]},{"title":"The board","children":[{"title":"The board","path":"\/docs\/board"},{"title":"The inbox","path":"\/docs\/inbox"},{"title":"Tasks","path":"\/docs\/tasks"},{"title":"Sweeps","path":"\/docs\/scan"}]},{"title":"Agents","children":[{"title":"Agents","path":"\/docs\/agents"},{"title":"Reviews","path":"\/docs\/reviews"},{"title":"The review pane","path":"\/docs\/review-pane"},{"title":"Worktrees","path":"\/docs\/worktrees"},{"title":"Prompts","path":"\/docs\/prompts"},{"title":"Terminals","path":"\/docs\/terminals"}]},{"title":"Make it yours","children":[{"title":"Linear","path":"\/docs\/linear"},{"title":"Themes","path":"\/docs\/themes"},{"title":"Plugins","path":"\/docs\/plugins"},{"title":"Write a plugin","path":"\/docs\/writing-plugins"}]},{"title":"Reference","children":[{"title":"Commands","path":"\/docs\/cli-reference"},{"title":"Settings","path":"\/docs\/settings"},{"title":"Troubleshooting","path":"\/docs\/troubleshooting"}]}]}</script>
+        <script src="/skeinboard/assets/entries/entry-client-routing.Buwa61tL.js" type="module" async></script>
+        <link rel="modulepreload" href="/skeinboard/assets/entries/pages_docs_-slug.Crptlq7C.js" as="script" type="text/javascript">
+        <link rel="modulepreload" href="/skeinboard/assets/chunks/chunk-0rLrTpcM.js" as="script" type="text/javascript">
+        <link rel="modulepreload" href="/skeinboard/assets/chunks/chunk-CI-SPh0v.js" as="script" type="text/javascript">
+        <link rel="modulepreload" href="/skeinboard/assets/chunks/chunk-C7ofrBFY.js" as="script" type="text/javascript">
+      </body>
+    </html>

@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <link rel="stylesheet" type="text/css" href="/skeinboard/assets/static/pages_tailwind-65fb2459.CGgYYD4V.css">
+        <meta charset="UTF-8" />
+        
+        
+    <title>Agents | Skeinboard</title><meta property="og:title" content="Agents | Skeinboard" />
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <link rel="icon" type="image/svg+xml" href="/skeinboard/favicon.svg"/><meta property="og:type" content="website"/><meta property="og:site_name" content="Skeinboard"/><meta property="og:image" content="https://agentender.github.io/skeinboard/pictures/board.jpg"/><meta property="og:image:alt" content="The board, with sample tasks in six columns"/><meta name="twitter:card" content="summary_large_image"/><meta name="color-scheme" content="dark light"/><link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/><link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/><script>
+(function () {
+  var root = document.documentElement;
+  try {
+    var stored = localStorage.getItem('sk-theme');
+    root.dataset.theme = stored || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  } catch (e) {
+    root.dataset.theme = 'dark';
+  }
+})();
+</script>
+    
+    <meta name="description" content="Start one, answer it, read its drafts, close it." /><meta property="og:description" content="Start one, answer it, read its drafts, close it." />
+    
+  
+        
+      </head>
+      <body>
+        
+        <div id="root"><div class="shell min-h-screen text-text-2 relative"><header class="shell-header" data-pagefind-ignore="true"><div class="flex items-center h-full gap-2 px-4 sm:px-6"><a href="/skeinboard/" class="brand"><svg class="brand-mark" viewBox="0 0 44 44" aria-hidden="true"><g class="brand-lane" fill="none" stroke-width="2.5" stroke-linecap="round"><path d="M8 4v36M22 4v36M36 4v36"></path></g><rect class="brand-card" data-n="1" x="2" y="8" width="12" height="9" rx="2.5" fill="var(--sk-todo)"></rect><rect class="brand-card" data-n="2" x="16" y="19" width="12" height="9" rx="2.5" fill="var(--sk-mine)"></rect><rect class="brand-card" data-n="3" x="30" y="28" width="12" height="9" rx="2.5" fill="var(--sk-review)"></rect></svg>Skeinboard</a><nav class="hidden md:flex items-stretch h-full ml-6"><a href="/skeinboard/docs" class="nav-link no-underline" data-active="true">Docs</a><a href="/skeinboard/docs/cli-reference" class="nav-link no-underline" data-active="false">Commands</a><a href="/skeinboard/docs/settings" class="nav-link no-underline" data-active="false">Settings</a></nav><div class="ml-auto flex items-center gap-1.5"><div class="hidden sm:block w-44 lg:w-56"><div class="relative"><div class="relative"><svg class="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none w-3.5 h-3.5 text-text-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg><input type="search" placeholder="Search" aria-label="Search the docs" class="search-input" value=""/><kbd class="key absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none hidden lg:block">⌘K</kbd></div></div></div><a href="https://github.com/AgentEnder/skeinboard" target="_blank" rel="noopener noreferrer" class="icon-btn" aria-label="Skeinboard on GitHub"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.5 15.6c.4.07.55-.17.55-.38v-1.35C3.84 14.3 3.4 13 3.4 13c-.36-.9-.87-1.15-.87-1.15-.71-.48.05-.47.05-.47.79.05 1.2.81 1.2.81.7 1.2 1.83.85 2.28.65.07-.5.27-.85.5-1.05-1.74-.2-3.56-.87-3.56-3.87 0-.85.3-1.55.8-2.1-.08-.2-.35-1 .08-2.07 0 0 .65-.21 2.14.8a7.4 7.4 0 0 1 3.9 0c1.49-1.01 2.14-.8 2.14-.8.43 1.07.16 1.87.08 2.07.5.55.8 1.25.8 2.1 0 3.01-1.83 3.67-3.57 3.86.28.24.53.72.53 1.45v2.15c0 .21.14.46.55.38A8 8 0 0 0 8 0z"></path></svg></a><span class="w-8 h-8 shrink-0" aria-hidden="true"></span><button type="button" class="icon-btn md:hidden" aria-expanded="false" aria-label="Open the menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></button></div></div></header><div class="doc-layout"><div class="rail-wrap hidden md:block border-r border-hairline overflow-y-auto" data-pagefind-ignore="true"><nav class="rail"><div class="rail-group"><span class="rail-group-label">Start here</span><a href="/skeinboard/docs/install" class="rail-link no-underline" data-active="false">Install</a><a href="/skeinboard/docs/getting-started" class="rail-link no-underline" data-active="false">Getting started</a><a href="/skeinboard/docs/overview" class="rail-link no-underline" data-active="false">How it works</a></div><div class="rail-group"><span class="rail-group-label">The board</span><a href="/skeinboard/docs/board" class="rail-link no-underline" data-active="false">The board</a><a href="/skeinboard/docs/inbox" class="rail-link no-underline" data-active="false">The inbox</a><a href="/skeinboard/docs/tasks" class="rail-link no-underline" data-active="false">Tasks</a><a href="/skeinboard/docs/scan" class="rail-link no-underline" data-active="false">Sweeps</a></div><div class="rail-group"><span class="rail-group-label">Agents</span><a href="/skeinboard/docs/agents" class="rail-link no-underline" data-active="true">Agents</a><a href="/skeinboard/docs/reviews" class="rail-link no-underline" data-active="false">Reviews</a><a href="/skeinboard/docs/review-pane" class="rail-link no-underline" data-active="false">The review pane</a><a href="/skeinboard/docs/worktrees" class="rail-link no-underline" data-active="false">Worktrees</a><a href="/skeinboard/docs/prompts" class="rail-link no-underline" data-active="false">Prompts</a><a href="/skeinboard/docs/terminals" class="rail-link no-underline" data-active="false">Terminals</a></div><div class="rail-group"><span class="rail-group-label">Make it yours</span><a href="/skeinboard/docs/linear" class="rail-link no-underline" data-active="false">Linear</a><a href="/skeinboard/docs/themes" class="rail-link no-underline" data-active="false">Themes</a><a href="/skeinboard/docs/plugins" class="rail-link no-underline" data-active="false">Plugins</a><a href="/skeinboard/docs/writing-plugins" class="rail-link no-underline" data-active="false">Write a plugin</a></div><div class="rail-group"><span class="rail-group-label">Reference</span><a href="/skeinboard/docs/cli-reference" class="rail-link no-underline" data-active="false">Commands</a><a href="/skeinboard/docs/settings" class="rail-link no-underline" data-active="false">Settings</a><a href="/skeinboard/docs/troubleshooting" class="rail-link no-underline" data-active="false">Troubleshooting</a></div></nav></div><main class="min-w-0 px-5 py-9 md:px-10 md:py-12"><div class="flex gap-12"><article class="flex-1 min-w-0 max-w-[54rem]" style="view-transition-name:doc-article"><nav aria-label="Breadcrumb" class="crumbs mb-4" data-pagefind-ignore="true"><ol><li><a href="/skeinboard/docs">Docs</a></li><li><span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page">Agents</span></li></ol></nav><h1 class="t-title mb-7">Agents</h1><details class="toc-fold xl:hidden" data-pagefind-ignore="true"><summary>On this page</summary><nav><a href="#start-an-agent-on-a-task" class="toc-link" data-level="2" data-active="false">Start an agent on a task</a><a href="#work-several-tasks-in-one-pr" class="toc-link" data-level="3" data-active="false">Work several tasks in one PR</a><a href="#what-the-board-starts-by-itself" class="toc-link" data-level="3" data-active="false">What the board starts by itself</a><a href="#tell-an-agent-something" class="toc-link" data-level="2" data-active="false">Tell an agent something</a><a href="#where-the-job-goes" class="toc-link" data-level="3" data-active="false">Where the job goes</a><a href="#an-agent-asks-you-a-question" class="toc-link" data-level="2" data-active="false">An agent asks you a question</a><a href="#claudes-own-question-tool-is-turned-away" class="toc-link" data-level="3" data-active="false">Claude&#x27;s own question tool is turned away</a><a href="#an-agent-shows-you-a-draft" class="toc-link" data-level="2" data-active="false">An agent shows you a draft</a><a href="#find-and-focus-agents" class="toc-link" data-level="2" data-active="false">Find and focus agents</a><a href="#agent-states" class="toc-link" data-level="2" data-active="false">Agent states</a><a href="#resume-an-agent" class="toc-link" data-level="2" data-active="false">Resume an agent</a><a href="#let-an-agent-go" class="toc-link" data-level="2" data-active="false">Let an agent go</a><a href="#idle-agents-are-closed" class="toc-link" data-level="2" data-active="false">Idle agents are closed</a><a href="#a-tasks-agents" class="toc-link" data-level="2" data-active="false">A task&#x27;s agents</a><a href="#supported-agents" class="toc-link" data-level="2" data-active="false">Supported agents</a><a href="#actions" class="toc-link" data-level="2" data-active="false">Actions</a><a href="#briefs" class="toc-link" data-level="2" data-active="false">Briefs</a><a href="#agents-tell-each-other-things" class="toc-link" data-level="2" data-active="false">Agents tell each other things</a><a href="#an-approval-you-gave-goes-with-the-message" class="toc-link" data-level="3" data-active="false">An approval you gave goes with the message</a><a href="#how-an-agent-reports-back" class="toc-link" data-level="2" data-active="false">How an agent reports back</a><a href="#turn-agents-off" class="toc-link" data-level="2" data-active="false">Turn agents off</a><a href="#from-the-command-line" class="toc-link" data-level="2" data-active="false">From the command line</a><a href="#start-resume-and-tell" class="toc-link" data-level="3" data-active="false">Start, resume and tell</a><a href="#find-and-focus" class="toc-link" data-level="3" data-active="false">Find and focus</a><a href="#adopt-an-agent-you-started-yourself" class="toc-link" data-level="3" data-active="false">Adopt an agent you started yourself</a></nav></details><div class="prose-content" data-pagefind-body="true"><p>Skeinboard can put a coding agent on a task. The agent runs in a terminal of its own and starts from a brief built from the task's record. The board shows what each agent is doing and takes you to it.</p>
+<p>Agents run in the board's built-in terminals unless you pick another place. <a href="/skeinboard/docs/terminals">Terminals and multiplexers</a> covers the choices.</p>
+<h2 id="start-an-agent-on-a-task">Start an agent on a task</h2>
+<p>Select a card and press <code>w</code>, or press the card's job button. The button names the job the task calls for. The first row that matches wins.</p>
+<table style="--cols: 3">
+<thead>
+<tr>
+<th>Label</th>
+<th>The task has</th>
+<th>What the agent does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>start work</strong></td>
+<td>an issue and no open PR</td>
+<td>works on the issue in a new worktree</td>
+</tr>
+<tr>
+<td><strong>fix CI</strong></td>
+<td>an open PR with failing checks</td>
+<td>finds out why the check is red, and fixes what is yours to fix</td>
+</tr>
+<tr>
+<td><strong>address feedback</strong></td>
+<td>an open PR with unanswered change requests</td>
+<td>answers the review</td>
+</tr>
+<tr>
+<td><strong>look at PR</strong></td>
+<td>any other open PR</td>
+<td>works out what the PR needs to land, and reports before it changes code</td>
+</tr>
+</tbody>
+</table>
+<p><a href="/skeinboard/pictures/agent-working.jpg"><img src="/skeinboard/pictures/agent-working.jpg" alt="An agent at work in a tab of its task" loading="lazy"></a></p>
+<p><strong>start work</strong> also starts work on a Linear ticket, if you <a href="/skeinboard/docs/linear">use Linear</a>. The first time you press it, a dialog asks which repos the work needs and takes instructions for the agent. <a href="/skeinboard/docs/worktrees#pick-the-repos-when-work-starts">Worktrees</a> covers the dialog.</p>
+<p>The job button is on cards in <strong>to start</strong> and <strong>your move</strong>. <strong>fix CI</strong> is also in the card menu and the details of a card in any column but <strong>in motion</strong> and <strong>done</strong>, such as somebody else's PR you review, if its branch takes your pushes. It pulses while the terminal opens, and then the card moves to <strong>in motion</strong>.</p>
+<p>Other jobs have their own buttons and menu items. Right-click a card for the menu.</p>
+<table style="--cols: 3">
+<thead>
+<tr>
+<th>Job</th>
+<th>On the card</th>
+<th>In the card menu</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>rebase the open PRs</td>
+<td><strong>rebase</strong> when a PR is behind or conflicts, or press <code>b</code></td>
+<td><strong>rebase</strong></td>
+</tr>
+<tr>
+<td>review a PR</td>
+<td><strong>review PR</strong> on somebody else's PR</td>
+<td><strong>review PR</strong> on any open PR</td>
+</tr>
+<tr>
+<td>answer waiting comments</td>
+<td><strong>address feedback</strong></td>
+<td><strong>address feedback</strong></td>
+</tr>
+<tr>
+<td>start a review loop</td>
+<td></td>
+<td><strong>review and fix until it passes</strong></td>
+</tr>
+<tr>
+<td>something you type</td>
+<td></td>
+<td><strong>launch agent…</strong>, or <strong>agent > message…</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Work on an issue also starts a review loop on the PR it opens. <a href="/skeinboard/docs/reviews">Reviews</a> covers reviews and the loop.</p>
+<h3 id="work-several-tasks-in-one-pr">Work several tasks in one PR</h3>
+<p>Pick the others under <strong>related tasks</strong> in the <strong>start work</strong> dialog. Type words from a title, or a number such as <code>#123</code>, and press <code>enter</code> to add the match. Issues and tickets that nobody has started are offered, and those in the same repo or project come first.</p>
+<p>You can also <a href="/skeinboard/docs/board#act-on-several-cards">choose the cards on the board</a> and press <strong>merge <code>N</code> issues and work on them</strong>.</p>
+<p>When the work starts, the tasks you picked merge into the one you started. It takes over their links and notes, and their cards leave the board. One agent gets a brief that covers all of them and opens one draft PR that names each. The branch and the repo come from the task you started.</p>
+<p>From a terminal, name them with <code>--with</code>.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> spawn</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> t-owner-repo-123</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --with</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> t-owner-repo-130,t-eng-42</span></span></code></pre>
+<p>Sweeps keep the merged work together, although nothing on GitHub or Linear links it. To take one out again, <a href="/skeinboard/docs/tasks#create-a-task-and-change-its-refs">split it off</a>.</p>
+<h3 id="what-the-board-starts-by-itself">What the board starts by itself</h3>
+<p>The board starts three kinds of job without being asked. It has to be open to do it.</p>
+<ul>
+<li><strong>fix CI</strong> starts when a sweep finds failing checks on an open PR of yours. The board tries once for each commit and keeps at most two of these agents working. A task in a review loop gets none. Set <code>work.fixCi</code> to <code>off</code> to stop it.</li>
+<li><strong>restack</strong> goes to a task when an agent pushes to the PR its own PR is stacked on. The agent moves the branch onto the new commits and pushes. Set <code>work.restack</code> to <code>off</code> to stop it.</li>
+<li>Queued reviews and the steps of a review loop start as described in <a href="/skeinboard/docs/reviews">Reviews</a>.</li>
+</ul>
+<p>A task whose agent is busy or asking is left alone until the agent is free. Both settings are in the settings window (<code>cmd-,</code>).</p>
+<h2 id="tell-an-agent-something">Tell an agent something</h2>
+<p>Right-click the card and pick <strong>message agent…</strong>, or <strong>launch agent…</strong> when the task has no agent. Type what the agent should do and press <code>cmd-enter</code>. <code>esc</code> cancels. The task's details have the same action beside <strong>agents</strong>.</p>
+<p>A new agent gets what you typed and everything the task holds. If you type nothing, it reads the task, says what it needs next and waits.</p>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>Item</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>launch agent…</strong></td>
+<td>a new agent starts on what you typed</td>
+</tr>
+<tr>
+<td><strong>message agent…</strong></td>
+<td>the task's agent is told what you typed. One that has stopped is resumed first</td>
+</tr>
+<tr>
+<td><strong>replace agent…</strong></td>
+<td>a fresh agent starts on what you typed. A live agent keeps its terminal</td>
+</tr>
+<tr>
+<td><strong>add agent…</strong></td>
+<td>a second agent starts beside the live one. You pick its kind and give it a role name</td>
+</tr>
+</tbody>
+</table>
+<h3 id="where-the-job-goes">Where the job goes</h3>
+<p>Every job, typed or from a button, goes to the task's <a href="#a-tasks-agents">lead agent</a>.</p>
+<ol>
+<li>If the lead is live, it gets the job as a message. The agent that fixed CI is the one you ask to rebase.</li>
+<li>If its terminal is gone, it comes back in its saved session with the job as its next message.</li>
+<li>If there is no session to go back to, a fresh agent starts on the brief.</li>
+</ol>
+<p>A blocked agent refuses a job, because the pasted text would answer the question it is asking. Answer it first, or pick <strong>replace agent…</strong>.</p>
+<p>A review never reopens a saved session. Neither does the <strong>address feedback</strong> job on a PR with changes requested. With no live agent, both start a fresh one.</p>
+<p>Jobs that change code run in the task's worktree, which is made when it is missing. <a href="/skeinboard/docs/worktrees#how-a-task-gets-its-worktree">Worktrees</a> covers which directory that is. <a href="/skeinboard/docs/worktrees#a-review-makes-no-worktree">A review makes no worktree</a>.</p>
+<h2 id="an-agent-asks-you-a-question">An agent asks you a question</h2>
+<p>An agent that needs a decision asks in the board and waits. The board plays its alert, sends a notification and shows <strong>1 question</strong> in the header. The task moves to <strong>your move</strong>.</p>
+<p><a href="/skeinboard/pictures/agent-asks.jpg"><img src="/skeinboard/pictures/agent-asks.jpg" alt="A question from an agent, in a form under its terminal" loading="lazy"></a></p>
+<p>Press the header button, or open the task's details, to see the form.</p>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>To</th>
+<th>Do this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>pick a choice</td>
+<td>press it. A question marked <strong>pick any</strong> takes several</td>
+</tr>
+<tr>
+<td>type an answer</td>
+<td>click the box under the choices. Text can stand alone or go with a choice</td>
+</tr>
+<tr>
+<td>send</td>
+<td>press <strong>send</strong>, or <code>cmd-enter</code> in a box. Every question needs a choice or some text</td>
+</tr>
+<tr>
+<td>go back to the terminal</td>
+<td>press <code>esc</code> in a box, or click the terminal</td>
+</tr>
+<tr>
+<td>take the question down</td>
+<td>press <strong>dismiss</strong>. The agent is told it was cancelled</td>
+</tr>
+</tbody>
+</table>
+<p>What you picked and typed is kept while the question waits, so you can read the terminal and come back.</p>
+<p>You can answer late. A question stays on the board after the agent's command stops waiting, and your answer then reaches that agent as a message. If its terminal has closed, the agent comes back in its session to read it. An agent you detached is not brought back.</p>
+<p>The agent asks with <code>skbd ask-user</code>. Every brief tells it to, and you can use the command from an agent you started yourself once it is <a href="#adopt-an-agent-you-started-yourself">tied to a task</a>.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ask-user</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "Which base should this go on?"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --option</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "master: the default"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --option</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "release: ships sooner"</span></span></code></pre>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>Flag</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--option "label: what it means"</code></td>
+<td>adds a choice. Repeat it for each one. With none, the answer is typed</td>
+</tr>
+<tr>
+<td><code>--multi</code></td>
+<td>allows more than one choice</td>
+</tr>
+<tr>
+<td><code>--header "Base"</code></td>
+<td>puts a short label before the question</td>
+</tr>
+<tr>
+<td><code>--json &#x3C;file></code></td>
+<td>asks up to four questions at once, from <code>{"questions": [...]}</code></td>
+</tr>
+<tr>
+<td><code>--wait 4h</code></td>
+<td>sets how long the command waits. Four hours is the default</td>
+</tr>
+</tbody>
+</table>
+<p>The first line of output is <code>status=answered</code>, <code>status=cancelled</code> or <code>status=timeout</code>, and the answers follow.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>skbd ask-user: status=answered</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>Q: Which base should this go on?</span></span>
+<span class="line"><span>A: release</span></span>
+<span class="line"><span>A (typed): but rebase onto master before merging</span></span></code></pre>
+<h3 id="claudes-own-question-tool-is-turned-away">Claude's own question tool is turned away</h3>
+<p>Claude Code has a question tool of its own, <code>AskUserQuestion</code>. In a task's built-in terminal the board refuses that tool and tells Claude to run <code>skbd ask-user</code>, so the question shows in the board. A Claude you start in a shell tab asks as usual.</p>
+<h2 id="an-agent-shows-you-a-draft">An agent shows you a draft</h2>
+<p>An agent can show you a PR body, a reply or a message before it goes out. The board plays its alert, sends a notification and shows <strong>1 draft to read</strong> in the header. Press it to open the draft.</p>
+<p><a href="/skeinboard/pictures/draft.jpg"><img src="/skeinboard/pictures/draft.jpg" alt="A draft PR body on the right, beside the terminal of the agent that wrote it" loading="lazy"></a></p>
+<p>You can note on the text or edit it in place. An edit is a suggestion and leaves the agent's file alone. A block with a note has an amber bar. A block you changed has a green one, and <strong>× put back</strong> undoes your edit.</p>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>To</th>
+<th>Do this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>move between blocks</td>
+<td>press <code>↑</code> and <code>↓</code>, or <code>k</code> and <code>j</code></td>
+</tr>
+<tr>
+<td>note on a block</td>
+<td>press <strong>+</strong> beside it, or <code>c</code></td>
+</tr>
+<tr>
+<td>note on some words</td>
+<td>drag across them, then press <code>c</code></td>
+</tr>
+<tr>
+<td>note on the whole draft</td>
+<td>press <strong>note on all</strong>, or <code>shift-cmd-k</code></td>
+</tr>
+<tr>
+<td>suggest an edit</td>
+<td>press the pencil beside the block, or <code>e</code>. Leave it empty to cut the block</td>
+</tr>
+<tr>
+<td>keep the note or edit</td>
+<td>press <code>cmd-enter</code>. <code>esc</code> drops it</td>
+</tr>
+<tr>
+<td>put the draft away for now</td>
+<td>press <strong>later</strong>, or <code>esc</code>. Your notes and edits are kept</td>
+</tr>
+<tr>
+<td>give your verdict</td>
+<td>press <strong>approve</strong>, <strong>ask for changes</strong> or <strong>reject</strong></td>
+</tr>
+<tr>
+<td>take the draft down</td>
+<td>press <strong>discard</strong>. The agent gets no verdict</td>
+</tr>
+</tbody>
+</table>
+<p>With no box open, <code>cmd-enter</code> approves a draft you left untouched and asks for changes on one you marked. Some drafts say above the text what approving lets the agent do.</p>
+<p>A verdict you give after the agent has stopped waiting reaches it as a message, as a late answer does.</p>
+<p>The agent runs <code>skbd preview</code> and waits, for four hours unless <code>--wait</code> says otherwise.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> preview</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /tmp/pr-body.md</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --title</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "PR body for owner/repo#12"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --on-accept</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "post it as you"</span></span></code></pre>
+<p>It prints the outcome first, then your notes and edits by line.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>skbd preview: status=changes notes=1 edits=1</span></span>
+<span class="line"><span>the draft with every edit made: /tmp/pr-body.md.suggested</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>pr-body.md:5</span></span>
+<span class="line"><span>    > the benchmark shows</span></span>
+<span class="line"><span>    Which benchmark? Cite it or drop the claim.</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>pr-body.md:9 edit</span></span>
+<span class="line"><span>    - This change make the daemon faster.</span></span>
+<span class="line"><span>    + This change makes the daemon start faster.</span></span></code></pre>
+<p>The status is <code>approved</code>, <code>changes</code>, <code>rejected</code>, <code>cancelled</code> when you discarded the draft, or <code>timeout</code>. An approved draft can still carry notes. The command exits with success for all of them and fails only when the preview itself broke, as with a missing file.</p>
+<h2 id="find-and-focus-agents">Find and focus agents</h2>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>To go to</th>
+<th>Do this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>one task's agent</td>
+<td>press <code>f</code> on the card, or its <strong>focus</strong> button</td>
+</tr>
+<tr>
+<td>an agent that is blocked</td>
+<td>click <strong>N blocked</strong> in the header</td>
+</tr>
+<tr>
+<td>the built-in agent that most needs you</td>
+<td>press <code>cmd-j</code>, or click <strong>terminals</strong> in the footer</td>
+</tr>
+<tr>
+<td>every agent of one task</td>
+<td>open the card's details, where each agent has a tab</td>
+</tr>
+</tbody>
+</table>
+<p>On a task with several agents, focus picks a blocked one first, then an idle one, then a working one.</p>
+<p>An agent in a built-in terminal opens as a tab of the task's details. An agent in herdr, tmux or Orca comes to the front in that app. If its terminal is gone, the board offers <strong>resume agent</strong>.</p>
+<h2 id="agent-states">Agent states</h2>
+<p>Each agent has a chip on its task's card with its state.</p>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>working</code></td>
+<td>the agent is doing something</td>
+</tr>
+<tr>
+<td><code>blocked</code></td>
+<td>the agent stopped to ask you something</td>
+</tr>
+<tr>
+<td><code>idle</code></td>
+<td>the agent is quiet</td>
+</tr>
+<tr>
+<td><code>gone</code></td>
+<td>its terminal no longer exists</td>
+</tr>
+</tbody>
+</table>
+<p>Look at an idle agent, because the board cannot tell one that is done from one that is waiting on you. An agent in a built-in terminal that says it is working but has shown nothing new for five minutes also reads as <code>idle</code>.</p>
+<p>A task counts as working while any of its agents is working. Otherwise it is blocked if any agent is blocked. <a href="/skeinboard/docs/board">The board</a> describes how each state moves a card.</p>
+<p>herdr and Orca detect an agent's state themselves. Claude Code reports its state in built-in terminals and tmux with no setup. Codex can report in built-in terminals once you add its hook.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> hooks</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> codex</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">            # add the hook to ~/.codex/hooks.json</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> hooks</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> codex</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --remove</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">   # take it out</span></span></code></pre>
+<p>Then run <code>/hooks</code> in Codex once and trust it. Without the hook, a Codex that is waiting for your approval reads as <code>working</code>. Under tmux, Codex always reads as <code>working</code> while it lives.</p>
+<h2 id="resume-an-agent">Resume an agent</h2>
+<p>A card whose agent is gone has a <strong>resume agent</strong> button. The card menu has the same item, and the details have <strong>resume</strong> beside <strong>agents</strong>.</p>
+<p>The lead agent comes back in its saved session with everything it had read, and waits for you. The task's status does not change. If no session is on record, a fresh agent starts on the job the last one had.</p>
+<p>To resume an agent and give it work in one step, send it a job or a message.</p>
+<h2 id="let-an-agent-go">Let an agent go</h2>
+<p>Pick <strong>agent > detach</strong> in the card menu. The task lets go of its lead agent, and the agent's terminal stays open. You can still resume the session later.</p>
+<h2 id="idle-agents-are-closed">Idle agents are closed</h2>
+<p>The board closes the terminal of an agent that has been idle for two hours. Its session is saved first, so <strong>resume agent</strong> brings it back. Change the limit in the <strong>Agents</strong> section of the settings window, where <code>agents.idleClose</code> takes a value such as <code>45m</code>, or <code>off</code> for never.</p>
+<p>The check runs after every sweep. It never closes an agent that is working or blocked, or one you <a href="#adopt-an-agent-you-started-yourself">adopted</a>.</p>
+<p><a href="#a-tasks-agents">Extra agents</a> do not get the two hours. They are closed once they stop.</p>
+<h2 id="a-tasks-agents">A task's agents</h2>
+<p>A task can have several agents, and the record keeps them in order under <code>agents:</code>.</p>
+<ul>
+<li><strong>The first is the lead agent.</strong> Fixes, feedback, rebases and messages go to it. It keeps its place when its terminal ends, so you can resume it.</li>
+<li><strong>Every later one is an extra agent</strong>, such as a second reviewer. Its terminal is closed and its entry dropped once it has stopped. One that is blocked or still in the middle of a review stays.</li>
+</ul>
+<p>While the lead's terminal is gone, the first live extra agent takes the jobs the lead would get.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">agents</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">name</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">t-owner-repo-123</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    mux</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      driver</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">herdr</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      kind</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">claude</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      tabId</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">w1:t4</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      paneId</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">w1:p4</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      action</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">work</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    session</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      kind</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">claude</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      id</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">11111111-2222-4333-8444-555555555555</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      cwd</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/Users/you/.skeinboard/worktrees/repo/fix-issue-123</span></span></code></pre>
+<p><code>name</code> is what the agent is called. <code>mux</code> says which terminal it is in and what job it was given. <code>session</code> is what a resume reopens.</p>
+<h2 id="supported-agents">Supported agents</h2>
+<p>Claude Code and Codex are built in. A <a href="/skeinboard/docs/plugins">plugin</a> can add another.</p>
+<table style="--cols: 3">
+<thead>
+<tr>
+<th></th>
+<th>Claude Code</th>
+<th>Codex</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Name</td>
+<td><code>claude</code></td>
+<td><code>codex</code></td>
+</tr>
+<tr>
+<td>Resume command</td>
+<td><code>claude --resume &#x3C;id></code></td>
+<td><code>codex resume &#x3C;id></code></td>
+</tr>
+<tr>
+<td>Saved sessions</td>
+<td><code>~/.claude/projects</code></td>
+<td><code>~/.codex/sessions</code></td>
+</tr>
+</tbody>
+</table>
+<p>New work goes to the agent named by the <code>agent</code> setting, which is <code>claude</code> until you change it in the <strong>Agents</strong> section of the settings window. <code>SKBD_AGENT</code> overrides it for one run. A task that has had an agent keeps to the same kind.</p>
+<h2 id="actions">Actions</h2>
+<p>Each job has an action name. You see it in the tooltip of an agent's chip and on its tab, and <code>skbd spawn</code> takes it.</p>
+<table style="--cols: 3">
+<thead>
+<tr>
+<th>Action</th>
+<th>What the agent is told to do</th>
+<th>Needs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>work</code></td>
+<td>the job on the card's <a href="#start-an-agent-on-a-task">button</a></td>
+<td></td>
+</tr>
+<tr>
+<td><code>rebase</code></td>
+<td>rebase the task's open PRs and push with a lease</td>
+<td>an open PR you can push to</td>
+</tr>
+<tr>
+<td><code>restack</code></td>
+<td>move stacked PRs onto the new commits under them, and push with a lease</td>
+<td>an open PR you can push to, stacked on another</td>
+</tr>
+<tr>
+<td><code>review</code></td>
+<td>review one PR and record a verdict</td>
+<td>an open PR</td>
+</tr>
+<tr>
+<td><code>address</code></td>
+<td>answer the feedback on your PRs</td>
+<td>an open PR of yours</td>
+</tr>
+<tr>
+<td><code>fix</code></td>
+<td>fix what a review found</td>
+<td>a <code>changes-needed</code> verdict on an open PR you can push to</td>
+</tr>
+<tr>
+<td><code>ask</code></td>
+<td>whatever you typed</td>
+<td></td>
+</tr>
+<tr>
+<td><code>start</code></td>
+<td>begin a <a href="/skeinboard/docs/worktrees#start-a-task-with-no-issue-behind-it">new task</a></td>
+<td>what you typed</td>
+</tr>
+</tbody>
+</table>
+<h2 id="briefs">Briefs</h2>
+<p>A brief is the agent's prompt, filled in from a template for the action. It is written to <code>&#x3C;store>/briefs/&#x3C;id>.md</code>, or <code>&#x3C;id>.review.md</code> for a review, and the agent is told to read that file. The next job overwrites it.</p>
+<p>You can add your own instructions for a repo or replace a template. <a href="/skeinboard/docs/prompts">Prompts</a> covers both.</p>
+<h2 id="agents-tell-each-other-things">Agents tell each other things</h2>
+<p>When one agent's work meets another task's, it can send that task's agent a message with <code>skbd tell</code>. A rebase onto the other task's PR is a common case. Every brief explains the command.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tell</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> owner/repo#123</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "I renamed the config loader. Rebase before you touch it."</span></span></code></pre>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>The other task</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>has an agent that is working or idle</td>
+<td>the message is typed into its terminal</td>
+</tr>
+<tr>
+<td>has an agent blocked on a question</td>
+<td>nothing is typed, because it would answer the question</td>
+</tr>
+<tr>
+<td>has no live agent</td>
+<td>its lead is resumed to read the message, or a fresh agent starts</td>
+</tr>
+<tr>
+<td>is finished</td>
+<td>no agent starts</td>
+</tr>
+</tbody>
+</table>
+<p>The message is saved on the other task's record in every case. It names the task it came from, and tells the reader that another agent wrote it and that it does not widen the reader's task. The limit is 4,000 characters.</p>
+<h3 id="an-approval-you-gave-goes-with-the-message">An approval you gave goes with the message</h3>
+<p>Agents are told not to take another agent's word that you approved something. To pass your answer on, an agent cites it by the id that <code>skbd ask-user</code> printed.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tell</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> owner/repo#123</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "The socket path design is approved, so reshape the host API."</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --cite</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> q-1765792800000-4242</span></span></code></pre>
+<p>The board puts your question and answer above the message, marked as its own record. An agent can cite only an answer given to its own task. This guards against a mistaken agent. It does not stop one that edits the files in the store.</p>
+<h2 id="how-an-agent-reports-back">How an agent reports back</h2>
+<p>Each brief ends with the command that tells the board the job is over. An agent you start by hand can run the same ones.</p>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>Command</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>skbd note &#x3C;id> "..."</code></td>
+<td>it has something to record</td>
+</tr>
+<tr>
+<td><code>skbd finish &#x3C;id> --pr &#x3C;url></code></td>
+<td>it opened a PR. The status becomes <code>pr-open</code></td>
+</tr>
+<tr>
+<td><code>skbd set &#x3C;id> pr-open</code></td>
+<td>it pushed a fix, a rebase or a round of feedback</td>
+</tr>
+<tr>
+<td><code>skbd set &#x3C;id> needs-input --note "..."</code></td>
+<td>it needs an answer from you</td>
+</tr>
+<tr>
+<td><code>skbd set &#x3C;id> failed --note "..."</code></td>
+<td>it could not finish</td>
+</tr>
+<tr>
+<td><code>skbd set &#x3C;id> done</code></td>
+<td>the work ended with no PR to open</td>
+</tr>
+<tr>
+<td><code>skbd start &#x3C;id> --worktree &#x3C;path> --branch &#x3C;name></code></td>
+<td>it made a worktree itself</td>
+</tr>
+<tr>
+<td><code>skbd verdict &#x3C;id> passed|changes-needed</code></td>
+<td>a <a href="/skeinboard/docs/reviews">review</a> is over</td>
+</tr>
+</tbody>
+</table>
+<p><a href="/skeinboard/docs/tasks#from-the-command-line">Tasks and records</a> describes each command.</p>
+<h2 id="turn-agents-off">Turn agents off</h2>
+<p>Open the board with <code>skbd ui --no-spawn</code>. No agent is opened or sent a message until you close that board. Cards queue their jobs as <a href="/skeinboard/docs/tasks#jobs-queued-while-agents-are-off">requests</a> instead.</p>
+<h2 id="from-the-command-line">From the command line</h2>
+<p>Agents and scripts use these commands. The <a href="/skeinboard/docs/cli-reference">CLI reference</a> has every flag, and <a href="/skeinboard/docs/terminals#from-the-command-line">Terminals and multiplexers</a> has the ones for terminals.</p>
+<h3 id="start-resume-and-tell">Start, resume and tell</h3>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> spawn</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> t-owner-repo-123</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">                    # the job on the card's button</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> spawn</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> t-owner-repo-123</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --action</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> rebase</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> spawn</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> t-owner-repo-123</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --action</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ask</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --say=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"Split the PR in two"</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> spawn</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> t-owner-repo-123</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --resume</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> spawn</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> t-owner-repo-123</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --dry-run</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">          # say what would happen</span></span></code></pre>
+<p><code>spawn</code> takes a task id only. It refuses a URL or a bare number.</p>
+<table style="--cols: 2">
+<thead>
+<tr>
+<th>Flag</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--action &#x3C;name></code></td>
+<td>picks the <a href="#actions">action</a>. The default is <code>work</code></td>
+</tr>
+<tr>
+<td><code>--agent claude|codex</code></td>
+<td>picks the program for a new agent</td>
+</tr>
+<tr>
+<td><code>--say=&#x3C;text></code></td>
+<td>tells the agent something. <code>work</code> adds it to the brief</td>
+</tr>
+<tr>
+<td><code>--focus</code></td>
+<td>brings the agent to the front</td>
+</tr>
+<tr>
+<td><code>--force</code></td>
+<td>opens a new agent even when the task has a live one</td>
+</tr>
+<tr>
+<td><code>--role &#x3C;name></code></td>
+<td>names an agent opened with <code>--force</code> beside a live one <code>&#x3C;id>-&#x3C;name></code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="find-and-focus">Find and focus</h3>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> agents</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">                            # every agent with its open PRs, blocked first</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> agents</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --json</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> focus</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> t-owner-repo-123</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">            # the agent that needs you</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> focus</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> t-owner-repo-123</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --agent</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 2</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # the second agent in the task's list</span></span></code></pre>
+<h3 id="adopt-an-agent-you-started-yourself">Adopt an agent you started yourself</h3>
+<p>Run <code>adopt</code> inside the agent's terminal to tie it to a task. The board has no button for this.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> adopt</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 123</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> adopt</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> https://github.com/owner/repo/pull/130</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">skbd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> adopt</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 123</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --clear</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">     # let the task's lead agent go</span></span></code></pre>
+<p>The task is marked <code>running</code>, and the board then shows the agent's state and can focus it. A link that no task holds gets a task first. An agent follows one task at a time, so any other task tied to that terminal lets go of it. Pass <code>--force</code> when the task already has a live agent.</p>
+<p>The board never closes a terminal you adopted. In a terminal it cannot reach, such as a plain terminal window, <code>adopt</code> records only the session. The agent then reads as gone, and <strong>resume agent</strong> reopens it in a terminal the board can show.</p></div><footer data-pagefind-ignore="true"><nav class="pager" aria-label="More guides"><a href="/skeinboard/docs/scan" rel="prev"><span>Previous</span><strong>Sweeps</strong></a><a href="/skeinboard/docs/reviews" rel="next"><span>Next</span><strong>Reviews</strong></a></nav><a href="https://github.com/AgentEnder/skeinboard/edit/main/docs/agents.md" target="_blank" rel="noopener noreferrer" class="mt-8 inline-block text-sm text-text-3 no-underline hover:text-text">Edit this page on GitHub</a></footer></article><aside data-pagefind-ignore="true" class="hidden xl:block w-56 shrink-0"><div class="toc-column"><p class="t-label mb-2">On this page</p><nav><a href="#start-an-agent-on-a-task" class="toc-link" data-level="2" data-active="false">Start an agent on a task</a><a href="#work-several-tasks-in-one-pr" class="toc-link" data-level="3" data-active="false">Work several tasks in one PR</a><a href="#what-the-board-starts-by-itself" class="toc-link" data-level="3" data-active="false">What the board starts by itself</a><a href="#tell-an-agent-something" class="toc-link" data-level="2" data-active="false">Tell an agent something</a><a href="#where-the-job-goes" class="toc-link" data-level="3" data-active="false">Where the job goes</a><a href="#an-agent-asks-you-a-question" class="toc-link" data-level="2" data-active="false">An agent asks you a question</a><a href="#claudes-own-question-tool-is-turned-away" class="toc-link" data-level="3" data-active="false">Claude&#x27;s own question tool is turned away</a><a href="#an-agent-shows-you-a-draft" class="toc-link" data-level="2" data-active="false">An agent shows you a draft</a><a href="#find-and-focus-agents" class="toc-link" data-level="2" data-active="false">Find and focus agents</a><a href="#agent-states" class="toc-link" data-level="2" data-active="false">Agent states</a><a href="#resume-an-agent" class="toc-link" data-level="2" data-active="false">Resume an agent</a><a href="#let-an-agent-go" class="toc-link" data-level="2" data-active="false">Let an agent go</a><a href="#idle-agents-are-closed" class="toc-link" data-level="2" data-active="false">Idle agents are closed</a><a href="#a-tasks-agents" class="toc-link" data-level="2" data-active="false">A task&#x27;s agents</a><a href="#supported-agents" class="toc-link" data-level="2" data-active="false">Supported agents</a><a href="#actions" class="toc-link" data-level="2" data-active="false">Actions</a><a href="#briefs" class="toc-link" data-level="2" data-active="false">Briefs</a><a href="#agents-tell-each-other-things" class="toc-link" data-level="2" data-active="false">Agents tell each other things</a><a href="#an-approval-you-gave-goes-with-the-message" class="toc-link" data-level="3" data-active="false">An approval you gave goes with the message</a><a href="#how-an-agent-reports-back" class="toc-link" data-level="2" data-active="false">How an agent reports back</a><a href="#turn-agents-off" class="toc-link" data-level="2" data-active="false">Turn agents off</a><a href="#from-the-command-line" class="toc-link" data-level="2" data-active="false">From the command line</a><a href="#start-resume-and-tell" class="toc-link" data-level="3" data-active="false">Start, resume and tell</a><a href="#find-and-focus" class="toc-link" data-level="3" data-active="false">Find and focus</a><a href="#adopt-an-agent-you-started-yourself" class="toc-link" data-level="3" data-active="false">Adopt an agent you started yourself</a></nav></div></aside></div></main></div></div></div>
+        
+        <script id="vike_pageContext" type="application/json">{"pageId":"\/pages\/docs\/@slug","routeParams":{"slug":"agents"},"data":{"doc":{"slug":"agents","title":"Agents","label":"Agents","section":"Agents","order":7,"renderedHtml":"\u003cp>Skeinboard can put a coding agent on a task. The agent runs in a terminal of its own and starts from a brief built from the task's record. The board shows what each agent is doing and takes you to it.\u003c\/p>\n\u003cp>Agents run in the board's built-in terminals unless you pick another place. \u003ca href=\"\/skeinboard\/docs\/terminals\">Terminals and multiplexers\u003c\/a> covers the choices.\u003c\/p>\n\u003ch2 id=\"start-an-agent-on-a-task\">Start an agent on a task\u003c\/h2>\n\u003cp>Select a card and press \u003ccode>w\u003c\/code>, or press the card's job button. The button names the job the task calls for. The first row that matches wins.\u003c\/p>\n\u003ctable style=\"--cols: 3\">\n\u003cthead>\n\u003ctr>\n\u003cth>Label\u003c\/th>\n\u003cth>The task has\u003c\/th>\n\u003cth>What the agent does\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003cstrong>start work\u003c\/strong>\u003c\/td>\n\u003ctd>an issue and no open PR\u003c\/td>\n\u003ctd>works on the issue in a new worktree\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003cstrong>fix CI\u003c\/strong>\u003c\/td>\n\u003ctd>an open PR with failing checks\u003c\/td>\n\u003ctd>finds out why the check is red, and fixes what is yours to fix\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003cstrong>address feedback\u003c\/strong>\u003c\/td>\n\u003ctd>an open PR with unanswered change requests\u003c\/td>\n\u003ctd>answers the review\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003cstrong>look at PR\u003c\/strong>\u003c\/td>\n\u003ctd>any other open PR\u003c\/td>\n\u003ctd>works out what the PR needs to land, and reports before it changes code\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>\u003ca href=\"\/skeinboard\/pictures\/agent-working.jpg\">\u003cimg src=\"\/skeinboard\/pictures\/agent-working.jpg\" alt=\"An agent at work in a tab of its task\" loading=\"lazy\">\u003c\/a>\u003c\/p>\n\u003cp>\u003cstrong>start work\u003c\/strong> also starts work on a Linear ticket, if you \u003ca href=\"\/skeinboard\/docs\/linear\">use Linear\u003c\/a>. The first time you press it, a dialog asks which repos the work needs and takes instructions for the agent. \u003ca href=\"\/skeinboard\/docs\/worktrees#pick-the-repos-when-work-starts\">Worktrees\u003c\/a> covers the dialog.\u003c\/p>\n\u003cp>The job button is on cards in \u003cstrong>to start\u003c\/strong> and \u003cstrong>your move\u003c\/strong>. \u003cstrong>fix CI\u003c\/strong> is also in the card menu and the details of a card in any column but \u003cstrong>in motion\u003c\/strong> and \u003cstrong>done\u003c\/strong>, such as somebody else's PR you review, if its branch takes your pushes. It pulses while the terminal opens, and then the card moves to \u003cstrong>in motion\u003c\/strong>.\u003c\/p>\n\u003cp>Other jobs have their own buttons and menu items. Right-click a card for the menu.\u003c\/p>\n\u003ctable style=\"--cols: 3\">\n\u003cthead>\n\u003ctr>\n\u003cth>Job\u003c\/th>\n\u003cth>On the card\u003c\/th>\n\u003cth>In the card menu\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>rebase the open PRs\u003c\/td>\n\u003ctd>\u003cstrong>rebase\u003c\/strong> when a PR is behind or conflicts, or press \u003ccode>b\u003c\/code>\u003c\/td>\n\u003ctd>\u003cstrong>rebase\u003c\/strong>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>review a PR\u003c\/td>\n\u003ctd>\u003cstrong>review PR\u003c\/strong> on somebody else's PR\u003c\/td>\n\u003ctd>\u003cstrong>review PR\u003c\/strong> on any open PR\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>answer waiting comments\u003c\/td>\n\u003ctd>\u003cstrong>address feedback\u003c\/strong>\u003c\/td>\n\u003ctd>\u003cstrong>address feedback\u003c\/strong>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>start a review loop\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003ctd>\u003cstrong>review and fix until it passes\u003c\/strong>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>something you type\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003ctd>\u003cstrong>launch agent…\u003c\/strong>, or \u003cstrong>agent > message…\u003c\/strong>\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>Work on an issue also starts a review loop on the PR it opens. \u003ca href=\"\/skeinboard\/docs\/reviews\">Reviews\u003c\/a> covers reviews and the loop.\u003c\/p>\n\u003ch3 id=\"work-several-tasks-in-one-pr\">Work several tasks in one PR\u003c\/h3>\n\u003cp>Pick the others under \u003cstrong>related tasks\u003c\/strong> in the \u003cstrong>start work\u003c\/strong> dialog. Type words from a title, or a number such as \u003ccode>#123\u003c\/code>, and press \u003ccode>enter\u003c\/code> to add the match. Issues and tickets that nobody has started are offered, and those in the same repo or project come first.\u003c\/p>\n\u003cp>You can also \u003ca href=\"\/skeinboard\/docs\/board#act-on-several-cards\">choose the cards on the board\u003c\/a> and press \u003cstrong>merge \u003ccode>N\u003c\/code> issues and work on them\u003c\/strong>.\u003c\/p>\n\u003cp>When the work starts, the tasks you picked merge into the one you started. It takes over their links and notes, and their cards leave the board. One agent gets a brief that covers all of them and opens one draft PR that names each. The branch and the repo come from the task you started.\u003c\/p>\n\u003cp>From a terminal, name them with \u003ccode>--with\u003c\/code>.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> spawn\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> t-owner-repo-123\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --with\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> t-owner-repo-130,t-eng-42\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>Sweeps keep the merged work together, although nothing on GitHub or Linear links it. To take one out again, \u003ca href=\"\/skeinboard\/docs\/tasks#create-a-task-and-change-its-refs\">split it off\u003c\/a>.\u003c\/p>\n\u003ch3 id=\"what-the-board-starts-by-itself\">What the board starts by itself\u003c\/h3>\n\u003cp>The board starts three kinds of job without being asked. It has to be open to do it.\u003c\/p>\n\u003cul>\n\u003cli>\u003cstrong>fix CI\u003c\/strong> starts when a sweep finds failing checks on an open PR of yours. The board tries once for each commit and keeps at most two of these agents working. A task in a review loop gets none. Set \u003ccode>work.fixCi\u003c\/code> to \u003ccode>off\u003c\/code> to stop it.\u003c\/li>\n\u003cli>\u003cstrong>restack\u003c\/strong> goes to a task when an agent pushes to the PR its own PR is stacked on. The agent moves the branch onto the new commits and pushes. Set \u003ccode>work.restack\u003c\/code> to \u003ccode>off\u003c\/code> to stop it.\u003c\/li>\n\u003cli>Queued reviews and the steps of a review loop start as described in \u003ca href=\"\/skeinboard\/docs\/reviews\">Reviews\u003c\/a>.\u003c\/li>\n\u003c\/ul>\n\u003cp>A task whose agent is busy or asking is left alone until the agent is free. Both settings are in the settings window (\u003ccode>cmd-,\u003c\/code>).\u003c\/p>\n\u003ch2 id=\"tell-an-agent-something\">Tell an agent something\u003c\/h2>\n\u003cp>Right-click the card and pick \u003cstrong>message agent…\u003c\/strong>, or \u003cstrong>launch agent…\u003c\/strong> when the task has no agent. Type what the agent should do and press \u003ccode>cmd-enter\u003c\/code>. \u003ccode>esc\u003c\/code> cancels. The task's details have the same action beside \u003cstrong>agents\u003c\/strong>.\u003c\/p>\n\u003cp>A new agent gets what you typed and everything the task holds. If you type nothing, it reads the task, says what it needs next and waits.\u003c\/p>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>Item\u003c\/th>\n\u003cth>What happens\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003cstrong>launch agent…\u003c\/strong>\u003c\/td>\n\u003ctd>a new agent starts on what you typed\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003cstrong>message agent…\u003c\/strong>\u003c\/td>\n\u003ctd>the task's agent is told what you typed. One that has stopped is resumed first\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003cstrong>replace agent…\u003c\/strong>\u003c\/td>\n\u003ctd>a fresh agent starts on what you typed. A live agent keeps its terminal\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003cstrong>add agent…\u003c\/strong>\u003c\/td>\n\u003ctd>a second agent starts beside the live one. You pick its kind and give it a role name\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003ch3 id=\"where-the-job-goes\">Where the job goes\u003c\/h3>\n\u003cp>Every job, typed or from a button, goes to the task's \u003ca href=\"#a-tasks-agents\">lead agent\u003c\/a>.\u003c\/p>\n\u003col>\n\u003cli>If the lead is live, it gets the job as a message. The agent that fixed CI is the one you ask to rebase.\u003c\/li>\n\u003cli>If its terminal is gone, it comes back in its saved session with the job as its next message.\u003c\/li>\n\u003cli>If there is no session to go back to, a fresh agent starts on the brief.\u003c\/li>\n\u003c\/ol>\n\u003cp>A blocked agent refuses a job, because the pasted text would answer the question it is asking. Answer it first, or pick \u003cstrong>replace agent…\u003c\/strong>.\u003c\/p>\n\u003cp>A review never reopens a saved session. Neither does the \u003cstrong>address feedback\u003c\/strong> job on a PR with changes requested. With no live agent, both start a fresh one.\u003c\/p>\n\u003cp>Jobs that change code run in the task's worktree, which is made when it is missing. \u003ca href=\"\/skeinboard\/docs\/worktrees#how-a-task-gets-its-worktree\">Worktrees\u003c\/a> covers which directory that is. \u003ca href=\"\/skeinboard\/docs\/worktrees#a-review-makes-no-worktree\">A review makes no worktree\u003c\/a>.\u003c\/p>\n\u003ch2 id=\"an-agent-asks-you-a-question\">An agent asks you a question\u003c\/h2>\n\u003cp>An agent that needs a decision asks in the board and waits. The board plays its alert, sends a notification and shows \u003cstrong>1 question\u003c\/strong> in the header. The task moves to \u003cstrong>your move\u003c\/strong>.\u003c\/p>\n\u003cp>\u003ca href=\"\/skeinboard\/pictures\/agent-asks.jpg\">\u003cimg src=\"\/skeinboard\/pictures\/agent-asks.jpg\" alt=\"A question from an agent, in a form under its terminal\" loading=\"lazy\">\u003c\/a>\u003c\/p>\n\u003cp>Press the header button, or open the task's details, to see the form.\u003c\/p>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>To\u003c\/th>\n\u003cth>Do this\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>pick a choice\u003c\/td>\n\u003ctd>press it. A question marked \u003cstrong>pick any\u003c\/strong> takes several\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>type an answer\u003c\/td>\n\u003ctd>click the box under the choices. Text can stand alone or go with a choice\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>send\u003c\/td>\n\u003ctd>press \u003cstrong>send\u003c\/strong>, or \u003ccode>cmd-enter\u003c\/code> in a box. Every question needs a choice or some text\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>go back to the terminal\u003c\/td>\n\u003ctd>press \u003ccode>esc\u003c\/code> in a box, or click the terminal\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>take the question down\u003c\/td>\n\u003ctd>press \u003cstrong>dismiss\u003c\/strong>. The agent is told it was cancelled\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>What you picked and typed is kept while the question waits, so you can read the terminal and come back.\u003c\/p>\n\u003cp>You can answer late. A question stays on the board after the agent's command stops waiting, and your answer then reaches that agent as a message. If its terminal has closed, the agent comes back in its session to read it. An agent you detached is not brought back.\u003c\/p>\n\u003cp>The agent asks with \u003ccode>skbd ask-user\u003c\/code>. Every brief tells it to, and you can use the command from an agent you started yourself once it is \u003ca href=\"#adopt-an-agent-you-started-yourself\">tied to a task\u003c\/a>.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> ask-user\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> \"Which base should this go on?\"\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --option\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> \"master: the default\"\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --option\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> \"release: ships sooner\"\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>Flag\u003c\/th>\n\u003cth>Does\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>--option \"label: what it means\"\u003c\/code>\u003c\/td>\n\u003ctd>adds a choice. Repeat it for each one. With none, the answer is typed\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>--multi\u003c\/code>\u003c\/td>\n\u003ctd>allows more than one choice\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>--header \"Base\"\u003c\/code>\u003c\/td>\n\u003ctd>puts a short label before the question\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>--json &#x3C;file>\u003c\/code>\u003c\/td>\n\u003ctd>asks up to four questions at once, from \u003ccode>{\"questions\": [...]}\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>--wait 4h\u003c\/code>\u003c\/td>\n\u003ctd>sets how long the command waits. Four hours is the default\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>The first line of output is \u003ccode>status=answered\u003c\/code>, \u003ccode>status=cancelled\u003c\/code> or \u003ccode>status=timeout\u003c\/code>, and the answers follow.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan>skbd ask-user: status=answered\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>Q: Which base should this go on?\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>A: release\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>A (typed): but rebase onto master before merging\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003ch3 id=\"claudes-own-question-tool-is-turned-away\">Claude's own question tool is turned away\u003c\/h3>\n\u003cp>Claude Code has a question tool of its own, \u003ccode>AskUserQuestion\u003c\/code>. In a task's built-in terminal the board refuses that tool and tells Claude to run \u003ccode>skbd ask-user\u003c\/code>, so the question shows in the board. A Claude you start in a shell tab asks as usual.\u003c\/p>\n\u003ch2 id=\"an-agent-shows-you-a-draft\">An agent shows you a draft\u003c\/h2>\n\u003cp>An agent can show you a PR body, a reply or a message before it goes out. The board plays its alert, sends a notification and shows \u003cstrong>1 draft to read\u003c\/strong> in the header. Press it to open the draft.\u003c\/p>\n\u003cp>\u003ca href=\"\/skeinboard\/pictures\/draft.jpg\">\u003cimg src=\"\/skeinboard\/pictures\/draft.jpg\" alt=\"A draft PR body on the right, beside the terminal of the agent that wrote it\" loading=\"lazy\">\u003c\/a>\u003c\/p>\n\u003cp>You can note on the text or edit it in place. An edit is a suggestion and leaves the agent's file alone. A block with a note has an amber bar. A block you changed has a green one, and \u003cstrong>× put back\u003c\/strong> undoes your edit.\u003c\/p>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>To\u003c\/th>\n\u003cth>Do this\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>move between blocks\u003c\/td>\n\u003ctd>press \u003ccode>↑\u003c\/code> and \u003ccode>↓\u003c\/code>, or \u003ccode>k\u003c\/code> and \u003ccode>j\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>note on a block\u003c\/td>\n\u003ctd>press \u003cstrong>+\u003c\/strong> beside it, or \u003ccode>c\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>note on some words\u003c\/td>\n\u003ctd>drag across them, then press \u003ccode>c\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>note on the whole draft\u003c\/td>\n\u003ctd>press \u003cstrong>note on all\u003c\/strong>, or \u003ccode>shift-cmd-k\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>suggest an edit\u003c\/td>\n\u003ctd>press the pencil beside the block, or \u003ccode>e\u003c\/code>. Leave it empty to cut the block\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>keep the note or edit\u003c\/td>\n\u003ctd>press \u003ccode>cmd-enter\u003c\/code>. \u003ccode>esc\u003c\/code> drops it\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>put the draft away for now\u003c\/td>\n\u003ctd>press \u003cstrong>later\u003c\/strong>, or \u003ccode>esc\u003c\/code>. Your notes and edits are kept\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>give your verdict\u003c\/td>\n\u003ctd>press \u003cstrong>approve\u003c\/strong>, \u003cstrong>ask for changes\u003c\/strong> or \u003cstrong>reject\u003c\/strong>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>take the draft down\u003c\/td>\n\u003ctd>press \u003cstrong>discard\u003c\/strong>. The agent gets no verdict\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>With no box open, \u003ccode>cmd-enter\u003c\/code> approves a draft you left untouched and asks for changes on one you marked. Some drafts say above the text what approving lets the agent do.\u003c\/p>\n\u003cp>A verdict you give after the agent has stopped waiting reaches it as a message, as a late answer does.\u003c\/p>\n\u003cp>The agent runs \u003ccode>skbd preview\u003c\/code> and waits, for four hours unless \u003ccode>--wait\u003c\/code> says otherwise.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> preview\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> \/tmp\/pr-body.md\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --title\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> \"PR body for owner\/repo#12\"\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --on-accept\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> \"post it as you\"\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>It prints the outcome first, then your notes and edits by line.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan>skbd preview: status=changes notes=1 edits=1\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>the draft with every edit made: \/tmp\/pr-body.md.suggested\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>pr-body.md:5\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>    > the benchmark shows\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>    Which benchmark? Cite it or drop the claim.\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>pr-body.md:9 edit\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>    - This change make the daemon faster.\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan>    + This change makes the daemon start faster.\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>The status is \u003ccode>approved\u003c\/code>, \u003ccode>changes\u003c\/code>, \u003ccode>rejected\u003c\/code>, \u003ccode>cancelled\u003c\/code> when you discarded the draft, or \u003ccode>timeout\u003c\/code>. An approved draft can still carry notes. The command exits with success for all of them and fails only when the preview itself broke, as with a missing file.\u003c\/p>\n\u003ch2 id=\"find-and-focus-agents\">Find and focus agents\u003c\/h2>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>To go to\u003c\/th>\n\u003cth>Do this\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>one task's agent\u003c\/td>\n\u003ctd>press \u003ccode>f\u003c\/code> on the card, or its \u003cstrong>focus\u003c\/strong> button\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>an agent that is blocked\u003c\/td>\n\u003ctd>click \u003cstrong>N blocked\u003c\/strong> in the header\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>the built-in agent that most needs you\u003c\/td>\n\u003ctd>press \u003ccode>cmd-j\u003c\/code>, or click \u003cstrong>terminals\u003c\/strong> in the footer\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>every agent of one task\u003c\/td>\n\u003ctd>open the card's details, where each agent has a tab\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>On a task with several agents, focus picks a blocked one first, then an idle one, then a working one.\u003c\/p>\n\u003cp>An agent in a built-in terminal opens as a tab of the task's details. An agent in herdr, tmux or Orca comes to the front in that app. If its terminal is gone, the board offers \u003cstrong>resume agent\u003c\/strong>.\u003c\/p>\n\u003ch2 id=\"agent-states\">Agent states\u003c\/h2>\n\u003cp>Each agent has a chip on its task's card with its state.\u003c\/p>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>State\u003c\/th>\n\u003cth>Meaning\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>working\u003c\/code>\u003c\/td>\n\u003ctd>the agent is doing something\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>blocked\u003c\/code>\u003c\/td>\n\u003ctd>the agent stopped to ask you something\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>idle\u003c\/code>\u003c\/td>\n\u003ctd>the agent is quiet\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>gone\u003c\/code>\u003c\/td>\n\u003ctd>its terminal no longer exists\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>Look at an idle agent, because the board cannot tell one that is done from one that is waiting on you. An agent in a built-in terminal that says it is working but has shown nothing new for five minutes also reads as \u003ccode>idle\u003c\/code>.\u003c\/p>\n\u003cp>A task counts as working while any of its agents is working. Otherwise it is blocked if any agent is blocked. \u003ca href=\"\/skeinboard\/docs\/board\">The board\u003c\/a> describes how each state moves a card.\u003c\/p>\n\u003cp>herdr and Orca detect an agent's state themselves. Claude Code reports its state in built-in terminals and tmux with no setup. Codex can report in built-in terminals once you add its hook.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> hooks\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> codex\u003c\/span>\u003cspan style=\"--shiki-light:#6A737D;--shiki-dark:#6A737D\">            # add the hook to ~\/.codex\/hooks.json\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> hooks\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> codex\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --remove\u003c\/span>\u003cspan style=\"--shiki-light:#6A737D;--shiki-dark:#6A737D\">   # take it out\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>Then run \u003ccode>\/hooks\u003c\/code> in Codex once and trust it. Without the hook, a Codex that is waiting for your approval reads as \u003ccode>working\u003c\/code>. Under tmux, Codex always reads as \u003ccode>working\u003c\/code> while it lives.\u003c\/p>\n\u003ch2 id=\"resume-an-agent\">Resume an agent\u003c\/h2>\n\u003cp>A card whose agent is gone has a \u003cstrong>resume agent\u003c\/strong> button. The card menu has the same item, and the details have \u003cstrong>resume\u003c\/strong> beside \u003cstrong>agents\u003c\/strong>.\u003c\/p>\n\u003cp>The lead agent comes back in its saved session with everything it had read, and waits for you. The task's status does not change. If no session is on record, a fresh agent starts on the job the last one had.\u003c\/p>\n\u003cp>To resume an agent and give it work in one step, send it a job or a message.\u003c\/p>\n\u003ch2 id=\"let-an-agent-go\">Let an agent go\u003c\/h2>\n\u003cp>Pick \u003cstrong>agent > detach\u003c\/strong> in the card menu. The task lets go of its lead agent, and the agent's terminal stays open. You can still resume the session later.\u003c\/p>\n\u003ch2 id=\"idle-agents-are-closed\">Idle agents are closed\u003c\/h2>\n\u003cp>The board closes the terminal of an agent that has been idle for two hours. Its session is saved first, so \u003cstrong>resume agent\u003c\/strong> brings it back. Change the limit in the \u003cstrong>Agents\u003c\/strong> section of the settings window, where \u003ccode>agents.idleClose\u003c\/code> takes a value such as \u003ccode>45m\u003c\/code>, or \u003ccode>off\u003c\/code> for never.\u003c\/p>\n\u003cp>The check runs after every sweep. It never closes an agent that is working or blocked, or one you \u003ca href=\"#adopt-an-agent-you-started-yourself\">adopted\u003c\/a>.\u003c\/p>\n\u003cp>\u003ca href=\"#a-tasks-agents\">Extra agents\u003c\/a> do not get the two hours. They are closed once they stop.\u003c\/p>\n\u003ch2 id=\"a-tasks-agents\">A task's agents\u003c\/h2>\n\u003cp>A task can have several agents, and the record keeps them in order under \u003ccode>agents:\u003c\/code>.\u003c\/p>\n\u003cul>\n\u003cli>\u003cstrong>The first is the lead agent.\u003c\/strong> Fixes, feedback, rebases and messages go to it. It keeps its place when its terminal ends, so you can resume it.\u003c\/li>\n\u003cli>\u003cstrong>Every later one is an extra agent\u003c\/strong>, such as a second reviewer. Its terminal is closed and its entry dropped once it has stopped. One that is blocked or still in the middle of a review stays.\u003c\/li>\n\u003c\/ul>\n\u003cp>While the lead's terminal is gone, the first live extra agent takes the jobs the lead would get.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#22863A;--shiki-dark:#85E89D\">agents\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">:\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">  - \u003c\/span>\u003cspan style=\"--shiki-light:#22863A;--shiki-dark:#85E89D\">name\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">t-owner-repo-123\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#22863A;--shiki-dark:#85E89D\">    mux\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">:\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#22863A;--shiki-dark:#85E89D\">      driver\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">herdr\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#22863A;--shiki-dark:#85E89D\">      kind\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">claude\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#22863A;--shiki-dark:#85E89D\">      tabId\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">w1:t4\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#22863A;--shiki-dark:#85E89D\">      paneId\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">w1:p4\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#22863A;--shiki-dark:#85E89D\">      action\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">work\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#22863A;--shiki-dark:#85E89D\">    session\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">:\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#22863A;--shiki-dark:#85E89D\">      kind\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">claude\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#22863A;--shiki-dark:#85E89D\">      id\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">11111111-2222-4333-8444-555555555555\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#22863A;--shiki-dark:#85E89D\">      cwd\u003c\/span>\u003cspan style=\"--shiki-light:#24292E;--shiki-dark:#E1E4E8\">: \u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\/Users\/you\/.skeinboard\/worktrees\/repo\/fix-issue-123\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>\u003ccode>name\u003c\/code> is what the agent is called. \u003ccode>mux\u003c\/code> says which terminal it is in and what job it was given. \u003ccode>session\u003c\/code> is what a resume reopens.\u003c\/p>\n\u003ch2 id=\"supported-agents\">Supported agents\u003c\/h2>\n\u003cp>Claude Code and Codex are built in. A \u003ca href=\"\/skeinboard\/docs\/plugins\">plugin\u003c\/a> can add another.\u003c\/p>\n\u003ctable style=\"--cols: 3\">\n\u003cthead>\n\u003ctr>\n\u003cth>\u003c\/th>\n\u003cth>Claude Code\u003c\/th>\n\u003cth>Codex\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>Name\u003c\/td>\n\u003ctd>\u003ccode>claude\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>codex\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>Resume command\u003c\/td>\n\u003ctd>\u003ccode>claude --resume &#x3C;id>\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>codex resume &#x3C;id>\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>Saved sessions\u003c\/td>\n\u003ctd>\u003ccode>~\/.claude\/projects\u003c\/code>\u003c\/td>\n\u003ctd>\u003ccode>~\/.codex\/sessions\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>New work goes to the agent named by the \u003ccode>agent\u003c\/code> setting, which is \u003ccode>claude\u003c\/code> until you change it in the \u003cstrong>Agents\u003c\/strong> section of the settings window. \u003ccode>SKBD_AGENT\u003c\/code> overrides it for one run. A task that has had an agent keeps to the same kind.\u003c\/p>\n\u003ch2 id=\"actions\">Actions\u003c\/h2>\n\u003cp>Each job has an action name. You see it in the tooltip of an agent's chip and on its tab, and \u003ccode>skbd spawn\u003c\/code> takes it.\u003c\/p>\n\u003ctable style=\"--cols: 3\">\n\u003cthead>\n\u003ctr>\n\u003cth>Action\u003c\/th>\n\u003cth>What the agent is told to do\u003c\/th>\n\u003cth>Needs\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>work\u003c\/code>\u003c\/td>\n\u003ctd>the job on the card's \u003ca href=\"#start-an-agent-on-a-task\">button\u003c\/a>\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>rebase\u003c\/code>\u003c\/td>\n\u003ctd>rebase the task's open PRs and push with a lease\u003c\/td>\n\u003ctd>an open PR you can push to\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>restack\u003c\/code>\u003c\/td>\n\u003ctd>move stacked PRs onto the new commits under them, and push with a lease\u003c\/td>\n\u003ctd>an open PR you can push to, stacked on another\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>review\u003c\/code>\u003c\/td>\n\u003ctd>review one PR and record a verdict\u003c\/td>\n\u003ctd>an open PR\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>address\u003c\/code>\u003c\/td>\n\u003ctd>answer the feedback on your PRs\u003c\/td>\n\u003ctd>an open PR of yours\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>fix\u003c\/code>\u003c\/td>\n\u003ctd>fix what a review found\u003c\/td>\n\u003ctd>a \u003ccode>changes-needed\u003c\/code> verdict on an open PR you can push to\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>ask\u003c\/code>\u003c\/td>\n\u003ctd>whatever you typed\u003c\/td>\n\u003ctd>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>start\u003c\/code>\u003c\/td>\n\u003ctd>begin a \u003ca href=\"\/skeinboard\/docs\/worktrees#start-a-task-with-no-issue-behind-it\">new task\u003c\/a>\u003c\/td>\n\u003ctd>what you typed\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003ch2 id=\"briefs\">Briefs\u003c\/h2>\n\u003cp>A brief is the agent's prompt, filled in from a template for the action. It is written to \u003ccode>&#x3C;store>\/briefs\/&#x3C;id>.md\u003c\/code>, or \u003ccode>&#x3C;id>.review.md\u003c\/code> for a review, and the agent is told to read that file. The next job overwrites it.\u003c\/p>\n\u003cp>You can add your own instructions for a repo or replace a template. \u003ca href=\"\/skeinboard\/docs\/prompts\">Prompts\u003c\/a> covers both.\u003c\/p>\n\u003ch2 id=\"agents-tell-each-other-things\">Agents tell each other things\u003c\/h2>\n\u003cp>When one agent's work meets another task's, it can send that task's agent a message with \u003ccode>skbd tell\u003c\/code>. A rebase onto the other task's PR is a common case. Every brief explains the command.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> tell\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> owner\/repo#123\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> \"I renamed the config loader. Rebase before you touch it.\"\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>The other task\u003c\/th>\n\u003cth>What happens\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>has an agent that is working or idle\u003c\/td>\n\u003ctd>the message is typed into its terminal\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>has an agent blocked on a question\u003c\/td>\n\u003ctd>nothing is typed, because it would answer the question\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>has no live agent\u003c\/td>\n\u003ctd>its lead is resumed to read the message, or a fresh agent starts\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>is finished\u003c\/td>\n\u003ctd>no agent starts\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>The message is saved on the other task's record in every case. It names the task it came from, and tells the reader that another agent wrote it and that it does not widen the reader's task. The limit is 4,000 characters.\u003c\/p>\n\u003ch3 id=\"an-approval-you-gave-goes-with-the-message\">An approval you gave goes with the message\u003c\/h3>\n\u003cp>Agents are told not to take another agent's word that you approved something. To pass your answer on, an agent cites it by the id that \u003ccode>skbd ask-user\u003c\/code> printed.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> tell\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> owner\/repo#123\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> \"The socket path design is approved, so reshape the host API.\"\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --cite\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> q-1765792800000-4242\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>The board puts your question and answer above the message, marked as its own record. An agent can cite only an answer given to its own task. This guards against a mistaken agent. It does not stop one that edits the files in the store.\u003c\/p>\n\u003ch2 id=\"how-an-agent-reports-back\">How an agent reports back\u003c\/h2>\n\u003cp>Each brief ends with the command that tells the board the job is over. An agent you start by hand can run the same ones.\u003c\/p>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>Command\u003c\/th>\n\u003cth>When\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>skbd note &#x3C;id> \"...\"\u003c\/code>\u003c\/td>\n\u003ctd>it has something to record\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>skbd finish &#x3C;id> --pr &#x3C;url>\u003c\/code>\u003c\/td>\n\u003ctd>it opened a PR. The status becomes \u003ccode>pr-open\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>skbd set &#x3C;id> pr-open\u003c\/code>\u003c\/td>\n\u003ctd>it pushed a fix, a rebase or a round of feedback\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>skbd set &#x3C;id> needs-input --note \"...\"\u003c\/code>\u003c\/td>\n\u003ctd>it needs an answer from you\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>skbd set &#x3C;id> failed --note \"...\"\u003c\/code>\u003c\/td>\n\u003ctd>it could not finish\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>skbd set &#x3C;id> done\u003c\/code>\u003c\/td>\n\u003ctd>the work ended with no PR to open\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>skbd start &#x3C;id> --worktree &#x3C;path> --branch &#x3C;name>\u003c\/code>\u003c\/td>\n\u003ctd>it made a worktree itself\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>skbd verdict &#x3C;id> passed|changes-needed\u003c\/code>\u003c\/td>\n\u003ctd>a \u003ca href=\"\/skeinboard\/docs\/reviews\">review\u003c\/a> is over\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003cp>\u003ca href=\"\/skeinboard\/docs\/tasks#from-the-command-line\">Tasks and records\u003c\/a> describes each command.\u003c\/p>\n\u003ch2 id=\"turn-agents-off\">Turn agents off\u003c\/h2>\n\u003cp>Open the board with \u003ccode>skbd ui --no-spawn\u003c\/code>. No agent is opened or sent a message until you close that board. Cards queue their jobs as \u003ca href=\"\/skeinboard\/docs\/tasks#jobs-queued-while-agents-are-off\">requests\u003c\/a> instead.\u003c\/p>\n\u003ch2 id=\"from-the-command-line\">From the command line\u003c\/h2>\n\u003cp>Agents and scripts use these commands. The \u003ca href=\"\/skeinboard\/docs\/cli-reference\">CLI reference\u003c\/a> has every flag, and \u003ca href=\"\/skeinboard\/docs\/terminals#from-the-command-line\">Terminals and multiplexers\u003c\/a> has the ones for terminals.\u003c\/p>\n\u003ch3 id=\"start-resume-and-tell\">Start, resume and tell\u003c\/h3>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> spawn\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> t-owner-repo-123\u003c\/span>\u003cspan style=\"--shiki-light:#6A737D;--shiki-dark:#6A737D\">                    # the job on the card's button\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> spawn\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> t-owner-repo-123\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --action\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> rebase\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> spawn\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> t-owner-repo-123\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --action\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> ask\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --say=\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\">\"Split the PR in two\"\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> spawn\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> t-owner-repo-123\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --resume\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> spawn\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> t-owner-repo-123\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --dry-run\u003c\/span>\u003cspan style=\"--shiki-light:#6A737D;--shiki-dark:#6A737D\">          # say what would happen\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>\u003ccode>spawn\u003c\/code> takes a task id only. It refuses a URL or a bare number.\u003c\/p>\n\u003ctable style=\"--cols: 2\">\n\u003cthead>\n\u003ctr>\n\u003cth>Flag\u003c\/th>\n\u003cth>What it does\u003c\/th>\n\u003c\/tr>\n\u003c\/thead>\n\u003ctbody>\n\u003ctr>\n\u003ctd>\u003ccode>--action &#x3C;name>\u003c\/code>\u003c\/td>\n\u003ctd>picks the \u003ca href=\"#actions\">action\u003c\/a>. The default is \u003ccode>work\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>--agent claude|codex\u003c\/code>\u003c\/td>\n\u003ctd>picks the program for a new agent\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>--say=&#x3C;text>\u003c\/code>\u003c\/td>\n\u003ctd>tells the agent something. \u003ccode>work\u003c\/code> adds it to the brief\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>--focus\u003c\/code>\u003c\/td>\n\u003ctd>brings the agent to the front\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>--force\u003c\/code>\u003c\/td>\n\u003ctd>opens a new agent even when the task has a live one\u003c\/td>\n\u003c\/tr>\n\u003ctr>\n\u003ctd>\u003ccode>--role &#x3C;name>\u003c\/code>\u003c\/td>\n\u003ctd>names an agent opened with \u003ccode>--force\u003c\/code> beside a live one \u003ccode>&#x3C;id>-&#x3C;name>\u003c\/code>\u003c\/td>\n\u003c\/tr>\n\u003c\/tbody>\n\u003c\/table>\n\u003ch3 id=\"find-and-focus\">Find and focus\u003c\/h3>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> agents\u003c\/span>\u003cspan style=\"--shiki-light:#6A737D;--shiki-dark:#6A737D\">                            # every agent with its open PRs, blocked first\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> agents\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --json\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> focus\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> t-owner-repo-123\u003c\/span>\u003cspan style=\"--shiki-light:#6A737D;--shiki-dark:#6A737D\">            # the agent that needs you\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> focus\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> t-owner-repo-123\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --agent\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> 2\u003c\/span>\u003cspan style=\"--shiki-light:#6A737D;--shiki-dark:#6A737D\">  # the second agent in the task's list\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003ch3 id=\"adopt-an-agent-you-started-yourself\">Adopt an agent you started yourself\u003c\/h3>\n\u003cp>Run \u003ccode>adopt\u003c\/code> inside the agent's terminal to tie it to a task. The board has no button for this.\u003c\/p>\n\u003cpre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\">\u003ccode>\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> adopt\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> 123\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> adopt\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> https:\/\/github.com\/owner\/repo\/pull\/130\u003c\/span>\u003c\/span>\n\u003cspan class=\"line\">\u003cspan style=\"--shiki-light:#6F42C1;--shiki-dark:#B392F0\">skbd\u003c\/span>\u003cspan style=\"--shiki-light:#032F62;--shiki-dark:#9ECBFF\"> adopt\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> 123\u003c\/span>\u003cspan style=\"--shiki-light:#005CC5;--shiki-dark:#79B8FF\"> --clear\u003c\/span>\u003cspan style=\"--shiki-light:#6A737D;--shiki-dark:#6A737D\">     # let the task's lead agent go\u003c\/span>\u003c\/span>\u003c\/code>\u003c\/pre>\n\u003cp>The task is marked \u003ccode>running\u003c\/code>, and the board then shows the agent's state and can focus it. A link that no task holds gets a task first. An agent follows one task at a time, so any other task tied to that terminal lets go of it. Pass \u003ccode>--force\u003c\/code> when the task already has a live agent.\u003c\/p>\n\u003cp>The board never closes a terminal you adopted. In a terminal it cannot reach, such as a plain terminal window, \u003ccode>adopt\u003c\/code> records only the session. The agent then reads as gone, and \u003cstrong>resume agent\u003c\/strong> reopens it in a terminal the board can show.\u003c\/p>","headings":[{"id":"start-an-agent-on-a-task","text":"Start an agent on a task","level":2},{"id":"work-several-tasks-in-one-pr","text":"Work several tasks in one PR","level":3},{"id":"what-the-board-starts-by-itself","text":"What the board starts by itself","level":3},{"id":"tell-an-agent-something","text":"Tell an agent something","level":2},{"id":"where-the-job-goes","text":"Where the job goes","level":3},{"id":"an-agent-asks-you-a-question","text":"An agent asks you a question","level":2},{"id":"claudes-own-question-tool-is-turned-away","text":"Claude's own question tool is turned away","level":3},{"id":"an-agent-shows-you-a-draft","text":"An agent shows you a draft","level":2},{"id":"find-and-focus-agents","text":"Find and focus agents","level":2},{"id":"agent-states","text":"Agent states","level":2},{"id":"resume-an-agent","text":"Resume an agent","level":2},{"id":"let-an-agent-go","text":"Let an agent go","level":2},{"id":"idle-agents-are-closed","text":"Idle agents are closed","level":2},{"id":"a-tasks-agents","text":"A task's agents","level":2},{"id":"supported-agents","text":"Supported agents","level":2},{"id":"actions","text":"Actions","level":2},{"id":"briefs","text":"Briefs","level":2},{"id":"agents-tell-each-other-things","text":"Agents tell each other things","level":2},{"id":"an-approval-you-gave-goes-with-the-message","text":"An approval you gave goes with the message","level":3},{"id":"how-an-agent-reports-back","text":"How an agent reports back","level":2},{"id":"turn-agents-off","text":"Turn agents off","level":2},{"id":"from-the-command-line","text":"From the command line","level":2},{"id":"start-resume-and-tell","text":"Start, resume and tell","level":3},{"id":"find-and-focus","text":"Find and focus","level":3},{"id":"adopt-an-agent-you-started-yourself","text":"Adopt an agent you started yourself","level":3}]},"previous":{"slug":"scan","label":"Sweeps"},"next":{"slug":"reviews","label":"Reviews"}}}</script>
+        <script id="vike_globalContext" type="application/json">{"navigation":[{"title":"Start here","children":[{"title":"Install","path":"\/docs\/install"},{"title":"Getting started","path":"\/docs\/getting-started"},{"title":"How it works","path":"\/docs\/overview"}]},{"title":"The board","children":[{"title":"The board","path":"\/docs\/board"},{"title":"The inbox","path":"\/docs\/inbox"},{"title":"Tasks","path":"\/docs\/tasks"},{"title":"Sweeps","path":"\/docs\/scan"}]},{"title":"Agents","children":[{"title":"Agents","path":"\/docs\/agents"},{"title":"Reviews","path":"\/docs\/reviews"},{"title":"The review pane","path":"\/docs\/review-pane"},{"title":"Worktrees","path":"\/docs\/worktrees"},{"title":"Prompts","path":"\/docs\/prompts"},{"title":"Terminals","path":"\/docs\/terminals"}]},{"title":"Make it yours","children":[{"title":"Linear","path":"\/docs\/linear"},{"title":"Themes","path":"\/docs\/themes"},{"title":"Plugins","path":"\/docs\/plugins"},{"title":"Write a plugin","path":"\/docs\/writing-plugins"}]},{"title":"Reference","children":[{"title":"Commands","path":"\/docs\/cli-reference"},{"title":"Settings","path":"\/docs\/settings"},{"title":"Troubleshooting","path":"\/docs\/troubleshooting"}]}]}</script>
+        <script src="/skeinboard/assets/entries/entry-client-routing.Buwa61tL.js" type="module" async></script>
+        <link rel="modulepreload" href="/skeinboard/assets/entries/pages_docs_-slug.Crptlq7C.js" as="script" type="text/javascript">
+        <link rel="modulepreload" href="/skeinboard/assets/chunks/chunk-0rLrTpcM.js" as="script" type="text/javascript">
+        <link rel="modulepreload" href="/skeinboard/assets/chunks/chunk-CI-SPh0v.js" as="script" type="text/javascript">
+        <link rel="modulepreload" href="/skeinboard/assets/chunks/chunk-C7ofrBFY.js" as="script" type="text/javascript">
+      </body>
+    </html>
