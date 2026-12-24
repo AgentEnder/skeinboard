@@ -63,9 +63,15 @@ When the review and the checks are done, the card comes back to **your move**. [
 
 ## 7. Review it and send it out
 
-Click the card and read the review's verdict. `enter` opens the pull request in your browser, where you can read the diff.
+Click the card and read the review's verdict.
 
 ![The details of the task, with a passed review, a green draft PR and the mark ready button](../docs-site/public/pictures/review-passed.jpg)
+
+Press **open review** to read the changes. They open in a tab of the board, with the agent's findings on their lines. Press the **+** beside a line to comment on it, and **ask agent** to have the agent answer or fix it.
+
+![Another pull request open in the review pane, with a comment thread under a line of the diff](../docs-site/public/pictures/pane.jpg)
+
+[The review pane](./review-pane.md) covers the rest, such as suggested edits and posting a review on somebody else's pull request.
 
 When you are happy with it, press **mark ready**, then **confirm?**. The board asks twice because this writes to GitHub and notifies your reviewers.
 

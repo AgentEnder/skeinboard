@@ -106,6 +106,32 @@ export default function LandingPage() {
         </div>
       </section>
 
+      <section className="pt-20">
+        <div className="grid gap-x-14 gap-y-4 pb-8 md:grid-cols-[1fr_1.15fr]">
+          <h2 className="t-heading">Review the pull request on the board</h2>
+          <div>
+            <p className="leading-relaxed mb-4">
+              Read the diff in a tab, comment on a line, and ask the agent about it or have it make
+              the change. Your comments on somebody else&apos;s pull request go to GitHub as one
+              review, once you have read it over.
+            </p>
+            <p>
+              <Link href="/docs/review-pane" className={LINK}>
+                The review pane
+              </Link>
+            </p>
+          </div>
+        </div>
+        <img
+          className="shot"
+          src={applyBaseUrl('/pictures/pane.jpg')}
+          width={1800}
+          height={1125}
+          loading="lazy"
+          alt="A pull request in the review pane. A comment thread sits under a line of the diff, and the chat with the agent is on the right."
+        />
+      </section>
+
       <section className="pt-20 pb-20">
         <h2 className="t-heading mb-3">Install</h2>
         <p className="leading-relaxed mb-4 max-w-[62ch]">

@@ -13,7 +13,7 @@ mise exec -- cargo build --quiet -p skeinboard --example pictures --features pic
 draw() {
   local theme=$1 size=$2 home="$work/$1-$2"
   shift 2
-  mkdir -p "$home/.skeinboard"
+  mkdir -p "$home/.skeinboard" "$work/out-$theme"
   SKBD_THEME=$theme SKBD_DIR="$home/.skeinboard" \
     app/target/debug/examples/pictures "$work/out-$theme" "$size" "$@" >/dev/null
 }
@@ -22,11 +22,14 @@ draw slate guides board &
 slate=$!
 draw skein guides board card-menu draft ready-to-merge &
 board=$!
-draw skein guides-close agent-working agent-asks review-loop review-passed inbox new-task checkouts &
+draw skein guides-close agent-working agent-asks review-loop review-passed inbox new-task checkouts review-board &
 close=$!
+draw skein pane pane pane-suggest pane-look &
+pane=$!
 wait $slate
 wait $board
 wait $close
+wait $pane
 mv "$work/out-slate/board.png" "$work/out-skein/board-slate.png"
 
 for png in "$work"/out-skein/*.png; do

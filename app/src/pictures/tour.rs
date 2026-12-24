@@ -8,7 +8,7 @@ use skbd_ops::asks::{self, Choice, Question};
 use skbd_ops::edit::{self, New};
 use skbd_ops::preview;
 
-use super::{Step, close_all, job, showcase};
+use super::{Step, close_all, job, show_reviews, showcase};
 use crate::field::Field;
 use crate::model::{Herdr, Loop, Ref, Review, Task};
 use crate::{BoardView, cli};
@@ -278,6 +278,13 @@ pub fn steps() -> Vec<(&'static str, Step)> {
                 follow(v, "todo", |_| {});
                 v.open_config(cx);
                 v.show_section("repos", cx);
+            }),
+        ),
+        (
+            "review-board",
+            Box::new(|v, cx| {
+                follow(v, "todo", |_| {});
+                show_reviews(v, cx);
             }),
         ),
     ]

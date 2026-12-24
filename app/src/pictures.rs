@@ -4,7 +4,7 @@
 //! few tasks and saves one PNG per state of the board. No window shows and no
 //! sound plays. With `guides` after the folder it draws the
 //! pictures in the guides instead, or only the ones named after that. `guides-close`
-//! draws them in a smaller window, and `pane` draws the review pane. `states` draws what
+//! draws them in a smaller window, and `pane` draws the review pane, all of it or the pictures named after that. `states` draws what
 //! shows only when something is wrong, and `narrow` after a set draws it in the smallest window.
 
 mod tour;
@@ -148,7 +148,8 @@ pub fn draw(args: &[String]) {
     };
     #[cfg(unix)]
     if args.get(1).is_some_and(|which| which == "pane") {
-        return crate::pane::pictures::draw(&out, (wide, tall), &mut cx);
+        let wanted: Vec<String> = args[2..].iter().filter(|word| *word != "narrow").cloned().collect();
+        return crate::pane::pictures::draw(&out, (wide, tall), &wanted, &mut cx);
     }
     let mut board = None;
     let window = cx
@@ -725,11 +726,17 @@ fn states() -> Vec<(&'static str, Step)> {
 /// The review board with a card in each state it tends to hold.
 fn show_reviews(v: &mut BoardView, cx: &mut Context<BoardView>) {
     let sample = v.task("s4").expect("the sample has somebody else's PR").clone();
-    let card = |id: &str, column: &str, change: &dyn Fn(&mut Task)| {
+    let card = |number: u32, column: &str, author: &str, title: &str, change: &dyn Fn(&mut Task)| {
         let mut t = sample.clone();
-        t.id = id.into();
+        t.id = format!("r{number}");
+        t.title = title.into();
         t.reading = Some(crate::model::Reading { column: column.into(), ..Default::default() });
-        t.prs[0].review_decision = None;
+        t.issues.clear();
+        let pr = &mut t.prs[0];
+        pr.label = format!("acme/api#{number}");
+        pr.title = Some(title.into());
+        pr.author = Some(author.into());
+        pr.review_decision = None;
         change(&mut t);
         t
     };
@@ -739,15 +746,18 @@ fn show_reviews(v: &mut BoardView, cx: &mut Context<BoardView>) {
     };
     let verdict = |word: &str, stale| crate::model::Review { verdict: word.into(), stale, ..Default::default() };
     let tasks = vec![
-        card("r1", "queued", &|t| t.auto_review = true),
-        card("r2", "agent", &|t| t.agents = vec![agent("working")]),
-        card("r3", "human", &|t| t.review = Some(verdict("changes-needed", false))),
-        card("r4", "human", &|t| {
+        card(441, "queued", "sam-ode", "Cache the parsed schema between runs", &|t| t.auto_review = true),
+        card(438, "queued", "lin-w", "Log which rule rejected a request", &|_| {}),
+        card(436, "agent", "mira-k", "Accept IPv6 ranges in the allow list", &|t| t.agents = vec![agent("working")]),
+        card(429, "human", "jo-park", "Stream large exports to disk", &|t| {
+            t.review = Some(verdict("changes-needed", false));
+        }),
+        card(425, "human", "sam-ode", "Retry a webhook after a timeout", &|t| {
             t.review = Some(verdict("passed", true));
             t.prs[0].review_decision = Some("CHANGES_REQUESTED".into());
             t.prs[0].pushed_since_review = Some(true);
         }),
-        card("r5", "human", &|t| {
+        card(417, "human", "new-here", "Fix a typo in the rate limit error", &|t| {
             t.prs[0].ci = Some("approval".into());
             t.prs[0].read_only = true;
         }),

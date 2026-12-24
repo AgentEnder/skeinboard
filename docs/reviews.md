@@ -8,6 +8,8 @@ The review loop repeats that for a PR of your own. The board reviews the PR, sen
 
 Press `p`, or the **reviews** tab in the header, to see the tasks whose PRs are under review. The tab counts the ones that are ready for you. `skbd board --review` prints the same columns.
 
+![The review board, with pull requests that are queued, under review by an agent and ready for you](../docs-site/public/pictures/review-board.jpg)
+
 | Column                 | What it holds                                                                                |
 | ---------------------- | -------------------------------------------------------------------------------------------- |
 | queued for review      | reviews waiting for a place                                                                  |

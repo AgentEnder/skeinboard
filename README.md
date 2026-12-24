@@ -9,6 +9,11 @@ You work from the board. A card's buttons and menu put an agent (Claude Code or 
 take you to its terminal, review its pull request and merge it. The `skbd` command opens the board,
 and agents and scripts use it to reach the same tasks.
 
+![A pull request in the review pane, with a comment thread under a line of the diff](docs-site/public/pictures/pane.jpg)
+
+Pull requests open in a review pane beside the board. You read the diff, comment on its lines, have the
+agent answer or change the code, and post it all to GitHub as one review.
+
 ## Install
 
 ```bash

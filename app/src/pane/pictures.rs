@@ -294,7 +294,8 @@ fn fill(dir: &Path) {
 
 type Step = Box<dyn FnOnce(&mut ReviewPane, &mut Window, &mut Context<ReviewPane>)>;
 
-pub fn draw(out: &Path, room: (f32, f32), cx: &mut VisualTestAppContext) {
+/// Draw the pane's pictures, or only the ones named in `wanted`.
+pub fn draw(out: &Path, room: (f32, f32), wanted: &[String], cx: &mut VisualTestAppContext) {
     fill(&cli::store_dir().join("pane"));
     let mut made = None;
     let window = cx
@@ -495,6 +496,9 @@ pub fn draw(out: &Path, room: (f32, f32), cx: &mut VisualTestAppContext) {
             });
         })
         .expect("the window is open");
+        if !wanted.is_empty() && !wanted.iter().any(|one| one == name) {
+            continue;
+        }
         for _ in 0..8 {
             cx.run_until_parked();
             cx.advance_clock(Duration::from_millis(50));

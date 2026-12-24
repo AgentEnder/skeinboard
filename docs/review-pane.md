@@ -2,6 +2,8 @@
 
 The review pane shows a task's changes in a tab of the board. You read the diff there, comment on it, talk to the task's agent about it, and post the review to GitHub.
 
+![A pull request in the review pane. The changed files are on the left, a comment thread is under a line of the diff, and the chat is on the right.](../docs-site/public/pictures/pane.jpg)
+
 Open it with **open review** in a [card's menu](./board.md#the-card-menu), in the task's details, on a card of the [review board](./reviews.md#the-review-board), or in the [inbox](./inbox.md). A task needs an open PR or a worktree. Each task has one tab, and opening it again brings that tab to the front.
 
 The pane has three parts. The files are on the left, the source is in the middle, and the chat is on the right. Drag the lines between them to resize them. Close a tab with its close button, a middle click or `cmd-w`. A pane you close comes back to the same file and line, with what you had typed. Tabs left open are still there when the board starts again.
@@ -89,6 +91,8 @@ A comment stays with its code. When lines move, it moves with them. When its fil
 
 Select lines and press `e`. The box starts from the code as it is now. Change it, and pick what to do with it.
 
+![A suggested edit under a line of the diff, with its buttons](../docs-site/public/pictures/pane-suggest.jpg)
+
 - **apply** writes it to the worktree as one commit. It waits while an agent is working there, and makes the worktree when there is none.
 - **ask agent** sends it to the agent as the change you want.
 - **add to review** posts it as a GitHub suggestion.
@@ -127,6 +131,8 @@ The first message in such a thread is marked **GitHub**, and the replies after i
 ## Post the review
 
 **post review** shows everything before it goes out.
+
+![The post review window, with one comment in the review and two findings that are not included](../docs-site/public/pictures/pane-look.jpg)
 
 - The comments and replies that will be posted. One whose lines are not in the PR's diff goes into the summary with its file and line. One on lines that are not pushed yet is held back.
 - The findings that are not included. Add one from here, or leave it out.
