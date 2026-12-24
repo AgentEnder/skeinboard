@@ -146,7 +146,8 @@ pnpm nx run docs:generate            # rewrite the two reference pages from `skb
 
 ## Release
 
-Set `version` in `Cargo.toml`, build once so `Cargo.lock` follows, and commit. Then tag that commit:
+Set `version` in `Cargo.toml`, and the version of each `skbd-*` crate under it. Build once so
+`Cargo.lock` follows, and commit. Then tag that commit:
 
 ```bash
 git tag v0.2.0 && git push origin main v0.2.0

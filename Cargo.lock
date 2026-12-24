@@ -7847,7 +7847,7 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "skbd-agents"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7865,7 +7865,7 @@ dependencies = [
 
 [[package]]
 name = "skbd-board"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7883,7 +7883,7 @@ dependencies = [
 
 [[package]]
 name = "skbd-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -7907,7 +7907,7 @@ dependencies = [
 
 [[package]]
 name = "skbd-config"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7922,7 +7922,7 @@ dependencies = [
 
 [[package]]
 name = "skbd-daemon"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -7938,7 +7938,7 @@ dependencies = [
 
 [[package]]
 name = "skbd-daemon-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -7951,7 +7951,7 @@ dependencies = [
 
 [[package]]
 name = "skbd-ops"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "regex",
@@ -7971,7 +7971,7 @@ dependencies = [
 
 [[package]]
 name = "skbd-plugin-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -8016,7 +8016,7 @@ dependencies = [
 
 [[package]]
 name = "skbd-plugins"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "extism",
@@ -8029,7 +8029,7 @@ dependencies = [
 
 [[package]]
 name = "skbd-pty-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -8041,7 +8041,7 @@ dependencies = [
 
 [[package]]
 name = "skbd-scan"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8059,7 +8059,7 @@ dependencies = [
 
 [[package]]
 name = "skbd-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8074,7 +8074,7 @@ dependencies = [
 
 [[package]]
 name = "skbd-worktrees"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8090,7 +8090,7 @@ dependencies = [
 
 [[package]]
 name = "skeinboard"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
